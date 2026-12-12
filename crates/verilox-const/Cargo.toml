@@ -1,0 +1,17 @@
+[package]
+name = "verilox-const"
+description = "4-state arbitrary-width values and constant evaluation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+verilox-span.workspace = true
+verilox-diag.workspace = true
+verilox-hir.workspace = true

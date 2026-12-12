@@ -1,1 +1,35 @@
 # verilox
+
+A fast, dependency-free parser, elaborator and analyzer for synthesizable
+Verilog and SystemVerilog, written in Rust. A modern successor to Pyverilog.
+
+> **Status:** under development. Nothing is usable yet and there are no
+> releases.
+
+## Goals
+
+- Synthesizable Verilog-2005 and SystemVerilog, plus gate-level netlists
+- Verification constructs (classes, assertions, covergroups) skipped with a warning
+- Much faster than Pyverilog, with published benchmarks
+- No external tools required
+- Rust crate and Python package from one repository
+
+## Development
+
+```sh
+cargo test --workspace                               # tests
+cargo clippy --workspace --all-targets -- -D warnings
+scripts/fetch_corpus.sh                              # PicoRV32 + Ibex
+python3 scripts/check_fixtures_with_slang.py         # needs pyslang
+```
+
+Test plan and case catalogue: [TESTING.md](TESTING.md). Fixture format:
+[tests/fixtures/README.md](tests/fixtures/README.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in verilox by you, as defined in the Apache-2.0 license, shall be
+licensed as above, without any additional terms or conditions.

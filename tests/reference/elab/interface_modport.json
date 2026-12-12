@@ -1,0 +1,127 @@
+{
+  "fixture": "elab/interface_modport",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "clk"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "clk",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    },
+    {
+      "definition": "bus_if",
+      "kind": "interface",
+      "params": {
+        "W": "16"
+      },
+      "path": "top.bus",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "clk"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "clk",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "data",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "ready",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "valid",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    },
+    {
+      "definition": "consumer",
+      "kind": "module",
+      "params": {},
+      "path": "top.u_c",
+      "ports": [
+        {
+          "direction": "Interface",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    },
+    {
+      "definition": "producer",
+      "kind": "module",
+      "params": {},
+      "path": "top.u_p",
+      "ports": [
+        {
+          "direction": "Interface",
+          "name": "b"
+        }
+      ],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

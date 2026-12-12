@@ -1,0 +1,15 @@
+[package]
+name = "verilox-diag"
+description = "Diagnostic codes, severities and rendering for verilox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+verilox-span.workspace = true

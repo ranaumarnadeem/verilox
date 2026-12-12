@@ -1,0 +1,76 @@
+# Rust build output. Cargo.lock is committed (the workspace ships a binary).
+/target/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+**/*.rs.bk
+
+# Snapshot tests: unreviewed insta output
+*.snap.new
+*.pending-snap
+
+# proptest writes proptest-regressions/ files. Those are committed on purpose.
+
+# Third-party designs and generated netlists (scripts/fetch_corpus.sh)
+/corpus/*
+!/corpus/README.md
+
+# Benchmarks and profiling
+/bench/results/
+perf.data
+perf.data.old
+flamegraph.svg
+
+# Pyverilog writes these into the directory it is run from
+parsetab.py
+parser.out
+preprocess.output
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+/dist/
+/bindings/python/dist/
+/bindings/python/**/*.so
+/bindings/python/**/*.pyd
+
+# Nix
+/result
+/result-*
+
+# Generated documentation (cargo doc output is under /target)
+/docs/book/
+/book/
+
+# AI assistants: instructions, prompts, plans and settings stay local
+.claude/
+.aider*
+.cursor/
+.continue/
+
+# Personal notes, drafts and scratch files
+/notes/
+/scratch/
+/tmp/
+*.local.md
+*.draft.md
+*.orig
+*.rej
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+.env.*

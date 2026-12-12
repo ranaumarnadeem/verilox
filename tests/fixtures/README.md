@@ -1,0 +1,128 @@
+# Fixtures
+
+Small, single-feature HDL files that drive the snapshot tests in
+`crates/verilox-testkit/tests/stages.rs`. Real third-party designs do not
+belong here; they go in `corpus/`.
+
+## Layout
+
+```
+tests/fixtures/<stage>/<name>.{v,sv}   one fixture per file
+tests/fixtures/<stage>/inc/            support files (headers), not fixtures
+tests/snapshots/<stage>/<name>.snap    expected output, written by insta
+```
+
+Stages: `preprocess`, `lex`, `parse`, `elab`, `dataflow`, `codegen`.
+Only `.v` and `.sv` files directly inside a stage directory are fixtures.
+`.svh` files and subdirectories are support files.
+
+## Header directives
+
+Every fixture starts with a header: the leading lines that are blank or
+start with `//`. Directives have the form `// @key: value`. Other comment
+lines in the header are free text. The header ends at the first line of code.
+
+| Directive | Required | Repeatable | Meaning |
+|---|---|---|---|
+| `@test: <stage>` | yes | no | Stage under test; must match the directory |
+| `@desc: <text>` | yes | no | What the fixture checks, one line. Becomes the snapshot description |
+| `@expect: ok\|warning\|error` | no (default `ok`) | no | Overall outcome |
+| `@diag: <CODE>` | see below | yes | A diagnostic code that must be produced |
+| `@lrm: <refs>` | yes | yes | LRM clauses (IEEE 1800-2023) or `VLX-*` tags, comma-separated; must match the `TESTING.md` row |
+| `@top: <module>` | for `elab`, `dataflow` | no | Top module; `auto` tests top detection |
+| `@define: NAME[=VALUE]` | no | yes | Same as `+define+NAME=VALUE` |
+| `@include: <dir>` | no | yes | Include dir, relative to the fixture |
+| `@phase: <n>` | no | no | Phase in which the fixture becomes active. Defaults to the stage's first phase |
+| `@strict` | no | no | Run in strict mode (verification constructs become errors) |
+| `@blackbox` | no | no | Treat undefined modules as black-box cells (`--blackbox-unknown`), for gate-level netlists |
+
+Consistency rules (checked by `tests/harness.rs`):
+
+- `@expect: ok` may list only `N-` codes.
+- `@expect: warning` needs at least one `W-` code and no `E-` codes.
+- `@expect: error` needs at least one `E-` code.
+- Unexpected `N-` codes at run time are not failures; unexpected `E-`/`W-` are.
+- Fixtures are at most 80 lines. Aim for under 40.
+
+## Naming
+
+- `error_*`: negative tests (`@expect: error`). Check recovery, not just the error.
+- `verif_skip_*`: verification constructs that must be skipped with `W-VERIF-SKIP`.
+- `roundtrip_*` (codegen): CST printer output must equal the input byte for byte.
+- `emit_*` (codegen): normalized emitter output, snapshot-checked.
+
+## Snapshot format
+
+Render functions produce:
+
+```
+== diagnostics ==
+<CODE> <line>:<col> <message>
+== output ==
+<stage-specific dump>
+```
+
+Workflow:
+
+```sh
+INSTA_UPDATE=always cargo test -p verilox-testkit   # write .snap.new files
+cargo insta review                                  # accept or reject each
+```
+
+Never accept a changed snapshot without reading the diff.
+
+## Diagnostic code registry
+
+Every `@diag` code in a fixture and every code named in a `TESTING.md` row must
+be listed here (checked by `tests/harness.rs`). Once `verilox-diag` exists it
+becomes the source of truth and this table is generated from it.
+
+| Code | Stage | Meaning |
+|---|---|---|
+| `E-MACRO-UNDEFINED` | preprocess | Use of an undefined macro |
+| `E-MACRO-ARGS` | preprocess | Wrong number of macro arguments, or unterminated argument list |
+| `E-MACRO-RECURSION` | preprocess | Macro expands to itself |
+| `W-MACRO-REDEFINED` | preprocess | Macro redefined; last definition wins |
+| `E-INCLUDE-CYCLE` | preprocess | Recursive `` `include`` without a guard |
+| `E-INCLUDE-NOT-FOUND` | preprocess | Include file not found on the search path |
+| `E-UNTERMINATED-CONDITIONAL` | preprocess | `` `ifdef`` without `` `endif`` |
+| `E-STRAY-DIRECTIVE` | preprocess | `` `else``/`` `elsif``/`` `endif`` without `` `ifdef`` |
+| `N-PRAGMA-UNKNOWN` | preprocess | Unknown `` `pragma`` ignored |
+| `E-BAD-DIGIT` | lex | Digit not valid for the literal's base |
+| `E-BAD-LITERAL-SIZE` | lex | Literal size of zero |
+| `E-UNTERMINATED-STRING` | lex | Newline or end of file inside a string |
+| `E-UNTERMINATED-COMMENT` | lex | Block comment without `*/` |
+| `E-UNEXPECTED-CHAR` | lex | Character that cannot start a token |
+| `E-EXPECTED-TOKEN` | parse | Parser expected a specific token |
+| `W-VERIF-SKIP` | parse | Verification construct skipped |
+| `E-VERIF-SKIP` | parse | Same, in strict mode |
+| `N-NONSYNTH` | parse | Non-synthesizable construct kept but ignored by analysis |
+| `E-UNDECLARED` | elab | Undeclared identifier |
+| `E-UNKNOWN-MODULE` | elab | Instance of an undefined module |
+| `E-MODPORT-DIR` | elab | Signal driven against its modport direction |
+| `E-PARAM-LOCAL` | elab | Override of a localparam |
+| `E-PARAM-UNKNOWN` | elab | Override of a parameter that does not exist |
+| `E-PORT-UNKNOWN` | elab | Connection to a port that does not exist |
+| `E-ENUM-DUP` | elab | Duplicate enum value |
+| `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |
+| `W-DEFPARAM` | elab | defparam used |
+| `W-WIDTH-TRUNC` | elab | Assignment truncates the value |
+| `W-LITERAL-TRUNC` | elab | Literal value does not fit its size |
+| `W-PORT-WIDTH` | elab | Port connected with a different width |
+| `N-IMPLICIT-NET` | elab | Implicit net created |
+| `N-BLACKBOX` | elab | Undefined module treated as a black-box cell |
+| `N-UNCONNECTED` | elab | Input port left unconnected |
+| `W-MULTI-DRIVER` | dataflow | Same bits driven by more than one driver |
+| `W-LATCH-INFERRED` | dataflow | Latch inferred from incomplete assignment |
+| `W-COMB-LOOP` | dataflow | Combinational loop |
+| `W-UNDRIVEN` | dataflow | Signal read but never driven |
+| `N-UNUSED` | dataflow | Signal driven but never read |
+
+## Adding a fixture
+
+1. Add a row to the catalogue in `TESTING.md` (ID, fixture, LRM, phase, checks).
+2. Pick the earliest stage that can observe the behavior.
+3. Copy a neighbor, change the header, keep it small. `@lrm` must match the row.
+4. Run `cargo test -p verilox-testkit --test harness --test coverage`.
+5. Run `python3 scripts/check_fixtures_with_slang.py`.
+6. If the stage is active, generate and review the snapshot.

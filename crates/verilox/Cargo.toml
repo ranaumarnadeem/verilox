@@ -1,0 +1,22 @@
+[package]
+name = "verilox"
+description = "Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+verilox-span.workspace = true
+verilox-diag.workspace = true
+verilox-syntax.workspace = true
+verilox-hir.workspace = true
+verilox-const.workspace = true
+verilox-elab.workspace = true
+verilox-analysis.workspace = true
+verilox-codegen.workspace = true

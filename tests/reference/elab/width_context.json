@@ -1,0 +1,75 @@
+{
+  "fixture": "elab/width_context",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "half"
+        },
+        {
+          "direction": "Out",
+          "name": "sum"
+        },
+        {
+          "direction": "Out",
+          "name": "trunc_sum"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "half",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        },
+        {
+          "kind": "var",
+          "name": "sum",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        },
+        {
+          "kind": "var",
+          "name": "trunc_sum",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

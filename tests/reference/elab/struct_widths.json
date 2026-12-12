@@ -1,0 +1,53 @@
+{
+  "fixture": "elab/struct_widths",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "k"
+        },
+        {
+          "direction": "Out",
+          "name": "raw"
+        },
+        {
+          "direction": "In",
+          "name": "s"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "k",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        },
+        {
+          "kind": "var",
+          "name": "raw",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        },
+        {
+          "kind": "net",
+          "name": "s",
+          "signed": false,
+          "type": "s_t",
+          "width": 9
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

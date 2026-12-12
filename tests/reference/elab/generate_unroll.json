@@ -1,0 +1,52 @@
+{
+  "fixture": "elab/generate_unroll",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "N": "3",
+        "i": "2"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [
+        "g[0]",
+        "g[0].even",
+        "g[1]",
+        "g[1].odd",
+        "g[2]",
+        "g[2].even"
+      ],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

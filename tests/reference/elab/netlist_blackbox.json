@@ -1,0 +1,93 @@
+{
+  "fixture": "elab/netlist_blackbox",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "In",
+          "name": "clk"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "_0_",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "_1_",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "clk",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "y",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    },
+    {
+      "definition": "sky130_fd_sc_hd__nand2_1",
+      "kind": "blackbox",
+      "path": "top._2_"
+    },
+    {
+      "definition": "sky130_fd_sc_hd__inv_1",
+      "kind": "blackbox",
+      "path": "top._3_"
+    },
+    {
+      "definition": "sky130_fd_sc_hd__dfxtp_1",
+      "kind": "blackbox",
+      "path": "top._4_"
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

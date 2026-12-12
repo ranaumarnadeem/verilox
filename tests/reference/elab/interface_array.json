@@ -1,0 +1,81 @@
+{
+  "fixture": "elab/interface_array",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "i": "1"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "in"
+        },
+        {
+          "direction": "Out",
+          "name": "out"
+        }
+      ],
+      "scopes": [
+        "g[0]",
+        "g[1]"
+      ],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "in",
+          "signed": false,
+          "type": "logic[3:0]$[0:1]",
+          "width": 0
+        },
+        {
+          "kind": "var",
+          "name": "out",
+          "signed": false,
+          "type": "logic[3:0]$[0:1]",
+          "width": 0
+        }
+      ]
+    },
+    {
+      "definition": "ch_if",
+      "kind": "interface",
+      "params": {},
+      "path": "top.ch[0]",
+      "ports": [],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "d",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "ch_if",
+      "kind": "interface",
+      "params": {},
+      "path": "top.ch[1]",
+      "ports": [],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "d",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,6 @@
+# LF everywhere, including Windows checkouts: scripts run under WSL and
+# fixtures are compared byte for byte.
+* text=auto eol=lf
+
+# Fixtures that test CRLF handling keep their bytes exactly.
+tests/fixtures/**/*crlf* -text

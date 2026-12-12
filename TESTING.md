@@ -1,0 +1,459 @@
+# Testing verilox
+
+This file is the test plan **and** the machine-checked test-case catalogue.
+`cargo test -p verilox-testkit --test coverage` parses the tables below and
+fails if they disagree with `tests/fixtures/`.
+
+LRM clause numbers refer to IEEE 1800-2023. `VLX-*` tags mark verilox
+behavior that the LRM does not define (recovery, skipping, analysis output).
+
+---
+
+## 1. Test layers
+
+| # | Layer | Proves | Oracle | Where | When |
+|---|---|---|---|---|---|
+| L1 | Harness self-tests | fixture headers and catalogue are valid | rules in testkit | `crates/verilox-testkit` | every push |
+| L2 | Fixture validity | fixtures are (in)valid SystemVerilog as claimed | slang | `scripts/check_fixtures_with_slang.py` | every push |
+| L3 | Unit tests | small functions and data structures | hand-written asserts | `#[cfg(test)]` in each crate | every push |
+| L4 | Snapshot tests | stage output did not change unexpectedly | reviewed `.snap` files | `tests/stages.rs` | every push |
+| L5 | Invariants | properties that always hold, whatever the output | rules (see 3) | `tests/invariants.rs` | every push |
+| L6 | Property tests | arithmetic and lexer laws on random input | reference models | `proptest` in crates | every push |
+| L7 | Differential | elaboration matches an independent tool | slang JSON references | `tests/reference/`, `scripts/slang_reference.py` | every push |
+| L8 | Equivalence | emitted Verilog means the same as the input | Yosys EQY | `scripts/equiv.sh` | nightly |
+| L9 | Corpus | real designs parse and elaborate with zero errors | zero diagnostics | `tests/corpus.rs` | every push (small), nightly (large) |
+| L10 | Fuzzing | no panics, hangs or exponential blowups | crash-free | `fuzz/` | manual, before releases |
+| L11 | Benchmarks | performance vs Pyverilog and vs ourselves | recorded baselines | `bench/` | per release |
+
+A snapshot (L4) only proves the output **did not change**. Correctness comes
+from reviewing the first snapshot by hand and from the independent oracles:
+slang (L2, L7), Yosys (L8), Verilator and Pyverilog (differential scripts).
+
+## 2. Running
+
+```sh
+cargo test --workspace                                    # L1, L3-L6, L9 small
+cargo test -p verilox-testkit --test coverage -- --nocapture   # coverage report
+python3 scripts/check_fixtures_with_slang.py              # L2
+python3 scripts/slang_reference.py --check                # L7 references up to date
+scripts/fetch_corpus.sh && cargo test -- --ignored        # L9 corpus
+INSTA_UPDATE=always cargo test -p verilox-testkit && cargo insta review   # new snapshots
+```
+
+## 3. Invariants (L5)
+
+Checked on every active fixture of the stage. Implemented and unit-tested in
+`crates/verilox-testkit/src/invariants.rs`.
+
+| Invariant | Stages | Rule |
+|---|---|---|
+| no panic | all | any input, including error fixtures, returns diagnostics instead of panicking |
+| determinism | all | two runs produce identical output |
+| diagnostics match header | all | every `@diag` code produced, no unexpected `E-`/`W-` codes |
+| spans in bounds | lex, parse, all diagnostics | every span inside its file, on UTF-8 boundaries |
+| lexer round-trip | lex | concatenating all tokens and trivia reproduces the file byte for byte |
+| CST round-trip | parse, codegen `roundtrip_*` | printing the CST reproduces the file byte for byte, also for files with errors |
+| parallel = serial | all | running all fixtures on many threads matches a serial run |
+
+## 4. Differential references (L7)
+
+`scripts/slang_reference.py` elaborates each `elab` fixture with slang and
+writes a canonical JSON description to `tests/reference/elab/<name>.json`:
+instance paths, module names, resolved parameter values, and the width and
+signedness of every net and variable. `verilox elab --dump-json` must produce
+the same JSON (schema in `tests/reference/README.md`).
+References are committed so that comparisons do not need pyslang;
+CI regenerates them and fails if they are stale.
+
+## 5. Corpus (L9)
+
+| Design | Parse | Elaborate | Analysis | Notes |
+|---|---|---|---|---|
+| PicoRV32 | zero errors, CST round-trip | `picorv32` | dataflow vs Pyverilog (normalized copy, see `bench/BASELINE.md`), emit + EQY | Verilog-2005, every push |
+| PicoRV32 netlist (Yosys) | zero errors | with `--blackbox-unknown` | cones | `bench/make_netlist.sh`, generated in CI |
+| Ibex | all `rtl/*.sv` | `ibex_top`, widths vs Verilator | dataflow | SystemVerilog, every push |
+| sv-tests | pass rate tracked | | | nightly |
+| CVA6, OpenTitan IPs | | zero errors | | nightly |
+
+## 6. Fixture rules
+
+Header format and naming: `tests/fixtures/README.md`. Summary:
+
+- one feature per fixture, at most 80 lines, aim for under 40
+- every fixture lists `@lrm` clauses; they must match its catalogue row
+- `error_*` fixtures check recovery as well as the error
+- elab and dataflow fixtures name a `@top` (`@top: auto` tests top detection)
+- a fixture exists on disk only if it is in the catalogue
+
+---
+
+## 7. Clause scope
+
+Every clause here must be covered by at least one fixture by its phase.
+Sub-clauses count (`22.5.1` covers `22.5`).
+
+<!-- scope:begin -->
+| Clause | Title | Phase |
+|---|---|---|
+| 3.12.1 | Compilation units | 1 |
+| 3.14.2 | timeunit and timeprecision | 1 |
+| 5.3 | White space | 1 |
+| 5.4 | Comments | 1 |
+| 5.5 | Operators (lexical) | 1 |
+| 5.6 | Identifiers, keywords and system names | 1 |
+| 5.7.1 | Integer literal constants | 1 |
+| 5.7.2 | Real literal constants | 1 |
+| 5.8 | Time literals | 1 |
+| 5.9 | String literals | 1 |
+| 5.12 | Attributes | 1 |
+| 6.7 | Net declarations | 1 |
+| 6.8 | Variable declarations | 1 |
+| 6.11 | Integer data types | 1 |
+| 6.18 | User-defined types | 1 |
+| 6.19 | Enumerations | 1 |
+| 6.20 | Constants (parameters) | 1 |
+| 6.24 | Casting | 1 |
+| 7.2 | Structures | 1 |
+| 7.3 | Unions | 1 |
+| 7.4 | Packed and unpacked arrays | 1 |
+| 9.2 | Structured procedures | 1 |
+| 9.3 | Block statements | 1 |
+| 9.4 | Procedural timing controls | 1 |
+| 10.3 | Continuous assignments | 1 |
+| 10.4 | Procedural assignments | 1 |
+| 10.9 | Assignment patterns | 1 |
+| 11.3 | Operators and precedence | 1 |
+| 11.4 | Operator descriptions | 1 |
+| 11.5 | Operands and selects | 1 |
+| 12.4 | Conditional if | 1 |
+| 12.5 | Case statements | 1 |
+| 12.7 | Loop statements | 1 |
+| 12.8 | Jump statements | 1 |
+| 13.3 | Tasks | 1 |
+| 13.4 | Functions | 1 |
+| 13.5 | Subroutine calls and arguments | 1 |
+| 22.3 | `resetall | 1 |
+| 22.4 | `include | 1 |
+| 22.5 | `define, `undef, `undefineall | 1 |
+| 22.6 | `ifdef family | 1 |
+| 22.7 | `timescale | 1 |
+| 22.8 | `default_nettype | 1 |
+| 22.9 | `unconnected_drive | 1 |
+| 22.10 | `celldefine | 1 |
+| 22.11 | `pragma | 1 |
+| 22.12 | `line | 1 |
+| 22.13 | `__FILE__ and `__LINE__ | 1 |
+| 22.14 | `begin_keywords | 1 |
+| 23.2 | Module definitions and ports | 1 |
+| 23.3 | Module instances and connections | 1 |
+| 23.6 | Hierarchical names | 1 |
+| 23.10 | Overriding module parameters | 1 |
+| 25.3 | Interface syntax | 1 |
+| 25.5 | Modports | 1 |
+| 26 | Packages | 1 |
+| 27.3 | Generate syntax | 1 |
+| 27.4 | Loop generate constructs | 1 |
+| 27.5 | Conditional generate constructs | 1 |
+| 28.3 | Gate and switch declarations | 1 |
+| 29 | User-defined primitives | 1 |
+| 30 | Specify blocks | 1 |
+| VLX-CLI | Command-line defines and options | 1 |
+| VLX-DIAG | Diagnostic locations and macro traces | 1 |
+| VLX-NETLIST | Gate-level netlists | 1 |
+| VLX-NONSYNTH | Non-synthesizable constructs kept, ignored by analysis | 1 |
+| VLX-RECOVERY | Parser error recovery | 1 |
+| VLX-VERIF-SKIP | Verification constructs skipped | 1 |
+| 6.10 | Implicit declarations | 2 |
+| 11.6 | Expression bit lengths | 2 |
+| 11.7 | Signed expressions | 2 |
+| 11.8 | Expression evaluation rules | 2 |
+| 13.4.3 | Constant functions | 2 |
+| 20.6 | Data query functions | 2 |
+| 20.8 | Math functions | 2 |
+| 27.6 | External names for unnamed generate blocks | 2 |
+| VLX-CONST | Constant evaluation beyond the LRM examples | 2 |
+| VLX-ELAB | Elaboration structure (memoization, recursion) | 2 |
+| VLX-LINT | Width and connection warnings | 2 |
+| VLX-DATAFLOW | Drivers, loads, cones, inference reports | 3 |
+| VLX-EMIT | Normalized Verilog emitter | 3 |
+| VLX-ROUNDTRIP | Lossless CST printing | 3 |
+<!-- scope:end -->
+
+---
+
+## 8. Test-case catalogue
+
+Columns: ID, fixture (`stage/name`), LRM clauses, phase in which the fixture
+must exist, what it checks. Diagnostic codes in the description are the
+`@diag` codes the fixture expects.
+
+### 8.1 Preprocess
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| PP-01 | `preprocess/define_object` | 22.5.1, 22.5.2 | 1 | object-like macros, macro in macro, `undef |
+| PP-02 | `preprocess/define_function_args` | 22.5.1 | 1 | function-like macros, default argument |
+| PP-03 | `preprocess/define_multiline` | 22.5.1 | 1 | backslash line continuation in a macro body |
+| PP-04 | `preprocess/define_redefine` | 22.5.1 | 1 | redefinition, last definition wins; W-MACRO-REDEFINED |
+| PP-05 | `preprocess/undefineall` | 22.5.3 | 1 | `undefineall clears every macro |
+| PP-06 | `preprocess/macro_nested_expansion` | 22.5.1 | 1 | macros used in bodies and in actual arguments |
+| PP-07 | `preprocess/macro_args_with_commas` | 22.5.1 | 1 | commas inside (), {}, [] and strings do not split arguments |
+| PP-08 | `preprocess/macro_not_expanded_in_string` | 22.5.1 | 1 | macro names inside string literals are not expanded |
+| PP-09 | `preprocess/token_paste_stringify` | 22.5.1 | 1 | `` token pasting, `" stringification |
+| PP-10 | `preprocess/stringify_escaped_quote` | 22.5.1 | 1 | `\`" inside a stringified argument |
+| PP-11 | `preprocess/macro_empty_args` | 22.5.1 | 1 | empty actual arguments use defaults or expand to nothing |
+| PP-12 | `preprocess/error_macro_arg_count` | 22.5.1 | 1 | too many arguments; E-MACRO-ARGS |
+| PP-13 | `preprocess/error_macro_recursion` | 22.5.1 | 1 | self-referential macro is detected; E-MACRO-RECURSION |
+| PP-14 | `preprocess/error_undefined_macro` | 22.5.1 | 1 | undefined macro; E-MACRO-UNDEFINED |
+| PP-15 | `preprocess/ifdef_nesting` | 22.6 | 1 | nested `ifdef/`elsif/`else with a command-line define |
+| PP-16 | `preprocess/ifndef_basic` | 22.6 | 1 | `ifndef with and without else |
+| PP-17 | `preprocess/elsif_chain` | 22.6 | 1 | long `elsif chain picks the first true branch only |
+| PP-18 | `preprocess/ifdef_inactive_garbage` | 22.6 | 1 | invalid text in inactive branches is ignored |
+| PP-19 | `preprocess/ifdef_expression` | 22.6 | 1 | 1800-2023 `ifdef expressions with &&, or, !, -> |
+| PP-20 | `preprocess/error_unterminated_ifdef` | 22.6 | 1 | missing `endif; E-UNTERMINATED-CONDITIONAL |
+| PP-21 | `preprocess/error_stray_endif` | 22.6 | 1 | `endif without `ifdef; E-STRAY-DIRECTIVE |
+| PP-22 | `preprocess/include_guard` | 22.4, 22.6 | 1 | include via -I, guard makes the second include a no-op |
+| PP-23 | `preprocess/include_relative_to_file` | 22.4 | 1 | nested include resolves relative to the including file first |
+| PP-24 | `preprocess/include_macro_filename` | 22.4, 22.5.1 | 1 | `include `HDR with a macro file name |
+| PP-25 | `preprocess/error_include_not_found` | 22.4 | 1 | missing include file; E-INCLUDE-NOT-FOUND |
+| PP-26 | `preprocess/error_include_cycle` | 22.4 | 1 | recursive includes without guards; E-INCLUDE-CYCLE |
+| PP-27 | `preprocess/file_line_macros` | 22.13 | 1 | `__FILE__ and `__LINE__ values |
+| PP-28 | `preprocess/timescale_directive` | 22.7 | 1 | `timescale recorded with its location |
+| PP-29 | `preprocess/default_nettype_directive` | 22.8 | 1 | `default_nettype changes recorded per region |
+| PP-30 | `preprocess/resetall` | 22.3, 22.8 | 1 | `resetall restores `default_nettype (no `timescale: mixing timescaled and untimescaled modules is an error) |
+| PP-31 | `preprocess/cell_directives` | 22.9, 22.10 | 1 | `celldefine, `unconnected_drive and their end directives |
+| PP-32 | `preprocess/pragma_directive` | 22.11 | 1 | unknown `pragma is ignored with a note; N-PRAGMA-UNKNOWN |
+| PP-33 | `preprocess/line_directive` | 22.12 | 1 | `line remaps reported file and line |
+| PP-34 | `preprocess/define_cmdline` | VLX-CLI, 22.5.1 | 1 | +define+ value used, source `ifndef default skipped |
+| PP-35 | `preprocess/macro_expansion_sourcemap` | VLX-DIAG, 22.5.1 | 1 | expanded tokens map back to definition and use site |
+| PP-36 | `preprocess/error_unterminated_macro_args` | 22.5.1 | 1 | EOF inside macro arguments; E-MACRO-ARGS |
+| PP-37 | `preprocess/directive_in_macro_body` | 22.5.1, 22.6 | 1 | `ifdef inside a multi-line macro body is evaluated on expansion |
+
+### 8.2 Lex
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| LX-01 | `lex/numeric_literals` | 5.7.1, 5.7.2 | 1 | sized, based, signed, underscored, x/z/?, real |
+| LX-02 | `lex/unbased_unsized` | 5.7.1 | 1 | '0 '1 'x 'z |
+| LX-03 | `lex/based_literal_spacing` | 5.7.1 | 1 | white space between size, base and digits |
+| LX-04 | `lex/signed_based_literals` | 5.7.1 | 1 | 's / 'S with every base |
+| LX-05 | `lex/literal_xz_uppercase` | 5.7.1 | 1 | X, Z, H, B, O, D in upper case |
+| LX-06 | `lex/large_literal_width` | 5.7.1 | 1 | 128-bit and 1024-bit literals |
+| LX-07 | `lex/real_literal_forms` | 5.7.2 | 1 | exponents, signs, underscores in reals |
+| LX-08 | `lex/time_literals` | 5.8 | 1 | s ms us ns ps fs with integer and real values |
+| LX-09 | `lex/string_escapes` | 5.9 | 1 | \n \t \\ \" \v \f \a octal and hex escapes |
+| LX-10 | `lex/escaped_identifiers` | 5.6.1 | 1 | escaped identifiers end at white space |
+| LX-11 | `lex/identifiers_dollar_underscore` | 5.6 | 1 | `_` start, `$` inside, case sensitivity |
+| LX-12 | `lex/keywords_sv` | 5.6.2 | 1 | SystemVerilog keywords are keywords by default |
+| LX-13 | `lex/begin_keywords_2005` | 22.14, 5.6.2 | 1 | under `begin_keywords "1364-2005", `logic` is an identifier |
+| LX-14 | `lex/operators_all` | 5.5, 11.3 | 1 | every operator token, longest match (<<<=, ==?, ->, +:, ::) |
+| LX-15 | `lex/apostrophe_contexts` | 5.7.1, 6.24, 10.9 | 1 | ' in literals, casts and assignment patterns |
+| LX-16 | `lex/comments_attributes` | 5.4, 5.12 | 1 | comments as trivia, (* *) attributes |
+| LX-17 | `lex/attribute_vs_star_sensitivity` | 5.12, 9.4.2 | 1 | @(*) and @ (*) are not attributes |
+| LX-18 | `lex/system_and_time` | 5.6.3, 5.8, 5.9, 22.7 | 1 | system names, time literals, strings |
+| LX-19 | `lex/whitespace_crlf_tabs` | 5.3 | 1 | CRLF line endings, tabs, form feeds |
+| LX-20 | `lex/utf8_in_comments` | 5.4 | 1 | non-ASCII text in comments and strings is preserved |
+| LX-21 | `lex/error_bad_digit` | 5.7.1 | 1 | digit invalid for its base; E-BAD-DIGIT |
+| LX-22 | `lex/error_unterminated_string` | 5.9 | 1 | newline inside a string; E-UNTERMINATED-STRING |
+| LX-23 | `lex/error_unterminated_comment` | 5.4 | 1 | block comment without */; E-UNTERMINATED-COMMENT |
+| LX-24 | `lex/error_unexpected_char` | 5.3 | 1 | non-ASCII character in code; E-UNEXPECTED-CHAR |
+| LX-25 | `lex/error_zero_width_literal` | 5.7.1 | 1 | size 0 in a sized literal; E-BAD-LITERAL-SIZE |
+
+### 8.3 Parse
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| PA-001 | `parse/module_ansi_ports` | 23.2.2.2 | 1 | ANSI header with parameter port list, all directions |
+| PA-002 | `parse/module_nonansi_ports` | 23.2.2.1 | 1 | Verilog-2001 non-ANSI ports |
+| PA-003 | `parse/module_empty_forms` | 23.2 | 1 | empty port lists, macromodule, end labels |
+| PA-004 | `parse/port_implicit_types` | 23.2.2.2, 6.7 | 1 | implicit net ports, reg/signed/var ports |
+| PA-005 | `parse/port_unpacked_dims` | 23.2.2.2, 7.4 | 1 | ports with packed and unpacked dimensions |
+| PA-006 | `parse/port_explicit_names` | 23.2.2.1 | 1 | explicit port expressions .name(expr) in the header |
+| PA-007 | `parse/timeunit_decl` | 3.14.2 | 1 | timeunit and timeprecision in a module |
+| PA-008 | `parse/unit_scope_decls` | 3.12.1 | 1 | typedefs, functions and localparams outside modules |
+| PA-010 | `parse/parameters` | 6.20.2, 6.20.3, 6.20.4 | 1 | typed, type and local parameters |
+| PA-011 | `parse/param_list_implicit_keyword` | 6.20.2 | 1 | parameter port list without repeated keyword |
+| PA-012 | `parse/param_body_decls` | 6.20.2, 6.20.4 | 1 | parameters and localparams declared in the body |
+| PA-013 | `parse/defparam_stmt` | 23.10.1 | 1 | defparam with hierarchical target |
+| PA-020 | `parse/struct_enum_typedef` | 6.18, 6.19, 7.2.1, 7.3.1 | 1 | enum, packed struct, packed union |
+| PA-021 | `parse/net_declarations` | 6.7 | 1 | wire, tri, wand, wor, uwire, supply nets, strengths, delays |
+| PA-022 | `parse/variable_declarations` | 6.8 | 1 | logic, reg, bit, var with initializers |
+| PA-023 | `parse/packed_unpacked_dims` | 7.4 | 1 | multi-dimensional packed and unpacked arrays |
+| PA-024 | `parse/enum_forms` | 6.19 | 1 | anonymous enums, base types, name ranges |
+| PA-025 | `parse/integer_atom_types` | 6.11 | 1 | byte, shortint, int, longint, integer, time, signing |
+| PA-026 | `parse/casts` | 6.24 | 1 | type, size, sign and typedef casts |
+| PA-027 | `parse/assignment_patterns` | 10.9 | 1 | positional, named and default patterns |
+| PA-028 | `parse/typedef_forward` | 6.18 | 1 | forward typedef followed by the definition |
+| PA-030 | `parse/operator_precedence` | 11.3.2 | 1 | precedence and associativity |
+| PA-031 | `parse/concat_replication` | 11.4.12 | 1 | nested concatenation and replication |
+| PA-032 | `parse/part_selects` | 11.5.1 | 1 | bit, part and indexed part selects, multi-dimensional |
+| PA-033 | `parse/streaming_operators` | 11.4.14 | 1 | {<< {}} and {>> {}} with slice sizes |
+| PA-034 | `parse/system_function_calls` | 20.6, 20.8 | 1 | $clog2, $bits, $signed in constant and normal expressions |
+| PA-035 | `parse/increment_assignment_ops` | 11.4.1, 11.4.2 | 1 | ++, --, +=, <<= and friends |
+| PA-036 | `parse/wildcard_equality` | 11.4.6 | 1 | ==? and !=? |
+| PA-037 | `parse/inside_operator` | 11.4.13 | 1 | inside with values and ranges |
+| PA-038 | `parse/conditional_nested` | 11.4.11 | 1 | nested ?: is right-associative |
+| PA-039 | `parse/error_bad_expression` | VLX-RECOVERY | 1 | missing operand, next statement still parsed; E-EXPECTED-TOKEN |
+| PA-040 | `parse/always_variants` | 9.2.2 | 1 | always_ff, always_comb, always_latch, always @* |
+| PA-041 | `parse/case_unique_priority` | 12.5.3, 12.5.1, 11.4.13 | 1 | unique/priority case, casez, inside |
+| PA-042 | `parse/if_unique_priority` | 12.4.2 | 1 | unique if, unique0 if, priority if |
+| PA-043 | `parse/loop_statements` | 12.7 | 1 | for, while, do-while, repeat, forever, foreach |
+| PA-044 | `parse/casex_casez` | 12.5.1 | 1 | casex and casez with wildcard items |
+| PA-045 | `parse/case_inside` | 12.5.4 | 1 | case inside with ranges |
+| PA-046 | `parse/named_blocks_labels` | 9.3.5 | 1 | named blocks, end labels, statement labels |
+| PA-047 | `parse/event_controls` | 9.4.2 | 1 | edge lists with or/comma, @*, @(*), iff |
+| PA-048 | `parse/continuous_assign_forms` | 10.3 | 1 | assign with delay, strength, multiple targets |
+| PA-049 | `parse/jump_statements` | 12.8 | 1 | return, break, continue |
+| PA-050 | `parse/procedural_assignments` | 10.4 | 1 | blocking, nonblocking, intra-assignment timing |
+| PA-051 | `parse/initial_final_blocks` | 9.2.1, 9.2.3, VLX-NONSYNTH | 1 | initial and final kept with a note; N-NONSYNTH |
+| PA-055 | `parse/functions_tasks` | 13.3, 13.4 | 1 | automatic function and task |
+| PA-056 | `parse/function_void_default_args` | 13.4.1, 13.5.3, 13.5.4 | 1 | void functions, default and named arguments |
+| PA-057 | `parse/function_nonansi_args` | 13.4 | 1 | Verilog-2001 function with body declarations |
+| PA-058 | `parse/function_return_forms` | 13.4.1 | 1 | return statement and assignment to function name |
+| PA-060 | `parse/instances` | 23.3.2, 23.3.3.5 | 1 | named, positional, .name connections, instance arrays |
+| PA-061 | `parse/instance_wildcard_connect` | 23.3.2.4 | 1 | .* with explicit overrides |
+| PA-062 | `parse/instance_unconnected_ports` | 23.3.2 | 1 | empty .a() and empty positional slots |
+| PA-063 | `parse/multiple_instances_one_stmt` | 23.3 | 1 | several instances in one statement |
+| PA-064 | `parse/hierarchical_references` | 23.6 | 1 | dotted hierarchical names in expressions |
+| PA-070 | `parse/generate_constructs` | 27.4, 27.5 | 1 | for/if/case generate with names |
+| PA-071 | `parse/generate_unnamed_blocks` | 27.5, 27.6 | 1 | unnamed generate blocks |
+| PA-072 | `parse/generate_region_nested` | 27.3, 27.4 | 1 | generate region with nested loops |
+| PA-073 | `parse/genvar_outside_loop` | 27.4 | 1 | genvar declared before the loop |
+| PA-080 | `parse/package_import` | 26.2, 26.3 | 1 | package items, header import, scoped call |
+| PA-081 | `parse/import_forms` | 26.3, 26.6 | 1 | wildcard and explicit imports, export |
+| PA-085 | `parse/interface_modport` | 25.3, 25.5 | 1 | interface with modports and an interface port |
+| PA-086 | `parse/interface_port_forms` | 25.3, 25.5 | 1 | generic interface ports, modport-qualified ports |
+| PA-090 | `parse/gate_level_netlist` | VLX-NETLIST, 5.6.1 | 1 | Yosys-style netlist with escaped names |
+| PA-091 | `parse/gate_primitives` | 28.3 | 1 | built-in gates with and without names and delays |
+| PA-092 | `parse/udp_declaration` | 29 | 1 | combinational and sequential UDPs |
+| PA-093 | `parse/netlist_escaped_assigns` | VLX-NETLIST, 5.6.1 | 1 | assigns and selects on escaped names |
+| PA-094 | `parse/specify_block` | 30, VLX-NONSYNTH | 1 | specify block kept with a note; N-NONSYNTH |
+| PA-095 | `parse/cell_library_module` | VLX-NETLIST, 22.10, 29 | 1 | cell library style module with celldefine and UDP |
+| PA-100 | `parse/verif_skip_class` | VLX-VERIF-SKIP | 1 | class skipped; W-VERIF-SKIP |
+| PA-101 | `parse/verif_skip_assertions` | VLX-VERIF-SKIP | 1 | property and concurrent assertions skipped; W-VERIF-SKIP |
+| PA-102 | `parse/verif_skip_strict` | VLX-VERIF-SKIP | 1 | strict mode turns skip into error; E-VERIF-SKIP |
+| PA-103 | `parse/verif_skip_covergroup` | VLX-VERIF-SKIP | 1 | covergroup skipped; W-VERIF-SKIP |
+| PA-104 | `parse/verif_skip_program` | VLX-VERIF-SKIP | 1 | program block skipped; W-VERIF-SKIP |
+| PA-105 | `parse/verif_skip_clocking` | VLX-VERIF-SKIP | 1 | clocking block skipped; W-VERIF-SKIP |
+| PA-106 | `parse/verif_skip_immediate_assert` | VLX-VERIF-SKIP | 1 | immediate assert in procedural code skipped; W-VERIF-SKIP |
+| PA-107 | `parse/verif_skip_dpi` | VLX-VERIF-SKIP | 1 | DPI import skipped; W-VERIF-SKIP |
+| PA-108 | `parse/verif_skip_checker` | VLX-VERIF-SKIP | 1 | checker skipped; W-VERIF-SKIP |
+| PA-109 | `parse/verif_skip_nested_ends` | VLX-VERIF-SKIP | 1 | skip region ends at the right endclass despite nested ends; W-VERIF-SKIP |
+| PA-110 | `parse/nonsynth_kept` | VLX-NONSYNTH, 9.2.1 | 1 | delays and system tasks kept with a note; N-NONSYNTH |
+| PA-120 | `parse/error_missing_semicolon` | VLX-RECOVERY | 1 | recovery after missing ;; E-EXPECTED-TOKEN |
+| PA-121 | `parse/error_unclosed_begin` | VLX-RECOVERY | 1 | begin without end reported at endmodule; E-EXPECTED-TOKEN |
+| PA-122 | `parse/error_missing_endmodule` | VLX-RECOVERY | 1 | EOF inside a module; E-EXPECTED-TOKEN |
+| PA-123 | `parse/error_multiple_independent` | VLX-RECOVERY | 1 | three errors in three modules, each reported once; E-EXPECTED-TOKEN |
+| PA-124 | `parse/error_in_macro_expansion` | VLX-DIAG, 22.5.1 | 1 | error inside expanded text points at use and definition; E-EXPECTED-TOKEN |
+| PA-125 | `parse/error_keyword_as_identifier` | VLX-RECOVERY, 5.6.2 | 1 | keyword used as a name; E-EXPECTED-TOKEN |
+
+### 8.4 Elaboration
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| EL-001 | `elab/param_override` | 23.10.2, 6.20.2 | 2 | default, named, positional overrides, dependent parameter |
+| EL-002 | `elab/generate_unroll` | 27.4, 27.5 | 2 | loop and if generate unroll to named scopes |
+| EL-003 | `elab/hierarchy_memo` | VLX-ELAB | 2 | four instances, two specializations |
+| EL-004 | `elab/width_context` | 11.6 | 2 | context-determined width keeps the carry |
+| EL-005 | `elab/signed_unsigned_mix` | 11.7, 11.8.1 | 2 | mixed signedness compare, sign extension |
+| EL-006 | `elab/struct_widths` | 7.2.1, 20.6.2 | 2 | $bits of a struct with an enum member |
+| EL-007 | `elab/package_param` | 26.3 | 2 | package parameter and typedef in port widths |
+| EL-008 | `elab/implicit_net` | 6.10 | 2 | implicit 1-bit wire from a port connection; N-IMPLICIT-NET |
+| EL-009 | `elab/width_truncation` | VLX-LINT, 11.6 | 2 | truncating assignment; W-WIDTH-TRUNC |
+| EL-010 | `elab/error_default_nettype_none` | 22.8, 6.10 | 2 | undeclared net with none; E-UNDECLARED |
+| EL-011 | `elab/error_unknown_module` | 23.3 | 2 | undefined module; E-UNKNOWN-MODULE |
+| EL-012 | `elab/netlist_blackbox` | VLX-NETLIST | 2 | undefined cells black-boxed; N-BLACKBOX |
+| EL-013 | `elab/interface_modport` | 25.3, 25.5 | 2 | interface instance, modport directions, parameterized width |
+| EL-014 | `elab/interface_generic_port` | 25.3, 25.5 | 2 | generic interface port with modport selection |
+| EL-015 | `elab/interface_array` | 25.3 | 2 | array of interface instances |
+| EL-016 | `elab/error_modport_direction` | 25.5 | 2 | driving an input modport signal; E-MODPORT-DIR |
+| EL-020 | `elab/top_autodetect` | 23.3.1 | 2 | uninstantiated modules become tops |
+| EL-021 | `elab/param_dependent_chain` | 6.20.2 | 2 | parameter chains recomputed after override |
+| EL-022 | `elab/param_type_override` | 6.20.3 | 2 | type parameter override changes widths |
+| EL-023 | `elab/error_localparam_override` | 6.20.4 | 2 | overriding a localparam; E-PARAM-LOCAL |
+| EL-024 | `elab/defparam_override` | 23.10.1 | 2 | defparam applied with a warning; W-DEFPARAM |
+| EL-025 | `elab/param_constant_function` | 13.4.3 | 2 | parameter computed by a constant function |
+| EL-026 | `elab/param_real_string` | 6.20.2 | 2 | real and string parameters |
+| EL-027 | `elab/error_param_unknown` | 23.10.2 | 2 | override of a missing parameter; E-PARAM-UNKNOWN |
+| EL-030 | `elab/generate_case` | 27.5 | 2 | case generate selects one branch |
+| EL-031 | `elab/generate_nested_loops` | 27.4 | 2 | nested loops name scopes g[i].h[j] |
+| EL-032 | `elab/generate_unnamed_genblk` | 27.6 | 2 | unnamed blocks named genblkN |
+| EL-033 | `elab/generate_bound_from_override` | 27.4, 23.10.2 | 2 | loop bound from an overridden parameter |
+| EL-040 | `elab/width_self_determined` | 11.6.1 | 2 | concatenation operands are self-determined |
+| EL-041 | `elab/width_shift_power` | 11.6.1 | 2 | shift amount and exponent are self-determined |
+| EL-042 | `elab/width_comparison` | 11.6.1, 11.8.1 | 2 | comparison operands sized to the max, result 1 bit |
+| EL-043 | `elab/width_conditional` | 11.6.1, 11.4.11 | 2 | ?: operands sized to the max |
+| EL-044 | `elab/unbased_unsized_fill` | 5.7.1, 11.6 | 2 | '1 fills the context width |
+| EL-045 | `elab/signed_arith_shift` | 11.4.10, 11.7 | 2 | >>> on signed and unsigned operands |
+| EL-046 | `elab/literal_truncation` | 5.7.1, VLX-LINT | 2 | 8'd300 truncates; W-LITERAL-TRUNC |
+| EL-047 | `elab/port_width_mismatch` | 23.3.2, VLX-LINT | 2 | port width mismatch; W-PORT-WIDTH |
+| EL-050 | `elab/const_eval_4state` | 11.4, VLX-CONST | 2 | x and z propagate through constant expressions |
+| EL-051 | `elab/const_eval_div_by_zero` | 11.4.2, VLX-CONST | 2 | division by zero yields x |
+| EL-052 | `elab/const_eval_system_functions` | 20.6.2, 20.8.1 | 2 | $clog2 edge cases, $bits of types |
+| EL-053 | `elab/const_eval_wide` | VLX-CONST | 2 | 200-bit parameter arithmetic |
+| EL-054 | `elab/enum_auto_values` | 6.19 | 2 | explicit then auto-incremented enum values |
+| EL-055 | `elab/error_enum_duplicate_value` | 6.19 | 2 | duplicate enum value; E-ENUM-DUP |
+| EL-060 | `elab/port_dot_star_resolution` | 23.3.2.4 | 2 | .* binds same-named signals |
+| EL-061 | `elab/error_port_unknown` | 23.3.2.2 | 2 | connection to a missing port; E-PORT-UNKNOWN |
+| EL-062 | `elab/unconnected_input` | 23.3.2, VLX-LINT | 2 | unconnected input; N-UNCONNECTED |
+| EL-063 | `elab/instance_array_slicing` | 23.3.3.5 | 2 | instance array port slicing |
+| EL-064 | `elab/hierarchical_reference_resolve` | 23.6 | 2 | dotted references resolved to signals |
+| EL-065 | `elab/package_wildcard_precedence` | 26.3 | 2 | local declaration wins over wildcard import |
+| EL-066 | `elab/unpacked_array_ports` | 7.4, 23.3.3 | 2 | unpacked array ports connect element-wise |
+| EL-067 | `elab/nested_struct_widths` | 7.2.1 | 2 | nested packed struct member offsets |
+| EL-068 | `elab/typedef_shadowing` | 6.18, 26.3 | 2 | module typedef shadows an imported one |
+| EL-069 | `elab/error_recursive_instantiation` | VLX-ELAB | 2 | unbounded self-instantiation; E-RECURSIVE-INST |
+| EL-070 | `elab/netlist_cell_library` | VLX-NETLIST | 2 | cell definitions from a -v library file (needs @library) |
+| EL-071 | `elab/interface_in_generate` | 25.3, 27.4 | 2 | interface instances inside generate loops |
+| EL-072 | `elab/error_interface_member_unknown` | 25.5 | 2 | access to a missing interface member; E-UNDECLARED |
+
+### 8.5 Dataflow
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| DF-01 | `dataflow/simple_assign` | VLX-DATAFLOW, 10.3 | 3 | drivers and loads through a wire |
+| DF-02 | `dataflow/reg_with_reset` | VLX-DATAFLOW, 9.2.2.4 | 3 | register with async reset and enable |
+| DF-03 | `dataflow/mux_case` | VLX-DATAFLOW, 12.5 | 3 | case becomes a mux with default |
+| DF-04 | `dataflow/bit_range_drivers` | VLX-DATAFLOW | 3 | disjoint bit-range drivers are not a conflict |
+| DF-05 | `dataflow/hierarchical_cone` | VLX-DATAFLOW, 23.3 | 3 | fan-in cone across an instance |
+| DF-06 | `dataflow/multiple_drivers` | VLX-DATAFLOW, 10.3 | 3 | two drivers on the same bits; W-MULTI-DRIVER |
+| DF-07 | `dataflow/latch_inferred` | VLX-DATAFLOW, 9.2.2.2 | 3 | incomplete always_comb; W-LATCH-INFERRED |
+| DF-10 | `dataflow/sync_reset_register` | VLX-DATAFLOW, 9.2.2.4 | 3 | synchronous reset recognized |
+| DF-11 | `dataflow/register_without_reset` | VLX-DATAFLOW | 3 | registers without reset listed |
+| DF-12 | `dataflow/register_enable_chain` | VLX-DATAFLOW | 3 | nested enables combine |
+| DF-13 | `dataflow/blocking_order_comb` | VLX-DATAFLOW, 10.4.1 | 3 | blocking order inside always_comb |
+| DF-14 | `dataflow/nonblocking_swap` | VLX-DATAFLOW, 10.4.2 | 3 | nonblocking swap reads old values |
+| DF-15 | `dataflow/loop_unrolled_comb` | VLX-DATAFLOW, 12.7 | 3 | loop in always_comb unrolled into a reduction |
+| DF-16 | `dataflow/function_inlined` | VLX-DATAFLOW, 13.4 | 3 | dataflow through a function body |
+| DF-17 | `dataflow/struct_field_drivers` | VLX-DATAFLOW, 7.2 | 3 | struct fields as bit ranges |
+| DF-18 | `dataflow/memory_inference` | VLX-DATAFLOW, 7.4 | 3 | unpacked array written in always_ff becomes a memory |
+| DF-19 | `dataflow/combinational_loop` | VLX-DATAFLOW | 3 | combinational loop; W-COMB-LOOP |
+| DF-20 | `dataflow/undriven_signal` | VLX-DATAFLOW | 3 | read but never driven; W-UNDRIVEN |
+| DF-21 | `dataflow/unused_signal` | VLX-DATAFLOW | 3 | driven but never read; N-UNUSED |
+| DF-22 | `dataflow/cone_stops_at_registers` | VLX-DATAFLOW | 3 | fan-in cone stops at register outputs |
+| DF-23 | `dataflow/fanout_multi_level` | VLX-DATAFLOW | 3 | fan-out cone through two instance levels |
+| DF-24 | `dataflow/interface_signal_flow` | VLX-DATAFLOW, 25.5 | 3 | drivers through modport signals |
+| DF-25 | `dataflow/generate_signal_flow` | VLX-DATAFLOW, 27.4 | 3 | drivers inside generate scopes named by path |
+| DF-26 | `dataflow/netlist_cone` | VLX-DATAFLOW, VLX-NETLIST | 3 | cone through black-box cells |
+| DF-27 | `dataflow/unique_case_parallel` | VLX-DATAFLOW, 12.5.3 | 3 | unique case marked parallel |
+| DF-28 | `dataflow/always_latch_no_warning` | VLX-DATAFLOW, 9.2.2.3 | 3 | intentional latch, no warning |
+| DF-29 | `dataflow/tristate_driver` | VLX-DATAFLOW | 3 | 'z driver recognized as tristate |
+| DF-30 | `dataflow/constant_driver` | VLX-DATAFLOW | 3 | tie-off constants reported |
+
+### 8.6 Codegen
+
+| ID | Fixture | LRM | Phase | Checks |
+|---|---|---|---|---|
+| CG-01 | `codegen/roundtrip_comments` | VLX-ROUNDTRIP, 5.4 | 3 | comments and spacing preserved |
+| CG-02 | `codegen/roundtrip_directives` | VLX-ROUNDTRIP, 22.5.1, 22.6 | 3 | preprocessor directives preserved |
+| CG-03 | `codegen/emit_nonansi_to_ansi` | VLX-EMIT, 23.2.2 | 3 | normalized emitter writes an ANSI header |
+| CG-04 | `codegen/roundtrip_crlf_tabs` | VLX-ROUNDTRIP, 5.3 | 3 | CRLF and tabs preserved |
+| CG-05 | `codegen/roundtrip_attributes` | VLX-ROUNDTRIP, 5.12 | 3 | attributes preserved |
+| CG-06 | `codegen/roundtrip_skipped_regions` | VLX-ROUNDTRIP, VLX-VERIF-SKIP | 3 | skipped verification code reprinted verbatim; W-VERIF-SKIP |
+| CG-07 | `codegen/roundtrip_error_file` | VLX-ROUNDTRIP, VLX-RECOVERY | 3 | file with a syntax error still round-trips; E-EXPECTED-TOKEN |
+| CG-08 | `codegen/emit_expression_parens` | VLX-EMIT, 11.3 | 3 | minimal parentheses keep precedence |
+| CG-09 | `codegen/emit_literals_preserved` | VLX-EMIT, 5.7.1 | 3 | literal size and base kept |
+| CG-10 | `codegen/emit_generate_unrolled` | VLX-EMIT, 27.4 | 3 | elaborated emit flattens generates |
+| CG-11 | `codegen/emit_specialized_modules` | VLX-EMIT, 23.10 | 3 | one module per specialization |
+| CG-12 | `codegen/emit_escaped_identifiers` | VLX-EMIT, 5.6.1 | 3 | escaped names keep their trailing space |
+| CG-13 | `codegen/emit_typedefs_preserved` | VLX-EMIT, 6.18 | 3 | typedefs kept in normalized output |

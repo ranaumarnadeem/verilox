@@ -1,0 +1,75 @@
+{
+  "fixture": "elab/signed_unsigned_mix",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "ext"
+        },
+        {
+          "direction": "Out",
+          "name": "lt_mixed"
+        },
+        {
+          "direction": "Out",
+          "name": "lt_signed"
+        },
+        {
+          "direction": "In",
+          "name": "s"
+        },
+        {
+          "direction": "In",
+          "name": "u"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "ext",
+          "signed": true,
+          "type": "logic signed[15:0]",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "lt_mixed",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "lt_signed",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "s",
+          "signed": true,
+          "type": "logic signed[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "u",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}
