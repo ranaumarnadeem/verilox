@@ -99,13 +99,10 @@ fn mix(hash: u64, word: u64) -> u64 {
 
 fn token_hash(kind: SyntaxKind, text: &str) -> u64 {
     let mut hash = mix(kind as u64, text.len() as u64);
-    let mut words = text.as_bytes().chunks_exact(8);
-    for w in words.by_ref() {
-        if let Ok(word) = <[u8; 8]>::try_from(w) {
-            hash = mix(hash, u64::from_le_bytes(word));
-        }
+    let (words, tail) = text.as_bytes().as_chunks::<8>();
+    for w in words {
+        hash = mix(hash, u64::from_le_bytes(*w));
     }
-    let tail = words.remainder();
     if !tail.is_empty() {
         hash = mix(hash, tail.iter().fold(0, |w, &b| w << 8 | u64::from(b)));
     }

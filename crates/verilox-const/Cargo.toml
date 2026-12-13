@@ -11,9 +11,6 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-verilox-span.workspace = true
-verilox-diag.workspace = true
-verilox-hir.workspace = true
 num-bigint.workspace = true
 
 [dev-dependencies]

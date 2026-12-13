@@ -22,24 +22,16 @@ verilox-analysis = { path = "crates/verilox-analysis" }
 verilox-codegen = { path = "crates/verilox-codegen" }
 verilox = { path = "crates/verilox" }
 
-# External crates the workspace may use. Add to a crate only when it needs one.
-logos = "0.16"
+# External crates in use. Cargo warns about entries no crate uses.
 rowan = "0.17"
 la-arena = "0.3"
-lasso = "0.7"
 num-bigint = "0.5"
-petgraph = "0.8"
-miette = "7.6"
-thiserror = "2.0"
-serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-rayon = "1.12"
 clap = { version = "4.6", features = ["derive"] }
 
-# Testing and benchmarking
+# Testing
 insta = "1.49"
 proptest = "1.12"
-criterion = "0.8"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

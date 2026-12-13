@@ -702,9 +702,6 @@ version = "0.0.0"
 dependencies = [
  "num-bigint",
  "proptest",
- "verilox-diag",
- "verilox-hir",
- "verilox-span",
 ]
 
 [[package]]
