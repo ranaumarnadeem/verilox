@@ -1,0 +1,107 @@
+from os import PathLike
+from typing import Literal, Optional, Sequence, Union
+
+__version__: str
+
+_Path = Union[str, PathLike[str]]
+
+def compile(
+    files: Sequence[_Path],
+    *,
+    top: Optional[Sequence[str]] = None,
+    libraries: Optional[Sequence[_Path]] = None,
+    include_dirs: Optional[Sequence[_Path]] = None,
+    defines: Optional[dict[str, Optional[str]]] = None,
+    keywords: str = "1800-2023",
+    strict: bool = False,
+    blackbox_unknown: bool = False,
+) -> Design: ...
+
+class Diagnostic:
+    code: str
+    severity: Literal["error", "warning", "note"]
+    message: str
+    file: str
+    line: int
+    column: int
+    notes: list[str]
+
+class Port:
+    name: str
+    direction: Literal["input", "output", "inout", "ref", "interface"]
+    width: Optional[int]
+
+class Signal:
+    name: str
+    path: str
+    kind: Literal["net", "var"]
+    type: str
+    width: int
+    signed: bool
+
+class Instance:
+    path: str
+    name: str
+    definition: str
+    kind: Literal["module", "interface", "blackbox"]
+    parent: Optional[str]
+    children: list[str]
+    ports: list[Port]
+    signals: list[Signal]
+    @property
+    def parameters(self) -> dict[str, str]: ...
+    @property
+    def localparams(self) -> dict[str, str]: ...
+
+class Design:
+    @property
+    def diagnostics(self) -> list[Diagnostic]: ...
+    @property
+    def has_errors(self) -> bool: ...
+    @property
+    def tops(self) -> list[str]: ...
+    def instances(self) -> list[Instance]: ...
+    def instance(self, path: str) -> Optional[Instance]: ...
+    def signal(self, path: str) -> Signal: ...
+    def to_json(self) -> str: ...
+    def to_text(self) -> str: ...
+    def emit(self, elaborated: bool = False) -> str: ...
+    def dataflow(self) -> Dataflow: ...
+
+class Driver:
+    target: str
+    kind: Literal["comb", "register", "latch", "memory", "initial"]
+    origin: Literal["process", "connection", "cell", "memory", "input"]
+    value: str
+
+class Register:
+    signal: str
+    clock: Optional[str]
+    edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
+    async_reset: Optional[tuple[str, str]]
+    sync_reset: Optional[tuple[str, str]]
+    enables: list[str]
+    next: str
+
+class Transition:
+    source: str
+    target: str
+    when: list[str]
+
+class StateMachine:
+    signal: str
+    states: list[str]
+    reset: Optional[str]
+    transitions: list[Transition]
+
+class Dataflow:
+    @property
+    def diagnostics(self) -> list[Diagnostic]: ...
+    def drivers(self, signal: str) -> list[Driver]: ...
+    def fan_in(self, signal: str) -> list[str]: ...
+    def fan_out(self, signal: str) -> list[str]: ...
+    def registers(self) -> list[Register]: ...
+    def state_machines(self) -> list[StateMachine]: ...
+    def to_json(self) -> str: ...
+    def to_text(self) -> str: ...
+    def to_dot(self) -> str: ...

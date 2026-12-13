@@ -1,0 +1,20 @@
+[package]
+name = "verilox-python"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/ranaumarnadeem/verilox"
+description = "Python bindings for verilox"
+publish = false
+
+[lib]
+name = "verilox_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py310", "extension-module"] }
+verilox = { path = "../../crates/verilox" }
+
+[workspace]
+members = ["."]
