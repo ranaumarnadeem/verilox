@@ -64,6 +64,11 @@ cargo +nightly fuzz run lex -- -max_total_time=600
 Arguments after `--` go to libFuzzer. `-timeout` turns a slow input into a
 failure, which is how hangs show up.
 
+Built without a sanitizer runtime, as on stable above, a job can hang after
+it reports a timeout, and with `-fork` the parent then waits for it forever.
+Jobs run for at most 300 seconds, so a long fork-mode run should kill any job
+older than about ten minutes. Such a job does not save its input.
+
 A failing input is saved under `fuzz/artifacts/<target>/`. To reproduce and
 minimize it:
 
