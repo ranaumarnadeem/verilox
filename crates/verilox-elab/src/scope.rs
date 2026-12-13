@@ -1,0 +1,87 @@
+use std::collections::HashMap;
+
+use verilox_syntax::SyntaxNode;
+
+use crate::ir::SignalId;
+use crate::ty::{Ty, Value};
+use crate::{Direction, InstanceId};
+
+/// Index of a frame in the elaborator's frame arena.
+pub(crate) type FrameId = usize;
+
+/// A named thing visible in a scope.
+#[derive(Clone, Debug)]
+pub(crate) enum Sym {
+    /// Parameter, localparam, genvar, enum constant, or constant function local.
+    Const {
+        value: Value,
+        ty: Ty,
+    },
+    Type(Ty),
+    /// Function with the frames of the scope that declares it.
+    Func {
+        node: SyntaxNode,
+        frames: Vec<FrameId>,
+    },
+    Task,
+    /// Net or variable; `id` is `None` for procedural locals.
+    Signal {
+        ty: Ty,
+        id: Option<SignalId>,
+    },
+    Instance(InstanceId),
+    InstArray(Vec<(Vec<i64>, InstanceId)>),
+    /// Interface port bound to an interface instance and optional modport.
+    IfacePort {
+        iface: Option<InstanceId>,
+        modport: Option<String>,
+    },
+    /// Named generate block and its frame.
+    GenBlock(FrameId),
+    /// Generate loop: one block per index.
+    GenArray(Vec<(i64, FrameId, String)>),
+    Modport,
+}
+
+/// One lexical scope.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Frame {
+    pub names: HashMap<String, Sym>,
+    pub wildcard: Vec<String>,
+}
+
+/// Where name lookup starts: arena frames, innermost last, then constant
+/// function locals, which shadow them.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Env {
+    pub frames: Vec<FrameId>,
+    pub locals: Vec<Frame>,
+    /// Generate scope segments, such as `["g[0]", "even"]`.
+    pub scope: Vec<String>,
+    /// Prefix of typedef names declared here: `p::`, `top.`, or empty.
+    pub type_prefix: String,
+}
+
+impl Env {
+    /// Relative name of `name` declared in the current generate scope.
+    pub fn qualify(&self, name: &str) -> String {
+        if self.scope.is_empty() {
+            name.to_string()
+        } else {
+            format!("{}.{name}", self.scope.join("."))
+        }
+    }
+
+    pub fn scope_name(&self) -> String {
+        self.scope.join(".")
+    }
+}
+
+/// A modport with its members.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Modport {
+    /// Modport name.
+    pub name: String,
+    /// Members with their directions.
+    pub members: Vec<(String, Direction)>,
+}

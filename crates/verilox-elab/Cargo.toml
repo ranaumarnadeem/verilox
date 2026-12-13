@@ -14,5 +14,9 @@ workspace = true
 [dependencies]
 verilox-span.workspace = true
 verilox-diag.workspace = true
+verilox-syntax.workspace = true
 verilox-hir.workspace = true
 verilox-const.workspace = true
+la-arena.workspace = true
+num-bigint.workspace = true
+serde_json.workspace = true

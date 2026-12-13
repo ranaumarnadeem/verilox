@@ -1,1 +1,277 @@
-//! Elaboration and the elaborated IR
+//! Elaboration: the instance tree with resolved parameters, unrolled
+//! generate blocks, ports and signals
+
+mod check;
+mod dump;
+mod elab;
+mod eval;
+pub mod ir;
+mod lower;
+mod scope;
+mod ty;
+
+use la_arena::{Arena, Idx};
+use verilox_diag::Diagnostic;
+use verilox_hir::Library;
+use verilox_span::Span;
+use verilox_syntax::SyntaxNode;
+
+pub use dump::{to_json, to_text};
+pub use ir::SignalId;
+pub use scope::Modport;
+pub use ty::{Base, Member, Ty, Value};
+
+/// Index of an instance in [`Design::instances`].
+pub type InstanceId = Idx<Instance>;
+
+/// Elaboration settings.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// Top modules; empty to pick every module that is never instantiated.
+    pub tops: Vec<String>,
+    /// Treat undefined modules as black-box cells instead of errors.
+    pub blackbox_unknown: bool,
+    /// Most instances the design may have; `None` for 2^20.
+    pub max_instances: Option<usize>,
+}
+
+/// What an instance is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstanceKind {
+    /// Module instance.
+    Module,
+    /// Interface instance.
+    Interface,
+    /// Instance of an undefined cell.
+    Blackbox,
+}
+
+/// Port direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// `input`.
+    In,
+    /// `output`.
+    Out,
+    /// `inout`.
+    InOut,
+    /// `ref`.
+    Ref,
+    /// Interface port.
+    Interface,
+}
+
+impl Direction {
+    /// Name used in dumps: `In`, `Out`, `InOut`, `Ref` or `Interface`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Direction::In => "In",
+            Direction::Out => "Out",
+            Direction::InOut => "InOut",
+            Direction::Ref => "Ref",
+            Direction::Interface => "Interface",
+        }
+    }
+}
+
+/// Whether a signal is a net or a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalKind {
+    /// Net, such as `wire` or an input port.
+    Net,
+    /// Variable.
+    Var,
+}
+
+/// A resolved parameter value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParamValue {
+    /// Value parameter with its type.
+    Value(Value, Ty),
+    /// Type parameter.
+    Type(Ty),
+}
+
+/// A parameter of an instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Param {
+    /// Name.
+    pub name: String,
+    /// Resolved value.
+    pub value: ParamValue,
+    /// Declared `localparam`.
+    pub local: bool,
+    /// Declaration.
+    pub span: Span,
+}
+
+/// A port of an instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Port {
+    /// Name.
+    pub name: String,
+    /// Direction.
+    pub direction: Direction,
+    /// Type; `None` for interface ports.
+    pub ty: Option<Ty>,
+    /// Declaration.
+    pub span: Span,
+}
+
+/// A net or variable of an instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signal {
+    /// Name relative to the instance, with generate scopes: `g[0].t`.
+    pub name: String,
+    /// Net or variable.
+    pub kind: SignalKind,
+    /// Type with explicit width and signedness.
+    pub ty: Ty,
+    /// Created implicitly by a use (LRM 6.10).
+    pub implicit: bool,
+    /// Declaration.
+    pub span: Span,
+}
+
+/// An instantiated generate block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scope {
+    /// Name relative to the instance: `g[0].even`.
+    pub name: String,
+    /// The block.
+    pub span: Span,
+}
+
+/// A design element placed in a scope of an instance, for later analysis.
+#[derive(Clone, Debug)]
+pub struct Item {
+    /// The item node: continuous assignment, procedural block, instance.
+    pub node: SyntaxNode,
+    /// Generate scope relative name; empty at the instance's top level.
+    pub scope: String,
+    /// Genvars and localparams of the enclosing generate blocks, by name.
+    pub consts: Vec<(String, Value)>,
+}
+
+/// An instance in the elaborated hierarchy.
+#[derive(Clone, Debug)]
+pub struct Instance {
+    /// Instance name, with the index for array elements: `u[2]`.
+    pub name: String,
+    /// Hierarchical path: `top.g[0].u`.
+    pub path: String,
+    /// Definition name.
+    pub definition: String,
+    /// What the instance is.
+    pub kind: InstanceKind,
+    /// Parent instance.
+    pub parent: Option<InstanceId>,
+    /// Child instances in elaboration order.
+    pub children: Vec<InstanceId>,
+    /// Parameters in declaration order.
+    pub params: Vec<Param>,
+    /// Ports in declaration order.
+    pub ports: Vec<Port>,
+    /// Generate blocks in elaboration order.
+    pub scopes: Vec<Scope>,
+    /// Nets and variables in declaration order.
+    pub signals: Vec<Signal>,
+    /// Modports of an interface.
+    pub modports: Vec<Modport>,
+    /// Items of the body, generate blocks unrolled.
+    pub items: Vec<Item>,
+    /// Continuous assignments and procedural blocks, references resolved.
+    pub processes: Vec<ir::Process>,
+    /// Port connections, as expressions in the parent.
+    pub connections: Vec<ir::Connection>,
+    /// Instantiation, or the definition for tops.
+    pub span: Span,
+}
+
+impl Instance {
+    /// The signal named `name`, relative to the instance.
+    pub fn signal(&self, name: &str) -> Option<&Signal> {
+        self.signals.iter().find(|s| s.name == name)
+    }
+
+    /// The port named `name`.
+    pub fn port(&self, name: &str) -> Option<&Port> {
+        self.ports.iter().find(|p| p.name == name)
+    }
+
+    /// Key that is equal for instances of the same definition with the same
+    /// parameter values; localparams follow from those and are left out.
+    pub fn specialization(&self) -> String {
+        let mut key = self.definition.clone();
+        for p in self.params.iter().filter(|p| !p.local) {
+            key.push(' ');
+            key.push_str(&p.name);
+            key.push('=');
+            match &p.value {
+                ParamValue::Value(v, _) => key.push_str(&v.display()),
+                ParamValue::Type(t) => key.push_str(&t.display()),
+            }
+        }
+        key
+    }
+}
+
+/// The elaborated design.
+#[derive(Clone, Debug)]
+pub struct Design {
+    /// Every instance.
+    pub instances: Arena<Instance>,
+    /// Top-level instances in name order.
+    pub tops: Vec<InstanceId>,
+    /// Elaboration diagnostics.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Design {
+    /// Instances in depth-first order, children by path.
+    pub fn preorder(&self) -> Vec<InstanceId> {
+        let mut out = Vec::new();
+        let mut stack: Vec<InstanceId> = self.tops.iter().rev().copied().collect();
+        while let Some(id) = stack.pop() {
+            out.push(id);
+            let mut kids = self.instances[id].children.clone();
+            kids.sort_by(|a, b| self.instances[*b].path.cmp(&self.instances[*a].path));
+            stack.extend(kids);
+        }
+        out
+    }
+
+    /// The instance at hierarchical path `path`.
+    pub fn find(&self, path: &str) -> Option<InstanceId> {
+        self.instances
+            .iter()
+            .find(|(_, i)| i.path == path)
+            .map(|(id, _)| id)
+    }
+
+    /// The signal at hierarchical path `path`, such as `top.u0.g[1].y`: the
+    /// longest instance path that prefixes it, then the signal name relative
+    /// to that instance.
+    pub fn find_signal(&self, path: &str) -> Option<SignalId> {
+        let mut best: Option<(usize, SignalId)> = None;
+        for (id, inst) in self.instances.iter() {
+            let Some(rest) = path
+                .strip_prefix(inst.path.as_str())
+                .and_then(|r| r.strip_prefix('.'))
+            else {
+                continue;
+            };
+            if let Some(index) = inst.signals.iter().position(|s| s.name == rest) {
+                if best.is_none_or(|(len, _)| inst.path.len() > len) {
+                    best = Some((inst.path.len(), SignalId { inst: id, index }));
+                }
+            }
+        }
+        best.map(|(_, s)| s)
+    }
+}
+
+/// Elaborates the definitions of `lib`.
+pub fn elaborate(lib: &Library, options: &Options) -> Design {
+    elab::Elab::new(lib, options).run()
+}

@@ -1,0 +1,300 @@
+use verilox_const::LogicVec;
+
+/// Built-in base of a type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Base {
+    /// `logic`, also implicit net types.
+    Logic,
+    /// `bit`.
+    Bit,
+    /// `reg`.
+    Reg,
+    /// `byte`.
+    Byte,
+    /// `shortint`.
+    Shortint,
+    /// `int`.
+    Int,
+    /// `longint`.
+    Longint,
+    /// `integer`.
+    Integer,
+    /// `time`.
+    Time,
+    /// `real` and `realtime`.
+    Real,
+    /// `shortreal`.
+    Shortreal,
+    /// `string`.
+    String,
+    /// `chandle`, `event`, `void`, and types that are not modeled.
+    Other,
+    /// Packed struct.
+    Struct,
+    /// Packed union.
+    Union,
+    /// Enum with its base.
+    Enum,
+}
+
+/// A packed struct or union member, with its offset from bit 0.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    /// Member name.
+    pub name: String,
+    /// Member type.
+    pub ty: Ty,
+    /// Offset of the member's least significant bit.
+    pub offset: u32,
+}
+
+/// A data type with its dimensions resolved to numbers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ty {
+    /// Base type.
+    pub base: Base,
+    /// Signedness.
+    pub signed: bool,
+    /// Width of one element before packed dimensions.
+    pub elem_width: u32,
+    /// Packed dimensions as `(left, right)`, outermost first.
+    pub packed: Vec<(i64, i64)>,
+    /// Unpacked dimensions as `(left, right)`, outermost first.
+    pub unpacked: Vec<(i64, i64)>,
+    /// Struct or union members, first declared first.
+    pub members: Vec<Member>,
+    /// Enum constants and values.
+    pub enum_values: Vec<(String, LogicVec)>,
+    /// Name shown for typedef'd types, such as `pkt_t` or `p::word_t`.
+    pub name: Option<String>,
+    /// Holds x and z; 2-state types turn them into 0.
+    pub four_state: bool,
+}
+
+pub(crate) fn dim_size((l, r): (i64, i64)) -> u32 {
+    (l - r)
+        .unsigned_abs()
+        .saturating_add(1)
+        .min(u64::from(u32::MAX)) as u32
+}
+
+impl Ty {
+    /// A type of `base` with element width `width`.
+    pub fn simple(base: Base, width: u32, signed: bool) -> Ty {
+        Ty {
+            base,
+            signed,
+            elem_width: width,
+            packed: Vec::new(),
+            unpacked: Vec::new(),
+            members: Vec::new(),
+            enum_values: Vec::new(),
+            name: None,
+            four_state: matches!(
+                base,
+                Base::Logic
+                    | Base::Reg
+                    | Base::Integer
+                    | Base::Time
+                    | Base::Struct
+                    | Base::Union
+                    | Base::Enum
+            ),
+        }
+    }
+
+    /// `logic [width-1:0]`, or scalar `logic` for width 1.
+    pub fn logic(width: u32, signed: bool) -> Ty {
+        let mut t = Ty::simple(Base::Logic, 1, signed);
+        if width > 1 {
+            t.packed.push((i64::from(width) - 1, 0));
+        }
+        t
+    }
+
+    /// `int`.
+    pub fn int() -> Ty {
+        Ty::simple(Base::Int, 32, true)
+    }
+
+    /// `integer`, the type of genvars and unsized literals.
+    pub fn integer() -> Ty {
+        Ty::simple(Base::Integer, 32, true)
+    }
+
+    /// Packed width in bits.
+    pub fn width(&self) -> u32 {
+        self.packed
+            .iter()
+            .fold(self.elem_width, |w, &d| w.saturating_mul(dim_size(d)))
+    }
+
+    /// Sizes of the unpacked dimensions, outermost first.
+    pub fn unpacked_sizes(&self) -> Vec<u32> {
+        self.unpacked.iter().map(|&d| dim_size(d)).collect()
+    }
+
+    /// Whether values are real numbers.
+    pub fn is_real(&self) -> bool {
+        matches!(self.base, Base::Real | Base::Shortreal)
+    }
+
+    /// Whether values are strings.
+    pub fn is_string(&self) -> bool {
+        self.base == Base::String
+    }
+
+    /// Integral types keep a bit vector value.
+    pub fn is_integral(&self) -> bool {
+        !self.is_real() && !self.is_string() && self.base != Base::Other
+    }
+
+    /// The type without its unpacked dimensions.
+    pub fn element(&self) -> Ty {
+        let mut t = self.clone();
+        t.unpacked.clear();
+        t
+    }
+
+    /// Range of the outermost packed dimension, or `[width-1:0]`.
+    pub fn msb_lsb(&self) -> (i64, i64) {
+        match self.packed.first() {
+            Some(&d) => d,
+            None => (i64::from(self.width()) - 1, 0),
+        }
+    }
+
+    /// Type text in the style of slang: `logic signed[7:0]`, `int`,
+    /// `logic[3:0]$[0:2]`, or the typedef name.
+    pub fn display(&self) -> String {
+        let mut s = match &self.name {
+            Some(n) => n.clone(),
+            None => {
+                let base = match self.base {
+                    Base::Logic | Base::Struct | Base::Union | Base::Enum => "logic",
+                    Base::Bit => "bit",
+                    Base::Reg => "reg",
+                    Base::Byte => "byte",
+                    Base::Shortint => "shortint",
+                    Base::Int => "int",
+                    Base::Longint => "longint",
+                    Base::Integer => "integer",
+                    Base::Time => "time",
+                    Base::Real => "real",
+                    Base::Shortreal => "shortreal",
+                    Base::String => "string",
+                    Base::Other => "void",
+                };
+                let atom = matches!(
+                    self.base,
+                    Base::Byte
+                        | Base::Shortint
+                        | Base::Int
+                        | Base::Longint
+                        | Base::Integer
+                        | Base::Time
+                );
+                let mut s = base.to_string();
+                if atom {
+                    let default_signed = !matches!(self.base, Base::Time);
+                    if self.signed != default_signed {
+                        s.push_str(if self.signed { " signed" } else { " unsigned" });
+                    }
+                } else if self.signed {
+                    s.push_str(" signed");
+                }
+                if matches!(self.base, Base::Struct | Base::Union | Base::Enum)
+                    && self.packed.is_empty()
+                {
+                    let w = self.width();
+                    if w > 1 {
+                        s.push_str(&format!("[{}:0]", w - 1));
+                    }
+                }
+                for (l, r) in &self.packed {
+                    s.push_str(&format!("[{l}:{r}]"));
+                }
+                s
+            }
+        };
+        for (l, r) in &self.unpacked {
+            s.push_str(&format!("$[{l}:{r}]"));
+        }
+        s
+    }
+}
+
+/// A constant value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// Integral value.
+    Logic(LogicVec),
+    /// `real` value.
+    Real(f64),
+    /// `string` value.
+    Str(String),
+    /// Unpacked array, elements in declaration order.
+    Array(Vec<Value>),
+}
+
+impl Value {
+    /// Integral value as `i64`, when known and in range.
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Value::Logic(v) => v
+                .to_i64()
+                .or_else(|| v.to_u64().and_then(|u| i64::try_from(u).ok())),
+            Value::Real(r) => Some(r.round() as i64),
+            Value::Str(_) | Value::Array(_) => None,
+        }
+    }
+
+    /// Text for dumps, following slang's integer formatting: 32-bit signed
+    /// known values in plain decimal, others as sized literals in binary
+    /// below 8 bits, decimal up to 32 bits and hex above.
+    pub fn display(&self) -> String {
+        match self {
+            Value::Logic(v) => logic_text(v),
+            Value::Real(r) => format!("{r}"),
+            Value::Str(s) => format!("\"{s}\""),
+            Value::Array(v) => {
+                let items: Vec<String> = v.iter().map(Value::display).collect();
+                format!("[{}]", items.join(","))
+            }
+        }
+    }
+}
+
+fn logic_text(v: &LogicVec) -> String {
+    let w = v.width();
+    let s = if v.is_signed() { "s" } else { "" };
+    if w == 32 && v.is_signed() && v.is_known() {
+        return v.to_decimal_string();
+    }
+    let strip = |digits: String| {
+        let t = digits.trim_start_matches('0');
+        if t.is_empty() {
+            "0".to_string()
+        } else {
+            t.to_string()
+        }
+    };
+    if w < 8 {
+        return format!("{w}'{s}b{}", strip(v.to_binary_string()));
+    }
+    if !v.is_known() {
+        let dec = v.to_decimal_string();
+        if dec == "x" || dec == "z" {
+            return format!("{w}'{s}d{dec}");
+        }
+        return format!("{w}'{s}h{}", strip(v.to_hex_string()).to_lowercase());
+    }
+    if w > 32 {
+        return format!("{w}'{s}h{}", strip(v.to_hex_string()));
+    }
+    let dec = v.to_decimal_string();
+    match dec.strip_prefix('-') {
+        Some(abs) => format!("-{w}'{s}d{abs}"),
+        None => format!("{w}'{s}d{dec}"),
+    }
+}

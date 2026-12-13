@@ -1,0 +1,1887 @@
+use std::collections::HashMap;
+
+use verilox_const::{
+    parse_decimal, parse_literal, Base as LitBase, Bit, LiteralError, LogicVec, MAX_WIDTH,
+};
+use verilox_diag::Code;
+use verilox_hir::ast;
+use verilox_syntax::{SyntaxKind, SyntaxNode};
+
+use crate::check::Res;
+use crate::elab::{fit, to_f64, truth, Elab};
+use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::ty::{dim_size, Base, Member, Ty, Value};
+
+/// Loop iterations one constant function call may run (slang's default
+/// step limit).
+const LOOP_BUDGET: u64 = 100_000;
+
+/// Width and signedness of an expression before context sizing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub width: u32,
+    pub signed: bool,
+}
+
+const BIT: Shape = Shape {
+    width: 1,
+    signed: false,
+};
+
+const INT: Shape = Shape {
+    width: 32,
+    signed: true,
+};
+
+fn bool_vec(b: Option<bool>) -> LogicVec {
+    match b {
+        Some(true) => LogicVec::from_u64(1, 1, false),
+        Some(false) => LogicVec::from_u64(1, 0, false),
+        None => LogicVec::xs(1),
+    }
+}
+
+/// Converts an operand to `shape`, extending by the target signedness
+/// (LRM 11.8.2).
+pub(crate) fn to_shape(v: &LogicVec, shape: Shape) -> LogicVec {
+    v.clone()
+        .with_signed(shape.signed)
+        .resize(shape.width.max(1))
+        .with_signed(shape.signed)
+}
+
+/// Value of an integer literal and whether it was truncated to its size.
+pub(crate) fn literal_value(text: &str) -> Option<(LogicVec, bool)> {
+    let text: String = text.split_whitespace().collect();
+    if let Some(rest) = text.strip_prefix('\'') {
+        let fill = match rest {
+            "0" => Some(Bit::Zero),
+            "1" => Some(Bit::One),
+            "x" | "X" => Some(Bit::X),
+            "z" | "Z" | "?" => Some(Bit::Z),
+            _ => None,
+        };
+        if let Some(bit) = fill {
+            return Some((LogicVec::fill(1, bit), false));
+        }
+    }
+    match text.find('\'') {
+        Some(q) => {
+            let size = if q == 0 {
+                None
+            } else {
+                Some(text[..q].replace('_', "").parse::<u32>().ok()?)
+            };
+            let mut rest = &text[q + 1..];
+            let signed = rest.starts_with(['s', 'S']);
+            if signed {
+                rest = &rest[1..];
+            }
+            let base = LitBase::from_char(rest.chars().next()?)?;
+            let lit = parse_literal(size, signed, base, &rest[1..]).ok()?;
+            Some((lit.value, lit.truncated))
+        }
+        None => parse_decimal(&text).ok().map(|l| (l.value, false)),
+    }
+}
+
+/// Whether an integer literal's size, or the width an unsized one needs, is
+/// over [`MAX_WIDTH`].
+pub(crate) fn literal_too_wide(text: &str) -> bool {
+    let text: String = text.split_whitespace().collect();
+    let Some(q) = text.find('\'') else {
+        return parse_decimal(&text) == Err(LiteralError::TooWide);
+    };
+    let size = text[..q].replace('_', "");
+    if !size.is_empty() {
+        return size.bytes().all(|b| b.is_ascii_digit())
+            && size
+                .parse::<u64>()
+                .map_or(true, |s| s > u64::from(MAX_WIDTH));
+    }
+    let mut rest = &text[q + 1..];
+    if rest.starts_with(['s', 'S']) {
+        rest = &rest[1..];
+    }
+    match rest.chars().next().and_then(LitBase::from_char) {
+        Some(base) => parse_literal(None, false, base, &rest[1..]) == Err(LiteralError::TooWide),
+        None => false,
+    }
+}
+
+/// A string as bits: 8 per character, the first character most significant
+/// (LRM 5.9).
+pub(crate) fn string_bits(s: &str) -> LogicVec {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return LogicVec::zeros(8);
+    }
+    let mut v = LogicVec::zeros((bytes.len() as u32).saturating_mul(8));
+    for (i, b) in bytes.iter().rev().enumerate() {
+        for k in 0..8u32 {
+            if b >> k & 1 == 1 {
+                v.set(i as u32 * 8 + k, Bit::One);
+            }
+        }
+    }
+    v
+}
+
+impl Elab<'_> {
+    /// Self-determined shape of an integral expression (LRM 11.6.1).
+    pub(crate) fn shape(&mut self, env: &Env, e: &SyntaxNode) -> Shape {
+        use SyntaxKind::*;
+        let sub = ast::exprs(e);
+        match e.kind() {
+            LiteralExpr => {
+                if let Some(t) = ast::first_token(e).filter(|t| t.kind() == StringLiteral) {
+                    let len = t.text().len().saturating_sub(2).max(1) as u32;
+                    return Shape {
+                        width: len.saturating_mul(8),
+                        signed: false,
+                    };
+                }
+                match literal_value(&ast::text(e)) {
+                    Some((v, _)) => Shape {
+                        width: v.width(),
+                        signed: v.is_signed(),
+                    },
+                    None => INT,
+                }
+            }
+            NameExpr | MemberExpr => match self.expr_ty(env, e) {
+                Some(t) if t.is_integral() => Shape {
+                    width: t.width(),
+                    signed: t.signed,
+                },
+                _ => INT,
+            },
+            ParenExpr => sub.first().map_or(BIT, |s| self.shape(env, s)),
+            UnaryExpr => match ast::operator(e) {
+                Some(Plus | Minus | Tilde) => sub.first().map_or(BIT, |s| self.shape(env, s)),
+                _ => BIT,
+            },
+            BinaryExpr => {
+                let a = sub.first().map_or(BIT, |s| self.shape(env, s));
+                let b = sub.get(1).map_or(BIT, |s| self.shape(env, s));
+                match ast::operator(e) {
+                    Some(
+                        EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion | Lt | Le
+                        | Gt | Ge | AmpAmp | PipePipe | Arrow | DoubleArrow,
+                    ) => BIT,
+                    Some(Shl | Shr | AShl | AShr | StarStar) => a,
+                    _ => Shape {
+                        width: a.width.max(b.width),
+                        signed: a.signed && b.signed,
+                    },
+                }
+            }
+            ConditionalExpr => match (sub.get(1), sub.get(2)) {
+                (Some(b), Some(c)) => {
+                    let (b, c) = (self.shape(env, b), self.shape(env, c));
+                    Shape {
+                        width: b.width.max(c.width),
+                        signed: b.signed && c.signed,
+                    }
+                }
+                _ => BIT,
+            },
+            InsideExpr => BIT,
+            ConcatExpr => {
+                let w = sub
+                    .iter()
+                    .fold(0u32, |w, s| w.saturating_add(self.shape(env, s).width));
+                Shape {
+                    width: if w > MAX_WIDTH { 1 } else { w.max(1) },
+                    signed: false,
+                }
+            }
+            ReplicationExpr => {
+                let n = sub
+                    .first()
+                    .and_then(|c| self.eval_self(env, c).as_i64())
+                    .unwrap_or(1)
+                    .clamp(0, i64::from(u32::MAX)) as u32;
+                let w = n.saturating_mul(sub.get(1).map_or(0, |c| self.shape(env, c).width));
+                // LRM 11.4.12.1: a zero replication adds no bits to the
+                // concatenation around it.
+                Shape {
+                    width: match w {
+                        0 if n == 0 => 0,
+                        w if w > MAX_WIDTH => 1,
+                        w => w.max(1),
+                    },
+                    signed: false,
+                }
+            }
+            SelectExpr => {
+                let elem = |me: &mut Self| {
+                    sub.first()
+                        .and_then(|b| me.expr_ty(env, b))
+                        .map_or(1, |t| select_elem(&t).width())
+                };
+                if ast::has_token(e, Colon) {
+                    let l = sub.get(1).and_then(|x| self.eval_self(env, x).as_i64());
+                    let r = sub.get(2).and_then(|x| self.eval_self(env, x).as_i64());
+                    let el = elem(self);
+                    let w = match (l, r) {
+                        (Some(l), Some(r)) => dim_size((l, r)).saturating_mul(el),
+                        _ => 1,
+                    };
+                    Shape {
+                        width: w,
+                        signed: false,
+                    }
+                } else if ast::has_token(e, PlusColon) || ast::has_token(e, MinusColon) {
+                    let el = elem(self);
+                    let w = sub
+                        .get(2)
+                        .and_then(|x| self.eval_self(env, x).as_i64())
+                        .unwrap_or(1)
+                        .clamp(1, i64::from(u32::MAX)) as u32;
+                    Shape {
+                        width: w.saturating_mul(el),
+                        signed: false,
+                    }
+                } else {
+                    match self.expr_ty(env, e) {
+                        Some(t) if t.is_integral() => Shape {
+                            width: t.width(),
+                            signed: t.signed,
+                        },
+                        _ => BIT,
+                    }
+                }
+            }
+            CallExpr => match self.call_target(env, e) {
+                Some((f, frames)) => {
+                    let t = self.function_return_ty(&frames, &f);
+                    Shape {
+                        width: t.width().max(1),
+                        signed: t.signed,
+                    }
+                }
+                None => BIT,
+            },
+            SystemCallExpr => {
+                let name = ast::first_token(e)
+                    .map(|t| t.text().to_string())
+                    .unwrap_or_default();
+                match name.as_str() {
+                    "$signed" | "$unsigned" => {
+                        let w = self
+                            .sys_args(e)
+                            .first()
+                            .map_or(1, |a| self.shape(env, a).width);
+                        Shape {
+                            width: w,
+                            signed: name == "$signed",
+                        }
+                    }
+                    "$onehot" | "$onehot0" | "$isunknown" => BIT,
+                    _ => INT,
+                }
+            }
+            CastExpr => match self.cast_target(env, e) {
+                Some(CastTo::Ty(t)) => Shape {
+                    width: t.width().max(1),
+                    signed: t.signed,
+                },
+                Some(CastTo::Width(w)) => {
+                    let s = sub.last().map_or(BIT, |x| self.shape(env, x));
+                    Shape {
+                        width: w,
+                        signed: s.signed,
+                    }
+                }
+                Some(CastTo::Sign(signed)) => {
+                    let s = sub.last().map_or(BIT, |x| self.shape(env, x));
+                    Shape {
+                        width: s.width,
+                        signed,
+                    }
+                }
+                None => BIT,
+            },
+            _ => BIT,
+        }
+    }
+
+    /// Evaluates an expression in its own (self-determined) context.
+    pub(crate) fn eval_self(&mut self, env: &Env, e: &SyntaxNode) -> Value {
+        if let Some(v) = self.eval_nonintegral(env, e) {
+            return v;
+        }
+        let s = self.shape(env, e);
+        Value::Logic(self.eval_at(env, e, s))
+    }
+
+    /// Evaluates an expression assigned to a value of type `ty`.
+    pub(crate) fn eval_to(&mut self, env: &Env, e: &SyntaxNode, ty: &Ty) -> Value {
+        if e.kind() == SyntaxKind::AssignPatternExpr {
+            return self.eval_pattern(env, e, ty);
+        }
+        if !ty.unpacked.is_empty() || ty.is_real() || ty.is_string() || !ty.is_integral() {
+            return crate::elab::convert(self.eval_self(env, e), ty);
+        }
+        if let Some(v) = self.eval_nonintegral(env, e) {
+            return crate::elab::convert(v, ty);
+        }
+        let s = self.shape(env, e);
+        let target = Shape {
+            width: s.width.max(ty.width()),
+            signed: s.signed,
+        };
+        let v = self.eval_at(env, e, target);
+        Value::Logic(fit(&v, ty))
+    }
+
+    fn eval_nonintegral(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        use SyntaxKind::*;
+        match e.kind() {
+            LiteralExpr => {
+                let tok = ast::first_token(e)?;
+                match tok.kind() {
+                    StringLiteral => {
+                        let t = tok.text();
+                        let inner = t.strip_prefix('"').unwrap_or(t);
+                        let inner = inner.strip_suffix('"').unwrap_or(inner);
+                        Some(Value::Str(inner.to_string()))
+                    }
+                    RealLiteral => Some(Value::Real(tok.text().replace('_', "").parse().ok()?)),
+                    _ => None,
+                }
+            }
+            NameExpr => match self.lookup_expr(env, e) {
+                Some(Sym::Const {
+                    value: v @ (Value::Real(_) | Value::Str(_) | Value::Array(_)),
+                    ..
+                }) => Some(v),
+                _ => None,
+            },
+            SelectExpr => match self.const_elem(env, e)? {
+                v @ (Value::Real(_) | Value::Str(_) | Value::Array(_)) => Some(v),
+                Value::Logic(_) => None,
+            },
+            ParenExpr => {
+                let inner = ast::exprs(e).into_iter().next()?;
+                self.eval_nonintegral(env, &inner)
+            }
+            UnaryExpr => {
+                let inner = ast::exprs(e).into_iter().next()?;
+                match (ast::operator(e)?, self.eval_nonintegral(env, &inner)?) {
+                    (Minus, Value::Real(r)) => Some(Value::Real(-r)),
+                    (Plus, Value::Real(r)) => Some(Value::Real(r)),
+                    _ => None,
+                }
+            }
+            SystemCallExpr => {
+                let name = ast::first_token(e)?.text().to_string();
+                if name != "$itor" {
+                    return None;
+                }
+                let arg = self.sys_args(e).into_iter().next()?;
+                let v = self.eval_self(env, &arg);
+                Some(Value::Real(real_of(v)?))
+            }
+            BinaryExpr => {
+                let sub = ast::exprs(e);
+                let (a, b) = (sub.first()?, sub.get(1)?);
+                let (va, vb) = (self.eval_nonintegral(env, a), self.eval_nonintegral(env, b));
+                if !matches!(va, Some(Value::Real(_))) && !matches!(vb, Some(Value::Real(_))) {
+                    return None;
+                }
+                let x = real_of(match va {
+                    Some(v) => v,
+                    None => self.eval_self(env, a),
+                })?;
+                let y = real_of(match vb {
+                    Some(v) => v,
+                    None => self.eval_self(env, b),
+                })?;
+                let r = match ast::operator(e)? {
+                    Plus => x + y,
+                    Minus => x - y,
+                    Star => x * y,
+                    Slash => x / y,
+                    StarStar => x.powf(y),
+                    _ => return None,
+                };
+                Some(Value::Real(r))
+            }
+            ConditionalExpr => {
+                let sub = ast::exprs(e);
+                let (c, a, b) = (sub.first()?, sub.get(1)?, sub.get(2)?);
+                let (va, vb) = (self.eval_nonintegral(env, a), self.eval_nonintegral(env, b));
+                if va.is_none() && vb.is_none() {
+                    return None;
+                }
+                let cv = self.eval_self(env, c);
+                match truth(&cv) {
+                    Some(true) => Some(match va {
+                        Some(v) => v,
+                        None => self.eval_self(env, a),
+                    }),
+                    _ => Some(match vb {
+                        Some(v) => v,
+                        None => self.eval_self(env, b),
+                    }),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Evaluates an integral expression at `shape`: the context width and
+    /// the expression's signedness.
+    pub(crate) fn eval_at(&mut self, env: &Env, e: &SyntaxNode, shape: Shape) -> LogicVec {
+        use SyntaxKind::*;
+        let sub = ast::exprs(e);
+        let x = || LogicVec::xs(shape.width.max(1));
+        match e.kind() {
+            LiteralExpr => {
+                let tok = ast::first_token(e);
+                if let Some(t) = tok.as_ref().filter(|t| t.kind() == StringLiteral) {
+                    let t = t.text();
+                    let inner = t.get(1..t.len().saturating_sub(1)).unwrap_or("");
+                    return to_shape(&string_bits(inner), shape);
+                }
+                match literal_value(&ast::text(e)) {
+                    Some((v, _)) if tok.is_some_and(|t| t.kind() == UnbasedUnsized) => {
+                        LogicVec::fill(shape.width.max(1), v.get(0))
+                    }
+                    Some((v, _)) => to_shape(&v, shape),
+                    None => x(),
+                }
+            }
+            NameExpr | MemberExpr => match self.lookup_expr(env, e) {
+                Some(Sym::Const {
+                    value: Value::Logic(v),
+                    ..
+                }) => to_shape(&v, shape),
+                Some(Sym::Const {
+                    value: Value::Real(r),
+                    ..
+                }) => LogicVec::from_i64(shape.width.max(1), r.round() as i64, shape.signed),
+                Some(Sym::Const {
+                    value: Value::Str(s),
+                    ..
+                }) => to_shape(&string_bits(&s), shape),
+                _ => {
+                    if e.kind() == MemberExpr {
+                        if let Some(v) = self.member_value(env, e) {
+                            return to_shape(&v, shape);
+                        }
+                    }
+                    x()
+                }
+            },
+            ParenExpr => match sub.first() {
+                Some(s) => self.eval_at(env, s, shape),
+                None => x(),
+            },
+            UnaryExpr => {
+                let Some(a) = sub.first() else { return x() };
+                match ast::operator(e) {
+                    Some(Plus) => self.eval_at(env, a, shape),
+                    Some(Minus) => self.eval_at(env, a, shape).neg(),
+                    Some(Tilde) => self.eval_at(env, a, shape).not(),
+                    Some(op) => {
+                        let s = self.shape(env, a);
+                        let v = self.eval_at(env, a, s);
+                        let r = match op {
+                            Bang => v.logical_not(),
+                            Amp => v.reduce_and(),
+                            TildeAmp => v.reduce_nand(),
+                            Pipe => v.reduce_or(),
+                            TildePipe => v.reduce_nor(),
+                            Caret => v.reduce_xor(),
+                            TildeCaret | CaretTilde => v.reduce_xnor(),
+                            _ => LogicVec::xs(1),
+                        };
+                        to_shape(&r, shape)
+                    }
+                    None => x(),
+                }
+            }
+            BinaryExpr => self.eval_binary(env, e, &sub, shape),
+            ConditionalExpr => {
+                let (Some(c), Some(a), Some(b)) = (sub.first(), sub.get(1), sub.get(2)) else {
+                    return x();
+                };
+                let cs = self.shape(env, c);
+                let cond = self.eval_at(env, c, cs);
+                match cond.to_bool() {
+                    Some(true) => self.eval_at(env, a, shape),
+                    Some(false) => self.eval_at(env, b, shape),
+                    None => {
+                        let va = self.eval_at(env, a, shape);
+                        let vb = self.eval_at(env, b, shape);
+                        to_shape(&LogicVec::conditional(&cond, &va, &vb), shape)
+                    }
+                }
+            }
+            ConcatExpr => {
+                let parts: Vec<LogicVec> = sub
+                    .iter()
+                    .filter_map(|s| {
+                        let sh = self.shape(env, s);
+                        (sh.width > 0).then(|| self.eval_at(env, s, sh))
+                    })
+                    .collect();
+                match LogicVec::concat(&parts) {
+                    Some(v) => to_shape(&v, shape),
+                    None => x(),
+                }
+            }
+            ReplicationExpr => {
+                let (Some(n), Some(inner)) = (sub.first(), sub.get(1)) else {
+                    return x();
+                };
+                let count = self.eval_self(env, n).as_i64().unwrap_or(0);
+                let s = self.shape(env, inner);
+                let v = self.eval_at(env, inner, s);
+                match u32::try_from(count).ok().and_then(|c| v.replicate(c)) {
+                    Some(r) => to_shape(&r, shape),
+                    None => x(),
+                }
+            }
+            SelectExpr if self.const_elem(env, e).is_some() => match self.const_elem(env, e) {
+                Some(Value::Logic(v)) => to_shape(&v, shape),
+                _ => x(),
+            },
+            SelectExpr => match self.eval_select(env, e, &sub) {
+                Some(v) => to_shape(&v, shape),
+                None => x(),
+            },
+            CallExpr => match self.call_function(env, e) {
+                Some(Value::Logic(v)) => to_shape(&v, shape),
+                Some(Value::Real(r)) => {
+                    LogicVec::from_i64(shape.width.max(1), r.round() as i64, shape.signed)
+                }
+                _ => x(),
+            },
+            SystemCallExpr => match self.system_call(env, e) {
+                Some(v) => to_shape(&v, shape),
+                None => x(),
+            },
+            CastExpr => match self.cast_target(env, e) {
+                Some(CastTo::Ty(t)) => match sub.last().map(|s| self.eval_to(env, s, &t)) {
+                    Some(Value::Logic(v)) => to_shape(&v, shape),
+                    _ => x(),
+                },
+                Some(CastTo::Width(w)) => {
+                    let Some(inner) = sub.last() else { return x() };
+                    let s = self.shape(env, inner);
+                    let v = self.eval_at(
+                        env,
+                        inner,
+                        Shape {
+                            width: s.width.max(w),
+                            signed: s.signed,
+                        },
+                    );
+                    let cut = to_shape(
+                        &v,
+                        Shape {
+                            width: w,
+                            signed: s.signed,
+                        },
+                    );
+                    to_shape(&cut, shape)
+                }
+                Some(CastTo::Sign(signed)) => {
+                    let Some(inner) = sub.last() else { return x() };
+                    let s = self.shape(env, inner);
+                    let v = self.eval_at(env, inner, s).with_signed(signed);
+                    to_shape(&v, shape)
+                }
+                None => x(),
+            },
+            InsideExpr => {
+                let Some(a) = sub.first() else { return x() };
+                let Value::Logic(va) = self.eval_self(env, a) else {
+                    return x();
+                };
+                let mut result = Some(false);
+                for item in &sub[1..] {
+                    let hit = if item.kind() == RangeExpr {
+                        let r = ast::exprs(item);
+                        match (r.first(), r.get(1)) {
+                            (Some(lo), Some(hi)) => {
+                                match (self.eval_self(env, lo), self.eval_self(env, hi)) {
+                                    (Value::Logic(lo), Value::Logic(hi)) => {
+                                        and3(va.ge(&lo).to_bool(), va.le(&hi).to_bool())
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        match self.eval_self(env, item) {
+                            Value::Logic(v) => va.wildcard_eq(&v).to_bool(),
+                            _ => None,
+                        }
+                    };
+                    result = or3(result, hit);
+                }
+                to_shape(&bool_vec(result), shape)
+            }
+            _ => x(),
+        }
+    }
+
+    fn eval_binary(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+        sub: &[SyntaxNode],
+        shape: Shape,
+    ) -> LogicVec {
+        use SyntaxKind::*;
+        let (Some(a), Some(b), Some(op)) = (sub.first(), sub.get(1), ast::operator(e)) else {
+            return LogicVec::xs(shape.width.max(1));
+        };
+        match op {
+            EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion | Lt | Le | Gt
+            | Ge => {
+                let (sa, sb) = (self.shape(env, a), self.shape(env, b));
+                let inner = Shape {
+                    width: sa.width.max(sb.width),
+                    signed: sa.signed && sb.signed,
+                };
+                let (va, vb) = (self.eval_at(env, a, inner), self.eval_at(env, b, inner));
+                let r = match op {
+                    EqEq => va.logic_eq(&vb),
+                    BangEq => va.logic_ne(&vb),
+                    EqEqEq => va.case_eq(&vb),
+                    BangEqEq => va.case_ne(&vb),
+                    EqEqQuestion => va.wildcard_eq(&vb),
+                    BangEqQuestion => va.wildcard_ne(&vb),
+                    Lt => va.lt(&vb),
+                    Le => va.le(&vb),
+                    Gt => va.gt(&vb),
+                    _ => va.ge(&vb),
+                };
+                to_shape(&r, shape)
+            }
+            AmpAmp | PipePipe | Arrow | DoubleArrow => {
+                let (sa, sb) = (self.shape(env, a), self.shape(env, b));
+                let (va, vb) = (self.eval_at(env, a, sa), self.eval_at(env, b, sb));
+                let r = match op {
+                    AmpAmp => va.logical_and(&vb),
+                    PipePipe => va.logical_or(&vb),
+                    Arrow => va.logical_not().logical_or(&vb),
+                    _ => bool_vec(match (va.to_bool(), vb.to_bool()) {
+                        (Some(x), Some(y)) => Some(x == y),
+                        _ => None,
+                    }),
+                };
+                to_shape(&r, shape)
+            }
+            Shl | Shr | AShl | AShr | StarStar => {
+                let va = self.eval_at(env, a, shape);
+                let sb = self.shape(env, b);
+                let vb = self.eval_at(env, b, sb);
+                match op {
+                    Shl => va.shl(&vb),
+                    Shr => va.shr(&vb),
+                    AShl => va.ashl(&vb),
+                    AShr => va.ashr(&vb),
+                    _ => va.pow(&vb),
+                }
+            }
+            _ => {
+                let (va, vb) = (self.eval_at(env, a, shape), self.eval_at(env, b, shape));
+                match op {
+                    Plus => va.add(&vb),
+                    Minus => va.sub(&vb),
+                    Star => va.mul(&vb),
+                    Slash => va.div(&vb),
+                    Percent => va.rem(&vb),
+                    Amp => va.and(&vb),
+                    Pipe => va.or(&vb),
+                    Caret => va.xor(&vb),
+                    TildeCaret | CaretTilde => va.xnor(&vb),
+                    _ => LogicVec::xs(shape.width.max(1)),
+                }
+            }
+        }
+    }
+
+    fn eval_select(&mut self, env: &Env, e: &SyntaxNode, sub: &[SyntaxNode]) -> Option<LogicVec> {
+        use SyntaxKind::*;
+        let base = sub.first()?;
+        let ty = self.expr_ty(env, base);
+        if ty.as_ref().is_some_and(|t| !t.unpacked.is_empty()) {
+            return None;
+        }
+        let bs = self.shape(env, base);
+        let bv = self.eval_at(env, base, bs);
+        let (msb, lsb) = ty
+            .as_ref()
+            .map_or((i64::from(bv.width()) - 1, 0), |t| t.msb_lsb());
+        let elem = i64::from(ty.as_ref().map_or(1, |t| select_elem(t).width()));
+        let offset = |i: i64| if msb >= lsb { i - lsb } else { lsb - i };
+        if ast::has_token(e, Colon) {
+            let l = self.eval_self(env, sub.get(1)?).as_i64()?;
+            let r = self.eval_self(env, sub.get(2)?).as_i64()?;
+            let lo = offset(l).min(offset(r));
+            let w = u32::try_from(i64::from(dim_size((l, r))) * elem).ok()?;
+            return Some(bv.part_select(Some(lo * elem), w));
+        }
+        if ast::has_token(e, PlusColon) || ast::has_token(e, MinusColon) {
+            let start = self.eval_self(env, sub.get(1)?).as_i64();
+            let w = self.eval_self(env, sub.get(2)?).as_i64()?;
+            let up = ast::has_token(e, PlusColon);
+            let lo = start.map(|s| {
+                let (first, last) = if up { (s, s + w - 1) } else { (s - w + 1, s) };
+                offset(first).min(offset(last)) * elem
+            });
+            return Some(bv.part_select(lo, u32::try_from(w * elem).ok()?));
+        }
+        let i = self
+            .eval_self(env, sub.get(1)?)
+            .as_i64()
+            .map(|i| offset(i) * elem);
+        Some(bv.part_select(i, u32::try_from(elem).ok()?))
+    }
+
+    /// Element of a constant unpacked array selected by one index.
+    fn const_elem(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        use SyntaxKind::*;
+        if ast::has_token(e, Colon) || ast::has_token(e, PlusColon) || ast::has_token(e, MinusColon)
+        {
+            return None;
+        }
+        let sub = ast::exprs(e);
+        let base = sub.first()?;
+        let (items, ty) = match base.kind() {
+            NameExpr => match self.lookup_expr(env, base)? {
+                Sym::Const {
+                    value: Value::Array(v),
+                    ty,
+                } => (v, ty),
+                _ => return None,
+            },
+            SelectExpr => {
+                let Value::Array(v) = self.const_elem(env, base)? else {
+                    return None;
+                };
+                (v, self.expr_ty(env, base)?)
+            }
+            _ => return None,
+        };
+        let (l, r) = *ty.unpacked.first()?;
+        let i = self.eval_self(env, sub.get(1)?).as_i64()?;
+        let off = if l <= r { i - l } else { l - i };
+        items.get(usize::try_from(off).ok()?).cloned()
+    }
+
+    /// Value of an assignment pattern `'{...}` assigned to type `ty`
+    /// (LRM 10.9): positional items, `key: value` items keyed by member
+    /// name or index, a `default:` item, or a replication `'{n{...}}`.
+    pub(crate) fn eval_pattern(&mut self, env: &Env, e: &SyntaxNode, ty: &Ty) -> Value {
+        use SyntaxKind::*;
+        let mut positional = Vec::new();
+        let mut keyed: Vec<(SyntaxNode, SyntaxNode)> = Vec::new();
+        let mut default = None;
+        let direct: Vec<SyntaxNode> = e.children().collect();
+        let replication = direct.len() == 2
+            && ast::is_expr(direct[0].kind())
+            && direct[1].kind() == ConcatExpr
+            && !ast::has_token(e, Comma);
+        if replication {
+            let n = self
+                .eval_self(env, &direct[0])
+                .as_i64()
+                .unwrap_or(0)
+                .clamp(0, 1 << 16) as usize;
+            let items = ast::exprs(&direct[1]);
+            for _ in 0..n {
+                positional.extend(items.iter().cloned());
+            }
+        } else {
+            for c in direct {
+                match c.kind() {
+                    PatternItem => {
+                        let ex = ast::exprs(&c);
+                        if ast::has_token(&c, KwDefault) {
+                            default = ex.last().cloned();
+                        } else if let (Some(k), Some(v)) = (ex.first(), ex.get(1)) {
+                            keyed.push((k.clone(), v.clone()));
+                        }
+                    }
+                    k if ast::is_expr(k) => positional.push(c),
+                    _ => {}
+                }
+            }
+        }
+        if !ty.unpacked.is_empty() {
+            let elem = select_elem(ty);
+            let (l, r) = ty.unpacked[0];
+            let n = (dim_size((l, r)) as usize).min(1 << 16);
+            let mut slots: Vec<Option<Value>> = vec![None; n];
+            for (k, x) in positional.iter().enumerate().take(n) {
+                slots[k] = Some(self.eval_to(env, x, &elem));
+            }
+            for (k, x) in &keyed {
+                let Some(i) = self.eval_self(env, k).as_i64() else {
+                    continue;
+                };
+                let off = if l <= r { i - l } else { l - i };
+                let v = self.eval_to(env, x, &elem);
+                if let Some(slot) = usize::try_from(off).ok().and_then(|o| slots.get_mut(o)) {
+                    *slot = Some(v);
+                }
+            }
+            let fill = match &default {
+                Some(d) => self.eval_to(env, d, &elem),
+                None => {
+                    crate::elab::convert(Value::Logic(LogicVec::xs(elem.width().max(1))), &elem)
+                }
+            };
+            return Value::Array(
+                slots
+                    .into_iter()
+                    .map(|s| s.unwrap_or_else(|| fill.clone()))
+                    .collect(),
+            );
+        }
+        let width = ty.width().max(1);
+        let mut out = LogicVec::xs(width);
+        if ty.packed.is_empty() && !ty.members.is_empty() {
+            for (k, m) in ty.members.iter().enumerate() {
+                let by_name = keyed.iter().find(|(key, _)| {
+                    key.kind() == NameExpr && ast::path_segments(key).as_slice() == [m.name.clone()]
+                });
+                let src = by_name
+                    .map(|(_, v)| v.clone())
+                    .or_else(|| positional.get(k).cloned())
+                    .or_else(|| default.clone());
+                let Some(src) = src else { continue };
+                if let Value::Logic(bits) = self.eval_to(env, &src, &m.ty) {
+                    put_bits(&mut out, m.offset, &bits);
+                }
+            }
+        } else {
+            let elem = if ty.packed.is_empty() {
+                Ty::logic(1, false)
+            } else {
+                select_elem(ty)
+            };
+            let ew = elem.width().max(1);
+            let n = width / ew;
+            let (msb, lsb) = ty.msb_lsb();
+            let mut keys = Vec::new();
+            for (k, x) in &keyed {
+                if let Some(i) = self.eval_self(env, k).as_i64() {
+                    keys.push((i, x.clone()));
+                }
+            }
+            for k in 0..n {
+                let idx = if msb >= lsb {
+                    msb - i64::from(k)
+                } else {
+                    msb + i64::from(k)
+                };
+                let src = keys
+                    .iter()
+                    .find(|(i, _)| *i == idx)
+                    .map(|(_, x)| x.clone())
+                    .or_else(|| positional.get(k as usize).cloned())
+                    .or_else(|| default.clone());
+                let Some(src) = src else { continue };
+                if let Value::Logic(bits) = self.eval_to(env, &src, &elem) {
+                    put_bits(&mut out, (n - 1 - k) * ew, &bits);
+                }
+            }
+        }
+        Value::Logic(fit(&out, ty))
+    }
+
+    fn member_value(&mut self, env: &Env, e: &SyntaxNode) -> Option<LogicVec> {
+        let base = ast::exprs(e).into_iter().next()?;
+        let ty = self.expr_ty(env, &base)?;
+        let name = ast::name_of(e)?;
+        let m = ty.members.iter().find(|m| m.name == name)?.clone();
+        let bs = self.shape(env, &base);
+        let v = self.eval_at(env, &base, bs);
+        Some(v.part_select(Some(i64::from(m.offset)), m.ty.width()))
+    }
+
+    /// Looks up a `NameExpr`, plain or package-scoped.
+    pub(crate) fn lookup_expr(&mut self, env: &Env, e: &SyntaxNode) -> Option<Sym> {
+        if e.kind() != SyntaxKind::NameExpr {
+            return None;
+        }
+        let segs = ast::path_segments(e);
+        match segs.as_slice() {
+            [name] => self.lookup(env, name),
+            [pkg, name] => self.package_sym(pkg, name),
+            _ => None,
+        }
+    }
+
+    /// Type of an expression that names a declared object, member or
+    /// element.
+    pub(crate) fn expr_ty(&mut self, env: &Env, e: &SyntaxNode) -> Option<Ty> {
+        match e.kind() {
+            SyntaxKind::NameExpr => match self.lookup_expr(env, e) {
+                Some(Sym::Const { ty, .. } | Sym::Signal { ty, .. }) => Some(ty),
+                Some(_) => None,
+                None => match self.resolve(env, e) {
+                    Some(Res::Signal { ty, .. }) => Some(ty),
+                    _ => None,
+                },
+            },
+            SyntaxKind::MemberExpr => {
+                let base = ast::exprs(e).into_iter().next()?;
+                let name = ast::name_of(e)?;
+                if let Some(t) = self.expr_ty(env, &base) {
+                    return t
+                        .members
+                        .iter()
+                        .find(|m| m.name == name)
+                        .map(|m| m.ty.clone());
+                }
+                match self.resolve(env, e) {
+                    Some(Res::Signal { ty, .. }) => Some(ty),
+                    _ => None,
+                }
+            }
+            SyntaxKind::SelectExpr => {
+                let base = ast::exprs(e).into_iter().next()?;
+                let t = self.expr_ty(env, &base)?;
+                let part = ast::has_token(e, SyntaxKind::Colon)
+                    || ast::has_token(e, SyntaxKind::PlusColon)
+                    || ast::has_token(e, SyntaxKind::MinusColon);
+                if !part {
+                    return Some(select_elem(&t));
+                }
+                if t.unpacked.is_empty() {
+                    return None;
+                }
+                let n = self.shape_of_slice(env, e)?;
+                let mut s = t;
+                s.name = None;
+                if let Some(first) = s.unpacked.first_mut() {
+                    *first = (0, i64::from(n) - 1);
+                }
+                Some(s)
+            }
+            SyntaxKind::ParenExpr => {
+                let inner = ast::exprs(e).into_iter().next()?;
+                self.expr_ty(env, &inner)
+            }
+            _ => None,
+        }
+    }
+
+    /// Element count of a range select of an unpacked array.
+    fn shape_of_slice(&mut self, env: &Env, e: &SyntaxNode) -> Option<u32> {
+        let sub = ast::exprs(e);
+        if ast::has_token(e, SyntaxKind::Colon) {
+            let l = self.eval_self(env, sub.get(1)?).as_i64()?;
+            let r = self.eval_self(env, sub.get(2)?).as_i64()?;
+            return Some(dim_size((l, r)));
+        }
+        u32::try_from(self.eval_self(env, sub.get(2)?).as_i64()?).ok()
+    }
+
+    fn sys_args(&self, e: &SyntaxNode) -> Vec<SyntaxNode> {
+        ast::child(e, SyntaxKind::ArgList)
+            .map(|l| {
+                l.children()
+                    .filter_map(|a| {
+                        a.children()
+                            .find(|c| ast::is_expr(c.kind()) || c.kind() == SyntaxKind::DataType)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn arg_ty(&mut self, env: &Env, a: &SyntaxNode) -> Option<Ty> {
+        match a.kind() {
+            SyntaxKind::DataType => Some(self.resolve_type(env, a)),
+            SyntaxKind::NameExpr => match self.lookup_expr(env, a) {
+                Some(Sym::Type(t)) => Some(t),
+                Some(Sym::Const { ty, .. } | Sym::Signal { ty, .. }) => Some(ty),
+                _ => self.expr_ty(env, a),
+            },
+            _ => self.expr_ty(env, a).or_else(|| {
+                let s = self.shape(env, a);
+                Some(Ty::logic(s.width, s.signed))
+            }),
+        }
+    }
+
+    fn system_call(&mut self, env: &Env, e: &SyntaxNode) -> Option<LogicVec> {
+        let name = ast::first_token(e)?.text().to_string();
+        let args = self.sys_args(e);
+        let int = |v: i64| LogicVec::from_i64(32, v, true);
+        match name.as_str() {
+            "$clog2" => {
+                let Value::Logic(v) = self.eval_self(env, args.first()?) else {
+                    return None;
+                };
+                if !v.is_known() {
+                    return Some(LogicVec::xs(32));
+                }
+                let u = v.with_signed(false).to_biguint()?;
+                let one = num_bigint::BigUint::from(1u32);
+                if u <= one {
+                    return Some(int(0));
+                }
+                Some(int(i64::try_from((u - one).bits()).unwrap_or(i64::MAX)))
+            }
+            "$bits" => {
+                let t = self.arg_ty(env, args.first()?)?;
+                let total = t
+                    .unpacked_sizes()
+                    .iter()
+                    .fold(u64::from(t.width()), |w, &n| w.saturating_mul(u64::from(n)));
+                Some(int(i64::try_from(total).unwrap_or(i64::MAX)))
+            }
+            "$signed" | "$unsigned" => {
+                let a = args.first()?;
+                let s = self.shape(env, a);
+                Some(self.eval_at(env, a, s).with_signed(name == "$signed"))
+            }
+            "$rtoi" => match self.eval_self(env, args.first()?) {
+                Value::Real(r) => Some(int(r.trunc() as i64)),
+                Value::Logic(v) => Some(to_shape(&v, INT)),
+                Value::Str(_) | Value::Array(_) => None,
+            },
+            "$size" | "$high" | "$low" | "$left" | "$right" | "$increment" => {
+                let t = self.arg_ty(env, args.first()?)?;
+                let dim = match args.get(1) {
+                    Some(d) => usize::try_from(self.eval_self(env, d).as_i64()?.max(1) - 1).ok()?,
+                    None => 0,
+                };
+                let dims: Vec<(i64, i64)> =
+                    t.unpacked.iter().chain(t.packed.iter()).copied().collect();
+                let (l, r) = match dims.get(dim) {
+                    Some(d) => *d,
+                    None if dim == 0 => (i64::from(t.width()) - 1, 0),
+                    None => return Some(LogicVec::xs(32)),
+                };
+                Some(int(match name.as_str() {
+                    "$size" => i64::from(dim_size((l, r))),
+                    "$high" => l.max(r),
+                    "$low" => l.min(r),
+                    "$left" => l,
+                    "$right" => r,
+                    _ => {
+                        if l >= r {
+                            1
+                        } else {
+                            -1
+                        }
+                    }
+                }))
+            }
+            "$countones" | "$onehot" | "$onehot0" | "$isunknown" => {
+                let Value::Logic(v) = self.eval_self(env, args.first()?) else {
+                    return None;
+                };
+                let ones = (0..v.width()).filter(|&i| v.get(i) == Bit::One).count();
+                let unknown = !v.is_known();
+                Some(match name.as_str() {
+                    "$countones" => int(ones as i64),
+                    "$onehot" => bool_vec(Some(ones == 1)),
+                    "$onehot0" => bool_vec(Some(ones <= 1)),
+                    _ => bool_vec(Some(unknown)),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Target of a cast expression.
+    pub(crate) fn cast_target(&mut self, env: &Env, e: &SyntaxNode) -> Option<CastTo> {
+        let first = e.children().next()?;
+        match first.kind() {
+            SyntaxKind::DataType => {
+                let bare = first.children().next().is_none();
+                match ast::first_token(&first).map(|t| t.kind()) {
+                    Some(SyntaxKind::KwSigned) if bare => Some(CastTo::Sign(true)),
+                    Some(SyntaxKind::KwUnsigned) if bare => Some(CastTo::Sign(false)),
+                    _ => Some(CastTo::Ty(self.resolve_type(env, &first))),
+                }
+            }
+            SyntaxKind::NameExpr => match self.lookup_expr(env, &first) {
+                Some(Sym::Type(t)) => Some(CastTo::Ty(t)),
+                _ => {
+                    let w = self.eval_self(env, &first).as_i64()?;
+                    cast_width(w)
+                }
+            },
+            k if ast::is_expr(k) => {
+                let w = self.eval_self(env, &first).as_i64()?;
+                cast_width(w)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn call_target(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+    ) -> Option<(SyntaxNode, Vec<FrameId>)> {
+        let callee = ast::child(e, SyntaxKind::NameExpr)?;
+        match self.lookup_expr(env, &callee)? {
+            Sym::Func { node, frames } => Some((node, frames)),
+            _ => None,
+        }
+    }
+
+    fn function_return_ty(&mut self, frames: &[FrameId], f: &SyntaxNode) -> Ty {
+        let env = Env {
+            frames: frames.to_vec(),
+            ..Env::default()
+        };
+        match ast::child(f, SyntaxKind::DataType) {
+            Some(dt) => self.resolve_type(&env, &dt),
+            None => Ty::logic(1, false),
+        }
+    }
+
+    /// Runs a constant function call (LRM 13.4.3).
+    fn call_function(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        let (f, frames) = self.call_target(env, e)?;
+        let fname = ast::name_of(&f)?;
+        let ret_ty = self.function_return_ty(&frames, &f);
+        let def_env = Env {
+            frames,
+            ..Env::default()
+        };
+        let mut formals: Vec<(String, Ty)> = Vec::new();
+        if let Some(list) = ast::child(&f, SyntaxKind::TfPortList) {
+            let mut prev = Ty::logic(1, false);
+            for port in ast::children(&list, SyntaxKind::TfPort) {
+                if let Some(dt) = ast::child(&port, SyntaxKind::DataType) {
+                    prev = self.resolve_type(&def_env, &dt);
+                }
+                if let Some(n) = ast::name_of(&port) {
+                    formals.push((n, prev.clone()));
+                }
+            }
+        }
+        for decl in ast::children(&f, SyntaxKind::PortDecl) {
+            let ty = match ast::child(&decl, SyntaxKind::DataType) {
+                Some(dt) => self.resolve_type(&def_env, &dt),
+                None => Ty::logic(1, false),
+            };
+            for d in ast::children(&decl, SyntaxKind::Declarator) {
+                if let Some(n) = ast::name_of(&d) {
+                    formals.push((n, ty.clone()));
+                }
+            }
+        }
+        let args: Vec<SyntaxNode> = ast::child(e, SyntaxKind::ArgList)
+            .map(|l| l.children().collect())
+            .unwrap_or_default();
+        let mut frame = Frame::default();
+        for (i, (name, ty)) in formals.iter().enumerate() {
+            let arg = args
+                .iter()
+                .find(|a| {
+                    a.kind() == SyntaxKind::NamedArg
+                        && ast::name_of(a).as_deref() == Some(name.as_str())
+                })
+                .or_else(|| args.get(i).filter(|a| a.kind() == SyntaxKind::OrderedArg));
+            let value = match arg.and_then(|a| ast::exprs(a).into_iter().next()) {
+                Some(x) => self.eval_to(env, &x, ty),
+                None => Value::Logic(LogicVec::xs(ty.width().max(1))),
+            };
+            frame.names.insert(
+                name.clone(),
+                Sym::Const {
+                    value,
+                    ty: ty.clone(),
+                },
+            );
+        }
+        frame.names.insert(
+            fname.clone(),
+            Sym::Const {
+                value: Value::Logic(LogicVec::xs(ret_ty.width().max(1))),
+                ty: ret_ty.clone(),
+            },
+        );
+        let mut fenv = Env {
+            locals: vec![frame],
+            ..def_env
+        };
+        let mut budget = LOOP_BUDGET;
+        let body: Vec<SyntaxNode> = f
+            .children()
+            .filter(|c| {
+                !matches!(
+                    c.kind(),
+                    SyntaxKind::DataType
+                        | SyntaxKind::Name
+                        | SyntaxKind::TfPortList
+                        | SyntaxKind::PortDecl
+                        | SyntaxKind::EndLabel
+                        | SyntaxKind::Attribute
+                )
+            })
+            .collect();
+        let mut ret = None;
+        for stmt in &body {
+            match self.exec(&mut fenv, stmt, &mut budget) {
+                Flow::Next => {}
+                Flow::Return(v) => {
+                    ret = v;
+                    break;
+                }
+                Flow::Break | Flow::Continue => break,
+            }
+        }
+        let value = match ret {
+            Some(v) => v,
+            None => match fenv.locals.first().and_then(|f| f.names.get(&fname)) {
+                Some(Sym::Const { value, .. }) => value.clone(),
+                _ => return None,
+            },
+        };
+        Some(crate::elab::convert(value, &ret_ty))
+    }
+
+    fn assign_var(&mut self, env: &mut Env, lhs: &SyntaxNode, rhs: &SyntaxNode, op: SyntaxKind) {
+        use SyntaxKind::*;
+        let (name, select) = match lhs.kind() {
+            NameExpr => (ast::path_segments(lhs).pop(), None),
+            SelectExpr => {
+                let base = ast::exprs(lhs).into_iter().next();
+                (
+                    base.and_then(|b| ast::path_segments(&b).pop()),
+                    Some(lhs.clone()),
+                )
+            }
+            _ => (None, None),
+        };
+        let Some(name) = name else { return };
+        let Some(Sym::Const { value, ty }) = self.lookup(env, &name) else {
+            return;
+        };
+        let new = if op == Eq {
+            match &select {
+                None => self.eval_to(env, rhs, &ty),
+                Some(sel) => {
+                    let Value::Logic(old) = value else { return };
+                    let Some(i) = ast::exprs(sel)
+                        .get(1)
+                        .and_then(|x| self.eval_self(env, x).as_i64())
+                    else {
+                        return;
+                    };
+                    let (msb, lsb) = ty.msb_lsb();
+                    let off = if msb >= lsb { i - lsb } else { lsb - i };
+                    let elem = select_elem(&ty);
+                    let ew = elem.width();
+                    let Value::Logic(bits) = self.eval_to(env, rhs, &elem) else {
+                        return;
+                    };
+                    let mut out = old;
+                    for b in 0..ew {
+                        if let Ok(pos) = u32::try_from(off * i64::from(ew) + i64::from(b)) {
+                            out.set(pos, bits.get(b));
+                        }
+                    }
+                    Value::Logic(out)
+                }
+            }
+        } else {
+            let Value::Logic(old) = value else { return };
+            let s = Shape {
+                width: ty.width().max(1),
+                signed: ty.signed,
+            };
+            let r = self.eval_at(env, rhs, s);
+            let v = match op {
+                PlusEq => old.add(&r),
+                MinusEq => old.sub(&r),
+                StarEq => old.mul(&r),
+                SlashEq => old.div(&r),
+                PercentEq => old.rem(&r),
+                AmpEq => old.and(&r),
+                PipeEq => old.or(&r),
+                CaretEq => old.xor(&r),
+                ShlEq => old.shl(&r),
+                ShrEq => old.shr(&r),
+                AShlEq => old.ashl(&r),
+                _ => old.ashr(&r),
+            };
+            Value::Logic(v)
+        };
+        set_var(env, &name, new);
+    }
+
+    fn incdec(&mut self, env: &mut Env, e: &SyntaxNode) {
+        let Some(target) = ast::exprs(e).into_iter().next() else {
+            return;
+        };
+        let Some(name) = ast::path_segments(&target).pop() else {
+            return;
+        };
+        let Some(Sym::Const {
+            value: Value::Logic(v),
+            ..
+        }) = self.lookup(env, &name)
+        else {
+            return;
+        };
+        let one = LogicVec::from_u64(v.width(), 1, v.is_signed());
+        let new = if ast::has_token(e, SyntaxKind::PlusPlus) {
+            v.add(&one)
+        } else {
+            v.sub(&one)
+        };
+        set_var(env, &name, Value::Logic(new));
+    }
+
+    /// Runs a step expression such as `i++` or `i = i + 1` on `env`'s
+    /// locals.
+    pub(crate) fn step(&mut self, env: &mut Env, e: &SyntaxNode) {
+        match e.kind() {
+            SyntaxKind::IncDecExpr => self.incdec(env, e),
+            SyntaxKind::AssignExpr => {
+                let sub = ast::exprs(e);
+                let op = ast::tokens(e)
+                    .map(|t| t.kind())
+                    .find(|k| is_assign_op(*k))
+                    .unwrap_or(SyntaxKind::Eq);
+                if let (Some(l), Some(r)) = (sub.first(), sub.get(1)) {
+                    self.assign_var(env, l, r, op);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn exec(&mut self, env: &mut Env, s: &SyntaxNode, budget: &mut u64) -> Flow {
+        use SyntaxKind::*;
+        if *budget == 0 {
+            return Flow::Return(None);
+        }
+        *budget -= 1;
+        match s.kind() {
+            DataDecl => {
+                let ty = match ast::child(s, DataType) {
+                    Some(dt) => self.resolve_type(env, &dt),
+                    None => Ty::logic(1, false),
+                };
+                for d in ast::children(s, Declarator) {
+                    let Some(name) = ast::name_of(&d) else {
+                        continue;
+                    };
+                    let value = match ast::exprs(&d).into_iter().next() {
+                        Some(init) => self.eval_to(env, &init, &ty),
+                        None if ty.is_real() => Value::Real(0.0),
+                        None if ty.is_string() => Value::Str(String::new()),
+                        None => Value::Logic(fit(&LogicVec::xs(ty.width().max(1)), &ty)),
+                    };
+                    if let Some(f) = env.locals.last_mut() {
+                        f.names.insert(
+                            name,
+                            Sym::Const {
+                                value,
+                                ty: ty.clone(),
+                            },
+                        );
+                    }
+                }
+                Flow::Next
+            }
+            SeqBlock => {
+                for c in s.children() {
+                    if matches!(c.kind(), Name | EndLabel | Attribute) {
+                        continue;
+                    }
+                    match self.exec(env, &c, budget) {
+                        Flow::Next => {}
+                        other => return other,
+                    }
+                }
+                Flow::Next
+            }
+            AssignStmt => {
+                let sub = ast::exprs(s);
+                let op = ast::tokens(s)
+                    .map(|t| t.kind())
+                    .find(|k| is_assign_op(*k))
+                    .unwrap_or(Eq);
+                let op = if op == Le { Eq } else { op };
+                if let (Some(l), Some(r)) = (sub.first(), sub.last()) {
+                    self.assign_var(env, l, r, op);
+                }
+                Flow::Next
+            }
+            ExprStmt => {
+                if let Some(e) = ast::exprs(s).into_iter().next() {
+                    self.step(env, &e);
+                }
+                Flow::Next
+            }
+            ReturnStmt => Flow::Return(
+                ast::exprs(s)
+                    .into_iter()
+                    .next()
+                    .map(|e| self.eval_self(env, &e)),
+            ),
+            BreakStmt => Flow::Break,
+            ContinueStmt => Flow::Continue,
+            IfStmt => {
+                let cond = ast::exprs(s).into_iter().next();
+                let branches: Vec<SyntaxNode> = s
+                    .children()
+                    .filter(|c| !ast::is_expr(c.kind()) && c.kind() != Attribute)
+                    .collect();
+                let taken = cond.and_then(|c| truth(&self.eval_self(env, &c)));
+                match (taken, branches.first(), branches.get(1)) {
+                    (Some(true), Some(t), _) => self.exec(env, t, budget),
+                    (Some(false), _, Some(e)) => self.exec(env, e, budget),
+                    _ => Flow::Next,
+                }
+            }
+            CaseStmt => {
+                let Some(sel) = ast::exprs(s).into_iter().next() else {
+                    return Flow::Next;
+                };
+                let sv = self.eval_self(env, &sel);
+                let mut default = None;
+                for item in ast::children(s, CaseItem) {
+                    let stmt = item
+                        .children()
+                        .filter(|c| !ast::is_expr(c.kind()) && c.kind() != Attribute)
+                        .last();
+                    if ast::has_token(&item, KwDefault) {
+                        default = stmt;
+                        continue;
+                    }
+                    let mut hit = false;
+                    for l in ast::exprs(&item) {
+                        let lv = self.eval_self(env, &l);
+                        if let (Value::Logic(a), Value::Logic(b)) = (&sv, &lv) {
+                            let w = a.width().max(b.width());
+                            if a.resize(w).case_eq(&b.resize(w)).to_bool() == Some(true) {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if hit {
+                        return stmt.map_or(Flow::Next, |st| self.exec(env, &st, budget));
+                    }
+                }
+                default.map_or(Flow::Next, |st| self.exec(env, &st, budget))
+            }
+            ForStmt => {
+                env.locals.push(Frame::default());
+                for init in ast::children(s, ForInit) {
+                    let sub = ast::exprs(&init);
+                    if let Some(dt) = ast::child(&init, DataType) {
+                        let ty = self.resolve_type(env, &dt);
+                        if let (Some(name), Some(v)) = (ast::name_of(&init), sub.first()) {
+                            let value = self.eval_to(env, v, &ty);
+                            if let Some(f) = env.locals.last_mut() {
+                                f.names.insert(name, Sym::Const { value, ty });
+                            }
+                        }
+                    } else if let (Some(l), Some(r)) = (sub.first(), sub.get(1)) {
+                        self.assign_var(env, l, r, Eq);
+                    }
+                }
+                let cond = s.children().find(|c| {
+                    ast::is_expr(c.kind()) && !matches!(c.kind(), IncDecExpr | AssignExpr)
+                });
+                let steps: Vec<SyntaxNode> = s
+                    .children()
+                    .filter(|c| matches!(c.kind(), IncDecExpr | AssignExpr))
+                    .collect();
+                let body = s
+                    .children()
+                    .filter(|c| !ast::is_expr(c.kind()) && c.kind() != ForInit)
+                    .last();
+                let mut flow = Flow::Next;
+                while *budget > 0 {
+                    if let Some(c) = &cond {
+                        if truth(&self.eval_self(env, c)) != Some(true) {
+                            break;
+                        }
+                    }
+                    if let Some(b) = &body {
+                        match self.exec(env, b, budget) {
+                            Flow::Break => break,
+                            Flow::Return(v) => {
+                                flow = Flow::Return(v);
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                    for st in &steps {
+                        self.step(env, st);
+                    }
+                    *budget -= 1;
+                }
+                env.locals.pop();
+                flow
+            }
+            WhileStmt | RepeatStmt | DoWhileStmt | ForeverStmt => {
+                let cond = ast::exprs(s).into_iter().next();
+                let body = s.children().find(|c| !ast::is_expr(c.kind()));
+                let mut remaining = if s.kind() == RepeatStmt {
+                    cond.as_ref()
+                        .and_then(|c| self.eval_self(env, c).as_i64())
+                        .unwrap_or(0)
+                } else {
+                    i64::MAX
+                };
+                let mut first = s.kind() == DoWhileStmt;
+                while *budget > 0 && remaining > 0 {
+                    if matches!(s.kind(), WhileStmt | DoWhileStmt) && !first {
+                        match cond.as_ref().map(|c| self.eval_self(env, c)) {
+                            Some(v) if truth(&v) == Some(true) => {}
+                            _ => break,
+                        }
+                    }
+                    first = false;
+                    if let Some(b) = &body {
+                        match self.exec(env, b, budget) {
+                            Flow::Break => break,
+                            Flow::Return(v) => return Flow::Return(v),
+                            _ => {}
+                        }
+                    }
+                    remaining -= 1;
+                    *budget -= 1;
+                }
+                Flow::Next
+            }
+            _ => Flow::Next,
+        }
+    }
+
+    /// Type of a `DataType` node.
+    pub(crate) fn resolve_type(&mut self, env: &Env, dt: &SyntaxNode) -> Ty {
+        use SyntaxKind::*;
+        let first = ast::first_token(dt).map(|t| t.kind());
+        let mut ty = if let Some(st) = ast::child(dt, StructType) {
+            self.struct_type(env, &st)
+        } else if let Some(et) = ast::child(dt, EnumType) {
+            self.enum_type(env, &et)
+        } else if let Some(tn) = ast::child(dt, TypeName) {
+            let segs = ast::path_segments(&tn);
+            let found = match segs.as_slice() {
+                [name] => self.lookup(env, name),
+                [pkg, name] => self.package_sym(pkg, name),
+                _ => None,
+            };
+            match found {
+                Some(Sym::Type(t)) => t,
+                _ => Ty::logic(1, false),
+            }
+        } else {
+            match first {
+                Some(KwBit) => Ty::simple(Base::Bit, 1, false),
+                Some(KwReg) => Ty::simple(Base::Reg, 1, false),
+                Some(KwByte) => Ty::simple(Base::Byte, 8, true),
+                Some(KwShortint) => Ty::simple(Base::Shortint, 16, true),
+                Some(KwInt) => Ty::simple(Base::Int, 32, true),
+                Some(KwLongint) => Ty::simple(Base::Longint, 64, true),
+                Some(KwInteger) => Ty::simple(Base::Integer, 32, true),
+                Some(KwTime) => Ty::simple(Base::Time, 64, false),
+                Some(KwReal | KwRealtime) => Ty::simple(Base::Real, 64, true),
+                Some(KwShortreal) => Ty::simple(Base::Shortreal, 32, true),
+                Some(KwString) => Ty::simple(Base::String, 0, false),
+                Some(KwChandle | KwEvent | KwVoid) => Ty::simple(Base::Other, 0, false),
+                _ => Ty::simple(Base::Logic, 1, false),
+            }
+        };
+        if ast::has_token(dt, KwSigned) {
+            ty.signed = true;
+        } else if ast::has_token(dt, KwUnsigned) {
+            ty.signed = false;
+        }
+        let dims: Vec<(i64, i64)> = ast::children(dt, PackedDim)
+            .filter_map(|d| self.dim_range(env, &d))
+            .collect();
+        if !dims.is_empty() {
+            if ty.packed.is_empty()
+                && ty.elem_width > 1
+                && !matches!(ty.base, Base::Struct | Base::Union | Base::Enum)
+            {
+                ty.packed.push((i64::from(ty.elem_width) - 1, 0));
+                ty.elem_width = 1;
+            }
+            let mut all = dims;
+            all.extend(ty.packed.iter().copied());
+            let saved = std::mem::replace(&mut ty.packed, all);
+            if ty.width() > MAX_WIDTH {
+                ty.packed = saved;
+                self.wide_type(dt);
+            }
+            ty.name = None;
+        }
+        if ty.width() > MAX_WIDTH {
+            self.wide_type(dt);
+            ty = Ty::logic(1, false);
+        }
+        ty
+    }
+
+    fn wide_type(&mut self, dt: &SyntaxNode) {
+        let span = self.lib.span(dt);
+        self.diag(
+            Code::WidthLimit,
+            span,
+            format!("packed type is wider than {MAX_WIDTH} bits"),
+        );
+    }
+
+    /// Range of a `[l:r]` or `[n]` dimension; `None` for one that is not
+    /// constant or is wider than [`MAX_WIDTH`].
+    pub(crate) fn dim_range(&mut self, env: &Env, d: &SyntaxNode) -> Option<(i64, i64)> {
+        let sub = ast::exprs(d);
+        let l = self.eval_self(env, sub.first()?).as_i64()?;
+        let range = match sub.get(1) {
+            Some(r) => (l, self.eval_self(env, r).as_i64()?),
+            None if d.kind() == SyntaxKind::UnpackedDim => (0, l.saturating_sub(1)),
+            None => (l.saturating_sub(1), 0),
+        };
+        let size = range.0.abs_diff(range.1).saturating_add(1);
+        if size > u64::from(MAX_WIDTH) {
+            let span = self.lib.span(d);
+            self.diag(
+                Code::WidthLimit,
+                span,
+                format!(
+                    "dimension [{}:{}] has {size} elements, more than {MAX_WIDTH}",
+                    range.0, range.1
+                ),
+            );
+            return None;
+        }
+        Some(range)
+    }
+
+    fn struct_type(&mut self, env: &Env, st: &SyntaxNode) -> Ty {
+        let union = ast::has_token(st, SyntaxKind::KwUnion);
+        let mut members = Vec::new();
+        for m in ast::children(st, SyntaxKind::StructMember) {
+            let ty = match ast::child(&m, SyntaxKind::DataType) {
+                Some(dt) => self.resolve_type(env, &dt),
+                None => Ty::logic(1, false),
+            };
+            for d in ast::children(&m, SyntaxKind::Declarator) {
+                if let Some(name) = ast::name_of(&d) {
+                    members.push(Member {
+                        name,
+                        ty: ty.clone(),
+                        offset: 0,
+                    });
+                }
+            }
+        }
+        let width = if union {
+            members.iter().map(|m| m.ty.width()).max().unwrap_or(0)
+        } else {
+            let mut offset = 0u32;
+            for m in members.iter_mut().rev() {
+                m.offset = offset;
+                offset = offset.saturating_add(m.ty.width());
+            }
+            offset
+        };
+        let base = if union { Base::Union } else { Base::Struct };
+        let mut t = Ty::simple(base, width, ast::has_token(st, SyntaxKind::KwSigned));
+        t.four_state = members.iter().any(|m| m.ty.four_state);
+        t.members = members;
+        t
+    }
+
+    fn enum_type(&mut self, env: &Env, et: &SyntaxNode) -> Ty {
+        let mut base = match ast::child(et, SyntaxKind::DataType) {
+            Some(dt) => self.resolve_type(env, &dt),
+            None => Ty::int(),
+        };
+        let width = base.width().max(1);
+        let mut values: Vec<(String, LogicVec)> = Vec::new();
+        let mut next = LogicVec::zeros(width).with_signed(base.signed);
+        let one = LogicVec::from_u64(width, 1, base.signed);
+        let mut seen: HashMap<String, String> = HashMap::new();
+        for en in ast::children(et, SyntaxKind::Enumerator) {
+            let Some(name) = ast::name_of(&en) else {
+                continue;
+            };
+            let init = ast::exprs(&en);
+            let has_eq = ast::has_token(&en, SyntaxKind::Eq);
+            let value_expr = if has_eq { init.last() } else { None };
+            let range_exprs = if has_eq {
+                &init[..init.len().saturating_sub(1)]
+            } else {
+                &init[..]
+            };
+            let names: Vec<String> = if ast::has_token(&en, SyntaxKind::LBracket) {
+                let nums: Vec<i64> = range_exprs
+                    .iter()
+                    .filter_map(|x| self.eval_self(env, x).as_i64())
+                    .collect();
+                match nums.as_slice() {
+                    [n] => (0..*n)
+                        .take(1 << 16)
+                        .map(|i| format!("{name}{i}"))
+                        .collect(),
+                    [a, b] if a <= b => (*a..=*b)
+                        .take(1 << 16)
+                        .map(|i| format!("{name}{i}"))
+                        .collect(),
+                    [a, b] => (*b..=*a)
+                        .rev()
+                        .take(1 << 16)
+                        .map(|i| format!("{name}{i}"))
+                        .collect(),
+                    _ => vec![name.clone()],
+                }
+            } else {
+                vec![name.clone()]
+            };
+            for (k, n) in names.into_iter().enumerate() {
+                let v = match (k, value_expr) {
+                    (0, Some(x)) => match self.eval_to(env, x, &base) {
+                        Value::Logic(v) => v,
+                        _ => next.clone(),
+                    },
+                    _ => next.clone(),
+                };
+                let key = v.to_binary_string();
+                match seen.get(&key) {
+                    Some(prev) => {
+                        let msg = format!("enum value of '{n}' duplicates '{prev}'");
+                        let span = self.lib.span(&en);
+                        self.diag(Code::EnumDup, span, msg);
+                    }
+                    None => {
+                        seen.insert(key, n.clone());
+                    }
+                }
+                next = v.add(&one);
+                values.push((n, v));
+            }
+        }
+        base.base = Base::Enum;
+        base.enum_values = values;
+        base.name = None;
+        base
+    }
+}
+
+/// Element type selected by one index: the next unpacked dimension, or the
+/// next packed one.
+pub(crate) fn select_elem(t: &Ty) -> Ty {
+    let mut e = t.clone();
+    e.name = None;
+    if !e.unpacked.is_empty() {
+        e.unpacked.remove(0);
+        return e;
+    }
+    if !e.packed.is_empty() {
+        e.packed.remove(0);
+        e.signed = false;
+        e.enum_values.clear();
+        if e.packed.is_empty() {
+            return Ty::logic(e.elem_width, false);
+        }
+        return e;
+    }
+    Ty::logic(1, false)
+}
+
+fn cast_width(w: i64) -> Option<CastTo> {
+    let w = u32::try_from(w).ok().filter(|w| *w <= MAX_WIDTH)?;
+    Some(CastTo::Width(w.max(1)))
+}
+
+pub(crate) enum CastTo {
+    Ty(Ty),
+    Width(u32),
+    Sign(bool),
+}
+
+enum Flow {
+    Next,
+    Break,
+    Continue,
+    Return(Option<Value>),
+}
+
+pub(crate) fn is_assign_op(k: SyntaxKind) -> bool {
+    use SyntaxKind::*;
+    matches!(
+        k,
+        Eq | Le
+            | PlusEq
+            | MinusEq
+            | StarEq
+            | SlashEq
+            | PercentEq
+            | AmpEq
+            | PipeEq
+            | CaretEq
+            | ShlEq
+            | ShrEq
+            | AShlEq
+            | AShrEq
+    )
+}
+
+fn set_var(env: &mut Env, name: &str, value: Value) {
+    for f in env.locals.iter_mut().rev() {
+        if let Some(Sym::Const { value: v, .. }) = f.names.get_mut(name) {
+            *v = value;
+            return;
+        }
+    }
+}
+
+fn real_of(v: Value) -> Option<f64> {
+    match v {
+        Value::Real(r) => Some(r),
+        Value::Logic(l) => {
+            let r = to_f64(&l);
+            (!r.is_nan()).then_some(r)
+        }
+        Value::Str(_) | Value::Array(_) => None,
+    }
+}
+
+fn put_bits(out: &mut LogicVec, offset: u32, v: &LogicVec) {
+    for i in 0..v.width() {
+        if let Some(pos) = offset.checked_add(i).filter(|p| *p < out.width()) {
+            out.set(pos, v.get(i));
+        }
+    }
+}
+
+fn and3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}

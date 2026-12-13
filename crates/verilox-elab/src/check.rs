@@ -1,0 +1,1005 @@
+use std::collections::HashMap;
+
+use verilox_const::{Bit, LogicVec};
+use verilox_diag::Code;
+use verilox_hir::ast;
+use verilox_syntax::{SyntaxKind, SyntaxNode};
+
+use crate::elab::{Conn, DeclFrom, Elab};
+use crate::eval::{is_assign_op, select_elem};
+use crate::ir::SignalId;
+use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::ty::{Ty, Value};
+use crate::{Direction, InstanceId, Port, SignalKind};
+
+/// What a name or hierarchical reference denotes.
+pub(crate) enum Res {
+    Const,
+    Type,
+    Func,
+    Signal {
+        ty: Ty,
+        dir: Option<(Direction, String)>,
+        id: Option<SignalId>,
+    },
+    Instance(InstanceId, Option<String>),
+    InstArray(Vec<(Vec<i64>, InstanceId)>),
+    Block(FrameId),
+    Blocks(Vec<(i64, FrameId, String)>),
+    Missing(String),
+    /// Resolved to something whose members are not checked.
+    Opaque,
+}
+
+fn res_of(sym: Sym) -> Res {
+    match sym {
+        Sym::Const { .. } => Res::Const,
+        Sym::Type(_) => Res::Type,
+        Sym::Func { .. } | Sym::Task => Res::Func,
+        Sym::Signal { ty, id } => Res::Signal { ty, dir: None, id },
+        Sym::Instance(id) => Res::Instance(id, None),
+        Sym::InstArray(v) => Res::InstArray(v),
+        Sym::IfacePort {
+            iface: Some(id),
+            modport,
+        } => Res::Instance(id, modport),
+        Sym::GenBlock(frame) => Res::Block(frame),
+        Sym::GenArray(v) => Res::Blocks(v),
+        Sym::IfacePort { iface: None, .. } | Sym::Modport => Res::Opaque,
+    }
+}
+
+/// Minimum bits that hold the value: unsigned bits for a non-negative
+/// value, two's complement bits for a negative one. Leading x or z bits
+/// that repeat the top bit count once, since they extend as themselves.
+pub(crate) fn min_bits(v: &LogicVec) -> u32 {
+    match v.to_bigint() {
+        Some(b) if b.sign() == num_bigint::Sign::Minus => {
+            let m = -(b + num_bigint::BigInt::from(1));
+            u32::try_from(m.bits())
+                .unwrap_or(u32::MAX)
+                .saturating_add(1)
+        }
+        Some(b) => u32::try_from(b.bits()).unwrap_or(u32::MAX).max(1),
+        None => {
+            let w = v.width();
+            let top = v.get(w - 1);
+            if top.is_known() {
+                let lead = (0..w).rev().take_while(|&i| v.get(i) == Bit::Zero).count() as u32;
+                return (w - lead).max(1);
+            }
+            let same = (0..w).rev().take_while(|&i| v.get(i) == top).count() as u32;
+            w - same + 1
+        }
+    }
+}
+
+impl Elab<'_> {
+    pub(crate) fn resolve(&mut self, env: &Env, e: &SyntaxNode) -> Option<Res> {
+        match e.kind() {
+            SyntaxKind::NameExpr => {
+                let segs = ast::path_segments(e);
+                match segs.as_slice() {
+                    [n] => match self.lookup(env, n) {
+                        Some(s) => Some(res_of(s)),
+                        None => self.upward(n),
+                    },
+                    [pkg, n] => {
+                        if self.package_frame(pkg).is_none() {
+                            return Some(Res::Opaque);
+                        }
+                        Some(match self.package_sym(pkg, n) {
+                            Some(s) => res_of(s),
+                            None => Res::Missing(format!("undeclared identifier '{pkg}::{n}'")),
+                        })
+                    }
+                    _ => Some(Res::Opaque),
+                }
+            }
+            SyntaxKind::MemberExpr => {
+                let base = ast::exprs(e).into_iter().next()?;
+                let name = ast::name_of(e)?;
+                let b = self.resolve(env, &base)?;
+                Some(self.member(b, &name))
+            }
+            SyntaxKind::SelectExpr => {
+                let sub = ast::exprs(e);
+                let base = self.resolve(env, sub.first()?)?;
+                let part = ast::has_token(e, SyntaxKind::Colon)
+                    || ast::has_token(e, SyntaxKind::PlusColon)
+                    || ast::has_token(e, SyntaxKind::MinusColon);
+                let index = |me: &mut Self| sub.get(1).and_then(|x| me.eval_self(env, x).as_i64());
+                Some(match base {
+                    Res::InstArray(v) if !part => {
+                        let Some(i) = index(self) else {
+                            return Some(Res::Opaque);
+                        };
+                        let rest: Vec<(Vec<i64>, InstanceId)> = v
+                            .into_iter()
+                            .filter(|(k, _)| k.first() == Some(&i))
+                            .map(|(k, id)| (k[1..].to_vec(), id))
+                            .collect();
+                        match rest.as_slice() {
+                            [] => Res::Opaque,
+                            [(k, id)] if k.is_empty() => Res::Instance(*id, None),
+                            _ => Res::InstArray(rest),
+                        }
+                    }
+                    Res::Blocks(v) if !part => {
+                        match index(self).and_then(|i| v.iter().find(|(k, _, _)| *k == i)) {
+                            Some((_, f, _)) => Res::Block(*f),
+                            None => Res::Opaque,
+                        }
+                    }
+                    Res::Signal { ty, dir, id } => {
+                        let ty = if part {
+                            Ty::logic(self.shape(env, e).width, false)
+                        } else {
+                            select_elem(&ty)
+                        };
+                        Res::Signal { ty, dir, id }
+                    }
+                    other => other,
+                })
+            }
+            SyntaxKind::ParenExpr => {
+                let inner = ast::exprs(e).into_iter().next()?;
+                self.resolve(env, &inner)
+            }
+            _ => Some(Res::Opaque),
+        }
+    }
+
+    /// An instance above the current one named `n`, by instance or
+    /// definition name (LRM 23.8).
+    fn upward(&self, n: &str) -> Option<Res> {
+        let mut cur = self.current();
+        while let Some(id) = cur {
+            let inst = &self.instances[id];
+            if inst.name == n || inst.definition == n {
+                return Some(Res::Instance(id, None));
+            }
+            cur = inst.parent;
+        }
+        None
+    }
+
+    fn member(&mut self, base: Res, name: &str) -> Res {
+        match base {
+            Res::Instance(id, mp) => {
+                let def = self.instances[id].definition.clone();
+                let mut dir = None;
+                if let Some(mp) = &mp {
+                    let d = self.instances[id]
+                        .modports
+                        .iter()
+                        .find(|m| m.name == *mp)
+                        .and_then(|m| m.members.iter().find(|(n, _)| n == name))
+                        .map(|(_, d)| *d);
+                    match d {
+                        Some(d) => dir = Some((d, mp.clone())),
+                        None => {
+                            return Res::Missing(format!(
+                                "'{name}' is not in modport '{mp}' of '{def}'"
+                            ))
+                        }
+                    }
+                }
+                let sym = self
+                    .inst_frames
+                    .get(&id)
+                    .and_then(|f| self.frames[*f].names.get(name).cloned());
+                match sym {
+                    Some(Sym::Signal { ty, id }) => Res::Signal { ty, dir, id },
+                    Some(Sym::Modport) => Res::Instance(id, Some(name.to_string())),
+                    Some(s) => res_of(s),
+                    None => Res::Missing(format!(
+                        "'{name}' is not declared in '{}'",
+                        self.instances[id].path
+                    )),
+                }
+            }
+            Res::Block(f) => match self.frames[f].names.get(name).cloned() {
+                Some(s) => res_of(s),
+                None => Res::Missing(format!("'{name}' is not declared in the generate block")),
+            },
+            Res::Signal { ty, dir, id } => match ty.members.iter().find(|m| m.name == name) {
+                Some(m) => Res::Signal {
+                    ty: m.ty.clone(),
+                    dir,
+                    id,
+                },
+                None => Res::Opaque,
+            },
+            Res::Missing(m) => Res::Missing(m),
+            _ => Res::Opaque,
+        }
+    }
+
+    pub(crate) fn check_item(&mut self, env: &Env, node: &SyntaxNode) {
+        match node.kind() {
+            SyntaxKind::ContinuousAssign => {
+                for ai in ast::children(node, SyntaxKind::AssignItem) {
+                    let ex = ast::exprs(&ai);
+                    if let (Some(l), Some(r)) = (ex.first(), ex.get(1)) {
+                        let span = self.lib.span(&ai);
+                        self.check_assign(env, l, r, true, span);
+                    }
+                }
+            }
+            SyntaxKind::Declarator => {
+                let Some(r) = ast::exprs(node).into_iter().last() else {
+                    return;
+                };
+                if !self.rvalue(env, &r) {
+                    return;
+                }
+                if let Some(Sym::Signal { ty, .. }) =
+                    ast::name_of(node).and_then(|n| self.lookup(env, &n))
+                {
+                    let span = self.lib.span(node);
+                    self.width_check(env, &ty, &r, span);
+                }
+            }
+            SyntaxKind::AlwaysConstruct
+            | SyntaxKind::InitialConstruct
+            | SyntaxKind::FinalConstruct => {
+                let mut e = env.clone();
+                for c in node.children() {
+                    self.stmt(&mut e, &c);
+                }
+            }
+            SyntaxKind::GateInstantiation | SyntaxKind::HierInstance => {
+                for list in node
+                    .descendants()
+                    .filter(|n| n.kind() == SyntaxKind::ArgList)
+                {
+                    for a in list.children() {
+                        for x in ast::exprs(&a) {
+                            self.connection_expr(env, &x);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        if node.kind() != SyntaxKind::HierInstance {
+            let procs = self.lower_item(env, node);
+            if let Some(id) = self.current() {
+                self.instances[id].processes.extend(procs);
+            }
+        }
+    }
+
+    fn check_assign(
+        &mut self,
+        env: &Env,
+        l: &SyntaxNode,
+        r: &SyntaxNode,
+        continuous: bool,
+        span: Option<verilox_span::Span>,
+    ) {
+        let lok = self.lvalue(env, l, continuous);
+        let rok = self.rvalue(env, r);
+        if !(lok && rok) {
+            return;
+        }
+        let lty = match self.expr_ty(env, l) {
+            Some(t) => t,
+            None => {
+                let s = self.shape(env, l);
+                Ty::logic(s.width, s.signed)
+            }
+        };
+        self.width_check(env, &lty, r, span);
+    }
+
+    fn width_check(
+        &mut self,
+        env: &Env,
+        lty: &Ty,
+        r: &SyntaxNode,
+        span: Option<verilox_span::Span>,
+    ) {
+        if !lty.is_integral() || !lty.unpacked.is_empty() {
+            return;
+        }
+        if self
+            .expr_ty(env, r)
+            .is_some_and(|t| !t.is_integral() || !t.unpacked.is_empty())
+        {
+            return;
+        }
+        let lw = lty.width();
+        if let Some(v) = self.try_const(env, r) {
+            let bits = match &v {
+                Value::Logic(l) => min_bits(l),
+                Value::Str(s) => (s.len() as u32).saturating_mul(8),
+                Value::Real(_) | Value::Array(_) => return,
+            };
+            if bits > lw {
+                self.diag(
+                    Code::WidthTrunc,
+                    span,
+                    format!(
+                        "assignment truncates {bits}-bit constant {} to {lw} bits",
+                        v.display()
+                    ),
+                );
+            }
+            return;
+        }
+        let Some(ew) = self.eff_width(env, r) else {
+            return;
+        };
+        if ew > lw {
+            self.diag(
+                Code::WidthTrunc,
+                span,
+                format!("assignment truncates {ew}-bit value to {lw} bits"),
+            );
+        }
+    }
+
+    pub(crate) fn try_const(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        if self.is_const(env, e) {
+            Some(self.eval_self(env, e))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn is_const(&mut self, env: &Env, e: &SyntaxNode) -> bool {
+        match e.kind() {
+            SyntaxKind::LiteralExpr => true,
+            SyntaxKind::NameExpr => matches!(
+                self.lookup_expr(env, e),
+                Some(Sym::Const { .. } | Sym::Type(_))
+            ),
+            SyntaxKind::MemberExpr => match ast::exprs(e).first() {
+                Some(b) => self.is_const(env, b),
+                None => false,
+            },
+            SyntaxKind::SystemCallExpr => {
+                let name = ast::first_token(e)
+                    .map(|t| t.text().to_string())
+                    .unwrap_or_default();
+                if matches!(
+                    name.as_str(),
+                    "$bits"
+                        | "$size"
+                        | "$high"
+                        | "$low"
+                        | "$left"
+                        | "$right"
+                        | "$increment"
+                        | "$dimensions"
+                ) {
+                    return true;
+                }
+                if !matches!(
+                    name.as_str(),
+                    "$clog2" | "$signed" | "$unsigned" | "$countones" | "$rtoi" | "$itor"
+                ) {
+                    return false;
+                }
+                let args: Vec<SyntaxNode> = e
+                    .descendants()
+                    .filter(|n| n.kind() == SyntaxKind::OrderedArg)
+                    .flat_map(|a| ast::exprs(&a))
+                    .collect();
+                args.iter().all(|a| self.is_const(env, a))
+            }
+            SyntaxKind::CallExpr => {
+                if self.call_target(env, e).is_none() {
+                    return false;
+                }
+                let args: Vec<SyntaxNode> = ast::child(e, SyntaxKind::ArgList)
+                    .map(|l| l.children().flat_map(|a| ast::exprs(&a)).collect())
+                    .unwrap_or_default();
+                args.iter().all(|a| self.is_const(env, a))
+            }
+            SyntaxKind::AssignPatternExpr
+            | SyntaxKind::StreamingExpr
+            | SyntaxKind::Error
+            | SyntaxKind::MinTypMaxExpr
+            | SyntaxKind::IncDecExpr
+            | SyntaxKind::AssignExpr => false,
+            _ => ast::exprs(e).iter().all(|c| self.is_const(env, c)),
+        }
+    }
+
+    /// Width an expression needs (constants count only their significant
+    /// bits), or `None` when it is not known.
+    pub(crate) fn eff_width(&mut self, env: &Env, e: &SyntaxNode) -> Option<u32> {
+        use SyntaxKind::*;
+        let small = u32::from(e.text_range().len()) <= 1024;
+        let folded = if small { self.try_const(env, e) } else { None };
+        match folded {
+            Some(Value::Logic(v)) => return Some(min_bits(&v)),
+            Some(Value::Str(s)) => return Some((s.len() as u32).saturating_mul(8).max(1)),
+            Some(Value::Real(_) | Value::Array(_)) => return None,
+            None => {}
+        }
+        let sub = ast::exprs(e);
+        match e.kind() {
+            NameExpr | MemberExpr | SelectExpr | ConcatExpr | ReplicationExpr | CastExpr
+            | CallExpr | SystemCallExpr | LiteralExpr | InsideExpr => {
+                Some(self.shape(env, e).width)
+            }
+            ParenExpr => self.eff_width(env, sub.first()?),
+            UnaryExpr => match ast::operator(e) {
+                Some(Plus | Minus | Tilde) => self.eff_width(env, sub.first()?),
+                _ => Some(1),
+            },
+            BinaryExpr => match ast::operator(e)? {
+                EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion | Lt | Le
+                | Gt | Ge | AmpAmp | PipePipe | Arrow | DoubleArrow => Some(1),
+                Shl | Shr | AShl | AShr | StarStar => self.eff_width(env, sub.first()?),
+                _ => {
+                    let a = self.eff_width(env, sub.first()?)?;
+                    let b = self.eff_width(env, sub.get(1)?)?;
+                    Some(a.max(b))
+                }
+            },
+            ConditionalExpr => {
+                let a = self.eff_width(env, sub.get(1)?)?;
+                let b = self.eff_width(env, sub.get(2)?)?;
+                Some(a.max(b))
+            }
+            _ => None,
+        }
+    }
+
+    fn root_name(e: &SyntaxNode) -> Option<SyntaxNode> {
+        let mut cur = e.clone();
+        loop {
+            if cur.kind() == SyntaxKind::NameExpr {
+                return Some(cur);
+            }
+            cur = ast::exprs(&cur).into_iter().next()?;
+        }
+    }
+
+    fn undeclared(&mut self, e: &SyntaxNode) {
+        let Some(root) = Self::root_name(e) else {
+            return;
+        };
+        let segs = ast::path_segments(&root);
+        let [name] = segs.as_slice() else { return };
+        let span = self.lib.span(&root);
+        self.diag(
+            Code::Undeclared,
+            span,
+            format!("undeclared identifier '{name}'"),
+        );
+    }
+
+    fn missing(&mut self, e: &SyntaxNode, msg: String) {
+        let span = self.lib.span(e);
+        self.diag(Code::Undeclared, span, msg);
+    }
+
+    /// Checks an expression that is read. Returns whether every name in it
+    /// resolved to a value, so that its width is meaningful.
+    pub(crate) fn rvalue(&mut self, env: &Env, e: &SyntaxNode) -> bool {
+        use SyntaxKind::*;
+        match e.kind() {
+            LiteralExpr => true,
+            Error => false,
+            NameExpr | MemberExpr | SelectExpr => {
+                let mut ok = true;
+                if e.kind() == SelectExpr {
+                    for x in ast::exprs(e).iter().skip(1) {
+                        ok &= self.rvalue(env, x);
+                    }
+                }
+                match self.resolve(env, e) {
+                    None => {
+                        self.undeclared(e);
+                        false
+                    }
+                    Some(Res::Missing(m)) => {
+                        self.missing(e, m);
+                        false
+                    }
+                    Some(Res::Signal { .. } | Res::Const | Res::Type) => ok,
+                    Some(_) => false,
+                }
+            }
+            CallExpr => {
+                let mut ok = true;
+                match e.children().next() {
+                    Some(callee) if callee.kind() == NameExpr => match self.resolve(env, &callee) {
+                        Some(Res::Func) => {}
+                        None => {
+                            let segs = ast::path_segments(&callee);
+                            if let [name] = segs.as_slice() {
+                                let span = self.lib.span(&callee);
+                                self.diag(
+                                    Code::Undeclared,
+                                    span,
+                                    format!("undeclared function '{name}'"),
+                                );
+                            }
+                            ok = false;
+                        }
+                        Some(Res::Missing(m)) => {
+                            self.missing(&callee, m);
+                            ok = false;
+                        }
+                        Some(_) => ok = false,
+                    },
+                    _ => ok = false,
+                }
+                if let Some(list) = ast::child(e, ArgList) {
+                    for a in list.children() {
+                        for x in ast::exprs(&a) {
+                            ok &= self.rvalue(env, &x);
+                        }
+                    }
+                }
+                ok
+            }
+            SystemCallExpr => {
+                let mut ok = true;
+                if let Some(list) = ast::child(e, ArgList) {
+                    for a in list.children() {
+                        for x in ast::exprs(&a) {
+                            ok &= self.rvalue(env, &x);
+                        }
+                    }
+                }
+                ok
+            }
+            AssignPatternExpr => {
+                for c in e.children() {
+                    match c.kind() {
+                        PatternItem => {
+                            let ex = ast::exprs(&c);
+                            if ast::has_token(&c, Colon) {
+                                if let Some(v) = ex.last() {
+                                    self.rvalue(env, v);
+                                }
+                            } else {
+                                for x in &ex {
+                                    self.rvalue(env, x);
+                                }
+                            }
+                        }
+                        k if ast::is_expr(k) => {
+                            self.rvalue(env, &c);
+                        }
+                        _ => {}
+                    }
+                }
+                false
+            }
+            _ => {
+                let mut ok = true;
+                for c in ast::exprs(e) {
+                    ok &= self.rvalue(env, &c);
+                }
+                ok
+            }
+        }
+    }
+
+    /// Checks an expression that is driven. Returns whether it resolved to
+    /// signals, so that its width is meaningful.
+    fn lvalue(&mut self, env: &Env, e: &SyntaxNode, continuous: bool) -> bool {
+        use SyntaxKind::*;
+        match e.kind() {
+            NameExpr | MemberExpr | SelectExpr => {
+                let mut ok = true;
+                if e.kind() == SelectExpr {
+                    for x in ast::exprs(e).iter().skip(1) {
+                        ok &= self.rvalue(env, x);
+                    }
+                }
+                match self.resolve(env, e) {
+                    None => {
+                        let segs = ast::path_segments(e);
+                        match (e.kind(), segs.as_slice(), continuous) {
+                            (NameExpr, [name], true) => {
+                                let span = self.lib.span(e);
+                                self.implicit_net(env, name, span);
+                            }
+                            _ => self.undeclared(e),
+                        }
+                        false
+                    }
+                    Some(Res::Missing(m)) => {
+                        self.missing(e, m);
+                        false
+                    }
+                    Some(Res::Signal { dir, .. }) => {
+                        if let Some((Direction::In, mp)) = dir {
+                            let member = ast::name_of(e)
+                                .or_else(|| {
+                                    Self::root_name(e).and_then(|r| ast::path_segments(&r).pop())
+                                })
+                                .unwrap_or_default();
+                            let span = self.lib.span(e);
+                            self.diag(
+                                Code::ModportDir,
+                                span,
+                                format!(
+                                    "'{member}' is an input of modport '{mp}' and cannot be driven"
+                                ),
+                            );
+                        }
+                        ok
+                    }
+                    Some(_) => false,
+                }
+            }
+            ConcatExpr | AssignPatternExpr | StreamingExpr | ParenExpr => {
+                let mut ok = true;
+                for c in ast::exprs(e) {
+                    ok &= self.lvalue(env, &c, continuous);
+                }
+                ok && e.kind() != AssignPatternExpr && e.kind() != StreamingExpr
+            }
+            _ => self.rvalue(env, e),
+        }
+    }
+
+    fn implicit_net(&mut self, env: &Env, name: &str, span: Option<verilox_span::Span>) {
+        if self.stack.last().is_some_and(|s| s.nettype_none) {
+            self.diag(
+                Code::Undeclared,
+                span,
+                format!("undeclared identifier '{name}'"),
+            );
+            return;
+        }
+        self.diag(
+            Code::ImplicitNet,
+            span,
+            format!("implicit net '{name}' declared"),
+        );
+        self.declare_signal(
+            env,
+            name,
+            SignalKind::Net,
+            Ty::logic(1, false),
+            span,
+            DeclFrom::Implicit,
+        );
+    }
+
+    /// A port connection expression: a simple undeclared name becomes an
+    /// implicit net (LRM 6.10).
+    fn connection_expr(&mut self, env: &Env, x: &SyntaxNode) -> bool {
+        if x.kind() == SyntaxKind::NameExpr {
+            let segs = ast::path_segments(x);
+            if let [name] = segs.as_slice() {
+                if self.resolve(env, x).is_none() {
+                    let span = self.lib.span(x);
+                    self.implicit_net(env, name, span);
+                    return false;
+                }
+            }
+        }
+        self.rvalue(env, x)
+    }
+
+    pub(crate) fn check_connections(
+        &mut self,
+        env: &Env,
+        hier: &SyntaxNode,
+        conns: &HashMap<String, Conn>,
+        child: InstanceId,
+        count: usize,
+        inst: &str,
+    ) {
+        let ports = self.instances[child].ports.clone();
+        let hspan = self.lib.span(hier);
+        for p in &ports {
+            if p.direction == Direction::Interface {
+                if let Some(Conn { expr: Some(x), .. }) = conns.get(&p.name) {
+                    if self.resolve(env, x).is_none() {
+                        self.undeclared(x);
+                    }
+                }
+                continue;
+            }
+            let unconnected = |me: &mut Self| {
+                if p.direction == Direction::In {
+                    me.diag(
+                        Code::Unconnected,
+                        hspan,
+                        format!("input '{}' of '{inst}' is unconnected", p.name),
+                    );
+                }
+            };
+            match conns.get(&p.name) {
+                None => unconnected(self),
+                Some(c) => match (&c.expr, c.implicit) {
+                    (Some(x), _) => {
+                        if self.connection_expr(env, x) {
+                            self.port_width(env, x, p, count, inst, c.span);
+                        }
+                    }
+                    (None, true) => match self.lookup(env, &p.name) {
+                        Some(Sym::Signal { .. }) => {}
+                        _ => self.diag(
+                            Code::Undeclared,
+                            c.span,
+                            format!(
+                                "no signal '{0}' for the implicit connection of port '{0}'",
+                                p.name
+                            ),
+                        ),
+                    },
+                    (None, false) => unconnected(self),
+                },
+            }
+        }
+    }
+
+    fn port_width(
+        &mut self,
+        env: &Env,
+        x: &SyntaxNode,
+        p: &Port,
+        count: usize,
+        inst: &str,
+        span: Option<verilox_span::Span>,
+    ) {
+        let Some(pty) = &p.ty else { return };
+        let et = self.expr_ty(env, x);
+        let warn = |me: &mut Self, have: u64, want: u64| {
+            me.diag(
+                Code::PortWidth,
+                span,
+                format!(
+                    "port '{}' of '{inst}' is {want} bits wide but is connected to {have} bits",
+                    p.name
+                ),
+            );
+        };
+        if !pty.unpacked.is_empty() || et.as_ref().is_some_and(|t| !t.unpacked.is_empty()) {
+            let Some(et) = et else { return };
+            let total = |t: &Ty| {
+                t.unpacked_sizes()
+                    .iter()
+                    .fold(u64::from(t.width()), |a, &n| a.saturating_mul(u64::from(n)))
+            };
+            if et.width() != pty.width() || total(&et) != total(pty) {
+                warn(self, total(&et), total(pty));
+            }
+            return;
+        }
+        if !pty.is_integral() || et.as_ref().is_some_and(|t| !t.is_integral()) {
+            return;
+        }
+        let pw = u64::from(pty.width());
+        if let Some(v) = self.try_const(env, x) {
+            if let Value::Logic(l) = v {
+                if u64::from(min_bits(&l)) > pw {
+                    warn(self, u64::from(l.width()), pw);
+                }
+            }
+            return;
+        }
+        let ss = u64::from(self.shape(env, x).width);
+        if count > 1 && ss == pw.saturating_mul(count as u64) {
+            return;
+        }
+        let eff = self.eff_width(env, x).map_or(ss, u64::from);
+        if eff > pw || ss < pw {
+            warn(self, ss, pw);
+        }
+    }
+
+    fn stmt(&mut self, env: &mut Env, s: &SyntaxNode) {
+        use SyntaxKind::*;
+        match s.kind() {
+            SeqBlock | ParBlock => {
+                env.locals.push(Frame::default());
+                for c in s.children() {
+                    match c.kind() {
+                        DataDecl => self.local_decl(env, &c),
+                        ParamDecl => self.local_param(env, &c),
+                        TypedefDecl => self.local_typedef(env, &c),
+                        Name | EndLabel | Attribute => {}
+                        _ => self.stmt(env, &c),
+                    }
+                }
+                env.locals.pop();
+            }
+            AssignStmt => {
+                let ex = ast::exprs(s);
+                let (Some(l), Some(r)) = (ex.first(), ex.last()) else {
+                    return;
+                };
+                if ex.len() < 2 {
+                    return;
+                }
+                let op = ast::tokens(s).map(|t| t.kind()).find(|k| is_assign_op(*k));
+                let lok = self.lvalue(env, l, false);
+                let rok = self.rvalue(env, r);
+                if lok && rok && matches!(op, Some(Eq | Le)) {
+                    if let Some(lty) = self.expr_ty(env, l) {
+                        let span = self.lib.span(s);
+                        self.width_check(env, &lty, r, span);
+                    }
+                }
+            }
+            ExprStmt => {
+                for x in ast::exprs(s) {
+                    self.expr_stmt(env, &x);
+                }
+            }
+            ProcAssignStmt => {
+                let ex = ast::exprs(s);
+                if let Some(l) = ex.first() {
+                    self.lvalue(env, l, false);
+                }
+                for r in ex.iter().skip(1) {
+                    self.rvalue(env, r);
+                }
+            }
+            ForStmt => {
+                env.locals.push(Frame::default());
+                for c in s.children() {
+                    match c.kind() {
+                        ForInit => self.for_init(env, &c),
+                        IncDecExpr | AssignExpr => self.expr_stmt(env, &c),
+                        k if ast::is_expr(k) => {
+                            self.rvalue(env, &c);
+                        }
+                        _ => self.stmt(env, &c),
+                    }
+                }
+                env.locals.pop();
+            }
+            ForeachStmt => {
+                env.locals.push(Frame::default());
+                for c in s.children() {
+                    if c.kind() == ForeachVars {
+                        let mut first = true;
+                        for v in c.children() {
+                            if first && ast::is_expr(v.kind()) {
+                                self.rvalue(env, &v);
+                                first = false;
+                                continue;
+                            }
+                            let name = ast::name_text(&v).or_else(|| ast::path_segments(&v).pop());
+                            if let (Some(n), Some(f)) = (name, env.locals.last_mut()) {
+                                f.names.insert(
+                                    n,
+                                    Sym::Signal {
+                                        ty: Ty::int(),
+                                        id: None,
+                                    },
+                                );
+                            }
+                        }
+                    } else {
+                        self.stmt(env, &c);
+                    }
+                }
+                env.locals.pop();
+            }
+            TimingStmt => {
+                for c in s.children() {
+                    match c.kind() {
+                        EventControl => {
+                            for x in c.descendants().filter(|n| {
+                                ast::is_expr(n.kind())
+                                    && n.parent().is_some_and(|p| {
+                                        matches!(p.kind(), EventExpr | EventControl)
+                                    })
+                            }) {
+                                self.rvalue(env, &x);
+                            }
+                        }
+                        DelayControl => {}
+                        _ => self.stmt(env, &c),
+                    }
+                }
+            }
+            IfStmt | CaseStmt | WhileStmt | DoWhileStmt | RepeatStmt | ForeverStmt | WaitStmt
+            | LabeledStmt | ReturnStmt | CaseItem => {
+                for c in s.children() {
+                    if ast::is_expr(c.kind()) {
+                        self.rvalue(env, &c);
+                    } else {
+                        self.stmt(env, &c);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn expr_stmt(&mut self, env: &mut Env, x: &SyntaxNode) {
+        match x.kind() {
+            SyntaxKind::IncDecExpr => {
+                if let Some(t) = ast::exprs(x).first() {
+                    self.lvalue(env, t, false);
+                }
+            }
+            SyntaxKind::AssignExpr => {
+                let ex = ast::exprs(x);
+                if let Some(l) = ex.first() {
+                    self.lvalue(env, l, false);
+                }
+                for r in ex.iter().skip(1) {
+                    self.rvalue(env, r);
+                }
+            }
+            _ => {
+                self.rvalue(env, x);
+            }
+        }
+    }
+
+    fn for_init(&mut self, env: &mut Env, c: &SyntaxNode) {
+        let ex = ast::exprs(c);
+        if let Some(dt) = ast::child(c, SyntaxKind::DataType) {
+            let ty = self.resolve_type(env, &dt);
+            for x in &ex {
+                self.rvalue(env, x);
+            }
+            if let (Some(n), Some(f)) = (ast::name_of(c), env.locals.last_mut()) {
+                f.names.insert(n, Sym::Signal { ty, id: None });
+            }
+        } else if let (Some(l), Some(r)) = (ex.first(), ex.get(1)) {
+            self.lvalue(env, l, false);
+            self.rvalue(env, r);
+        }
+    }
+
+    pub(crate) fn local_decl(&mut self, env: &mut Env, c: &SyntaxNode) {
+        let ty = match ast::child(c, SyntaxKind::DataType) {
+            Some(dt) => self.resolve_type(env, &dt),
+            None => Ty::logic(1, false),
+        };
+        for d in ast::children(c, SyntaxKind::Declarator) {
+            for x in ast::exprs(&d) {
+                self.rvalue(env, &x);
+            }
+            let Some(n) = ast::name_of(&d) else { continue };
+            let mut t = ty.clone();
+            for u in ast::children(&d, SyntaxKind::UnpackedDim) {
+                if let Some(r) = self.dim_range(env, &u) {
+                    t.unpacked.push(r);
+                }
+            }
+            if let Some(f) = env.locals.last_mut() {
+                f.names.insert(n, Sym::Signal { ty: t, id: None });
+            }
+        }
+    }
+
+    pub(crate) fn local_param(&mut self, env: &mut Env, c: &SyntaxNode) {
+        let declared = ast::child(c, SyntaxKind::DataType).map(|dt| self.resolve_type(env, &dt));
+        for pa in ast::children(c, SyntaxKind::ParamAssign) {
+            let Some(n) = ast::name_of(&pa) else { continue };
+            let Some(x) = ast::exprs(&pa).into_iter().last() else {
+                continue;
+            };
+            let (value, ty) = match &declared {
+                Some(t) => (self.eval_to(env, &x, t), t.clone()),
+                None => self.eval_typed(env, &x),
+            };
+            if let Some(f) = env.locals.last_mut() {
+                f.names.insert(n, Sym::Const { value, ty });
+            }
+        }
+    }
+
+    pub(crate) fn local_typedef(&mut self, env: &mut Env, c: &SyntaxNode) {
+        let (Some(n), Some(dt)) = (ast::name_of(c), ast::child(c, SyntaxKind::DataType)) else {
+            return;
+        };
+        let ty = self.resolve_type(env, &dt);
+        if let Some(f) = env.locals.last_mut() {
+            f.names.insert(n, Sym::Type(ty));
+        }
+    }
+}
