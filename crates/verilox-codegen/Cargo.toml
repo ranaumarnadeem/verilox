@@ -16,3 +16,4 @@ verilox-span.workspace = true
 verilox-syntax.workspace = true
 verilox-hir.workspace = true
 verilox-elab.workspace = true
+rowan.workspace = true
