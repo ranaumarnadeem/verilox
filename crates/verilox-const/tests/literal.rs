@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Integer literal parsing (LRM 5.7.1).
 
 use verilox_const::{parse_decimal, parse_literal, Base, Bit, Literal, LiteralError, LogicVec};

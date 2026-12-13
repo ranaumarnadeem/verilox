@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Invariant checks per stage, run on every active fixture.
 
 use verilox_testkit::invariants::{

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Fetch third-party designs used by corpus tests and benchmarks into corpus/.
 # Commits are pinned so results are reproducible. Bump deliberately.
 set -euo pipefail

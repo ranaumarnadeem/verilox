@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Diagnostic codes, severities and rendering for verilox
 
 use std::fmt;

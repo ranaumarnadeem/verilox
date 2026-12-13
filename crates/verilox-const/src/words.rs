@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use num_bigint::BigUint;
 
 pub(crate) fn word_count(width: u32) -> usize {

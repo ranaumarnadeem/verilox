@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Pyverilog baseline: parse only. Usage: pyverilog_parse.py <file.v>"""
 import sys
 

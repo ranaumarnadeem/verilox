@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Build the gate-level netlist used by the benchmarks: PicoRV32 mapped to the
 # cells in bench/cells.lib, so the output consists of cell instances. A plain
 # `synth; write_verilog` would emit assign and always code instead.

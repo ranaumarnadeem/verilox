@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `docs/diagnostics.md` lists every diagnostic code with a fixture that
 //! produces it and what verilox reports, taken from the reviewed snapshot.
 //! Regenerate with `VERILOX_UPDATE_DOCS=1 cargo test -p verilox-testkit

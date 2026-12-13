@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! HIR: definitions of a compilation, and typed access to their syntax
 
 pub mod ast;

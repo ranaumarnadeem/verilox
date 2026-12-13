@@ -23,13 +23,13 @@ every diagnostic. Instances live in an arena and are addressed by
 ## Instance tree
 
 ```rust,ignore
-{{#include ../../crates/verilox/examples/hierarchy.rs:9:}}
+{{#include ../../crates/verilox/examples/hierarchy.rs:10:}}
 ```
 
 ## What drives a signal
 
 ```rust,ignore
-{{#include ../../crates/verilox/examples/drivers.rs:10:}}
+{{#include ../../crates/verilox/examples/drivers.rs:11:}}
 ```
 
 Both are in `crates/verilox/examples` and run with

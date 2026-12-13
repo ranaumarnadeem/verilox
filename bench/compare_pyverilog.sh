@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Times verilox and Pyverilog on one input.
 # Usage: bench/compare_pyverilog.sh <file.v> [top] [library.v ...]
 #   top: also time dataflow from this module; library: extra sources it needs

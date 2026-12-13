@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare dataflow with Pyverilog (TESTING.md, L7 for dataflow).
 
 Usage:

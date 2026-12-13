@@ -49,10 +49,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 python3 scripts/check_fixtures_with_slang.py
 python3 scripts/slang_reference.py --check
+python3 scripts/check_spdx.py
 ```
 
 CI runs the same checks and also audits dependency licenses with
-`cargo deny check licenses` (allowed licenses in `deny.toml`).
+`cargo deny check licenses` (allowed licenses in `deny.toml`). Every Rust,
+Python and shell source starts with `SPDX-License-Identifier: Apache-2.0`;
+`python3 scripts/check_spdx.py --fix` adds missing lines.
 
 ## Fixtures
 

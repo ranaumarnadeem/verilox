@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Runs verilox stages on fixtures and renders their output for snapshots.
 
 use std::fmt::Write as _;

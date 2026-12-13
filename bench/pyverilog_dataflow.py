@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Pyverilog baseline: parse + dataflow analysis + optimization.
 Usage: pyverilog_dataflow.py <file.v> <top> [library.v ...]"""
 import sys

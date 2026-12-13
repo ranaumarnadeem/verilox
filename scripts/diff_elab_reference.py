@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compare a verilox elaboration dump with the slang reference (TESTING.md, L7).
 
 Usage:

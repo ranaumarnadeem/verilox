@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The test-case catalogue in `TESTING.md`.
 //!
 //! `TESTING.md` is both documentation and data. Two kinds of table rows are

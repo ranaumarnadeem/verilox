@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Verilog output: exact reprint of the syntax tree, normalized source, and
 //! the elaborated design as Verilog
 

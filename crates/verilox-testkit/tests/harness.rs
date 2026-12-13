@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Validates the fixture tree itself, active fixtures or not.
 
 use verilox_testkit::{discover, fixtures_root, Expect, Stage, MAX_FIXTURE_LINES};

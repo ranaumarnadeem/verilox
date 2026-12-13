@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Real-design corpus checks. Ignored by default; CI runs them with
 //! `cargo test -- --ignored` after `scripts/fetch_corpus.sh`.
 

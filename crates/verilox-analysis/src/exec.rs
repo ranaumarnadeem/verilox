@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use std::collections::{BTreeMap, BTreeSet};
 
 use verilox_elab::ir::{self, CaseItem, CaseKind, ExprKind, Qualifier, Stmt};

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Sanity check: every parse/elab/dataflow fixture marked "@expect: ok" or
 # "@expect: warning" must be accepted by slang (pip install pyslang).
 # Catches fixtures that are not valid SystemVerilog before verilox exists.

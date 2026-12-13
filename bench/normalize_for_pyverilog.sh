@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Rewrite PicoRV32 into the subset Pyverilog 1.3.0 can parse, so there is
 # something to time. Pyverilog rejects all three constructs although they are
 # legal Verilog; the rewrites do not change what the design computes.

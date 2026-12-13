@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Time and peak memory of `verilox dataflow` on each corpus design, as a
 # Markdown table. Fails when a design has errors or verilox crashes. Needs the
 # release CLI, GNU time and scripts/fetch_corpus.sh (netlists also need

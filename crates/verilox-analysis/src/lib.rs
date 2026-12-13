@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Dataflow of an elaborated design: drivers and loads per signal,
 //! registers, latches, memories and state machines, cones, and dataflow
 //! lint

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Preprocessor, lexer, parser and CST for verilox
 
 mod cst;

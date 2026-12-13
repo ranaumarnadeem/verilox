@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use super::types::{data_type, is_type_keyword};
 use super::{is_name_kind, CompletedMarker, Nest, Parser};
 use crate::kind::SyntaxKind::{self, *};

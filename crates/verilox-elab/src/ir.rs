@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Elaborated IR: processes, statements and expressions with resolved
 //! references, constant selects folded to bit ranges
 

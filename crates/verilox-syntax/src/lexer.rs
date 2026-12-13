@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use verilox_diag::{Code, Diagnostic};
 use verilox_span::{FileId, Span};
 

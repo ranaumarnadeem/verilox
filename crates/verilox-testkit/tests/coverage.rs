@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Keeps `TESTING.md` (the catalogue) and `tests/fixtures/` in sync and
 //! prints clause coverage.
 //!

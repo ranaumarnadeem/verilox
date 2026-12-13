@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Fixture-driven test harness for verilox. Fixture format:
 //! `tests/fixtures/README.md`.
 

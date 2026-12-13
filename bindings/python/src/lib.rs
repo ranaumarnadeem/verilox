@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Python bindings: compiled designs stay in Rust behind handles, queries
 //! return small value objects
 

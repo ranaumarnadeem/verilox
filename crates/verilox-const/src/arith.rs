@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use crate::bit::Bit;
 use crate::logic_vec::LogicVec;
 use crate::words;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Operators against a u128 reference model and 4-state bit-level models.
 
 use num_bigint::BigUint;

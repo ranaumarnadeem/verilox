@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Cross-check fixtures against slang (pip install pyslang).
 
 - Fixtures expecting ok/warning must compile cleanly in slang.

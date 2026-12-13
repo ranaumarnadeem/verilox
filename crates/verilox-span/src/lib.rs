@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Source files, spans and source maps for verilox
 
 use std::fs;

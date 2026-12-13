@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Operator results on hand-picked 4-state values (LRM 11.4).
 
 use num_bigint::{BigInt, BigUint};

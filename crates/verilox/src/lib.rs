@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog
 
 use std::path::PathBuf;

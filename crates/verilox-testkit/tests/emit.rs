@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Emitted Verilog is valid and means the same: it parses without errors,
 //! and normalized output elaborates to the same design as its source.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The bindings on repository fixtures, one test per stage. Run with the
 extension importable as `verilox`: python -m unittest discover tests"""
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Differential test (TESTING.md, L7): the elaboration of every active elab
 //! fixture matches its slang reference in `tests/reference/elab/`, under the
 //! comparison rules of `tests/reference/README.md`.

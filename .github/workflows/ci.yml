@@ -58,6 +58,8 @@ jobs:
             done
           done
           exit $status
+      - name: SPDX line in every source file
+        run: python3 scripts/check_spdx.py
       - name: Dependency licenses
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

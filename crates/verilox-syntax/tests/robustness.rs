@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The lexer, preprocessor and parser on generated SystemVerilog fragments
 //! and random bytes: no panics, lossless round-trips, deterministic output.
 

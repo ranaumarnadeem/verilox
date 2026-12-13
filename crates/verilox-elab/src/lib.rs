@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Elaboration: the instance tree with resolved parameters, unrolled
 //! generate blocks, ports and signals
 

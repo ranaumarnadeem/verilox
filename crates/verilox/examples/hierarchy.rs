@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Prints the instance tree with each instance's parameters.
 //!
 //! `cargo run -p verilox --example hierarchy -- design.sv [more.sv ...]`

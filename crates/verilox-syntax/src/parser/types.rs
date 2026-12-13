@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use super::expr::expr;
 use super::{at_name, name, user_type_then_name, Nest, Parser};
 use crate::kind::SyntaxKind::{self, *};

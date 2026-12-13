@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Shows what drives a signal and the inputs and registers its value
 //! depends on.
 //!

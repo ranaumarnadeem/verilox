@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Long inputs stay within time and stack: a flat chain of operators builds
 //! a tree as deep as the chain is long.
 

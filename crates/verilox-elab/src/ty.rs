@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use verilox_const::LogicVec;
 
 /// Built-in base of a type.

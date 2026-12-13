@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use std::ops::Not;
 
 /// One 4-state bit value.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Invariants checked on every active fixture, independent of snapshots.
 //!
 //! Snapshots only prove that output did not change. These checks prove

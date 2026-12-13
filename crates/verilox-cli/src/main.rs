@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `verilox` command-line interface.
 
 use std::fs;

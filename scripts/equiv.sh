@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Checks that verilox's emitted Verilog is equivalent to its source, with
 # Yosys's equivalence passes (equiv_make, equiv_simple, equiv_induct).
 #

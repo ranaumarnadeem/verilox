@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Snapshot tests: every active fixture of a stage is rendered and compared
 //! with `tests/snapshots/<stage>/`. Snapshot format: `tests/fixtures/README.md`.
 

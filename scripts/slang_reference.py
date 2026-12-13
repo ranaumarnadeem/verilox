@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Elaboration references from slang, for differential testing (TESTING.md, L7).
 
 For every elab fixture that is expected to elaborate (not @expect: error),
