@@ -1,1 +1,19 @@
-//! Hierarchy, connectivity, dataflow and FSM analysis
+//! Dataflow of an elaborated design: drivers and loads per signal,
+//! registers, latches, memories and state machines, cones, and dataflow
+//! lint
+
+mod dataflow;
+mod dump;
+mod exec;
+mod fsm;
+mod graph;
+mod node;
+
+pub use dataflow::{
+    analyze, Dataflow, Driver, DriverKind, Latch, Memory, Origin, ReadPort, Register, Reset,
+    WritePort,
+};
+pub use dump::to_text;
+pub use fsm::{fsm_dot, fsm_text, state_machines, StateMachine, Transition};
+pub use graph::{to_dot, to_json};
+pub use node::{signal_name, Node};

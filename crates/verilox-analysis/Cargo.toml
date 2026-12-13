@@ -14,4 +14,6 @@ workspace = true
 [dependencies]
 verilox-span.workspace = true
 verilox-diag.workspace = true
+verilox-const.workspace = true
 verilox-elab.workspace = true
+serde_json.workspace = true
