@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "equal constant function calls in different instances see each instance's parameters"
+input_file: tests/fixtures/elab/const_function_scopes.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port output a: logic[7:0]
+  port output b: logic[7:0]
+  port output c: logic[7:0]
+  var a: logic[7:0] width 8
+  var b: logic[7:0] width 8
+  var c: logic[7:0] width 8
+top.u2 (module leaf)
+  param W = 2
+  localparam P = 3
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+top.u5 (module leaf)
+  param W = 5
+  localparam P = 6
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+top.v2 (module leaf)
+  param W = 2
+  localparam P = 3
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1
+leaf W=2: 2
+leaf W=5: 1

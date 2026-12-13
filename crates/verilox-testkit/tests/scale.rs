@@ -226,6 +226,79 @@ endmodule
 }
 
 #[test]
+fn generate_copies_share_the_instance_unroll_budget() {
+    let text = "module top (input logic [15:0] a, output logic [63:0] y);
+  for (genvar g = 0; g < 64; g++) begin : b
+    always_comb begin
+      y[g] = 1'b0;
+      for (int i = 0; i < 64; i++)
+        for (int j = 0; j < 16; j++)
+          y[g] = y[g] ^ a[j];
+    end
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = &design.instances[design.tops[0]];
+    assert_eq!(top.processes.len(), 64);
+    let rolled: Vec<usize> = top.processes.iter().map(|p| loops(&p.body)).collect();
+    assert_eq!(rolled[0], 0);
+    assert!(rolled[63] > 0, "{rolled:?}");
+}
+
+#[test]
+fn runaway_constant_function_runs_once_per_scope_and_arguments() {
+    let text = "module leaf (output logic [7:0] y);
+  function automatic int spin(input int n);
+    while (n > 0) n++;
+    return n;
+  endfunction
+  localparam int P = spin(1);
+  assign y = 8'(P);
+endmodule
+
+module top (output logic [63:0] y);
+  function automatic int spin(input int n);
+    while (n > 0) n++;
+    return n;
+  endfunction
+  for (genvar g = 0; g < 64; g++) begin : b
+    localparam int Q = spin(1);
+    assign y[g] = Q[0];
+  end
+  leaf u [0:63] ();
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert_eq!(codes(&design), ["E-ELAB-LIMIT", "E-ELAB-LIMIT"]);
+    assert_eq!(design.instances.len(), 65);
+}
+
+#[test]
+fn extreme_constant_selects_give_x() {
+    let text = "module top (output logic [7:0] y);
+  localparam logic [0:7] Q = 8'h5A;
+  localparam logic [7:0] A = Q[64'sh8000_0000_0000_0000];
+  localparam logic [7:0] B = Q[64'sh7FFF_FFFF_FFFF_FFFF +: 2];
+  localparam logic [7:0] C = Q[64'sh8000_0000_0000_0000 -: 2];
+  localparam logic [7:0] D = Q[0:64'sh7FFF_FFFF_FFFF_FFFF];
+  localparam logic [7:0] E = Q[0:32'hFFFF_FFFF];
+  assign y = A ^ B ^ C ^ D ^ E;
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    let dump = verilox_elab::to_text(&design);
+    for p in ["A", "B", "C", "D", "E"] {
+        assert!(
+            dump.lines()
+                .any(|l| l.starts_with(&format!("  localparam {p} = 8'")) && l.ends_with('x')),
+            "{dump}"
+        );
+    }
+}
+
+#[test]
 fn many_memories_keep_their_own_reads() {
     let text = "module top (input logic clk, input logic [7:0] a, input logic [1:0] s);
   for (genvar g = 0; g < 1000; g++) begin : b

@@ -11,7 +11,7 @@ use crate::{Direction, InstanceId};
 pub(crate) type FrameId = usize;
 
 /// A named thing visible in a scope.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Sym {
     /// Parameter, localparam, genvar, enum constant, or constant function local.
     Const {

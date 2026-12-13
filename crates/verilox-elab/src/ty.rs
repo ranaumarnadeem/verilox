@@ -73,10 +73,7 @@ pub struct Ty {
 }
 
 pub(crate) fn dim_size((l, r): (i64, i64)) -> u32 {
-    (l - r)
-        .unsigned_abs()
-        .saturating_add(1)
-        .min(u64::from(u32::MAX)) as u32
+    l.abs_diff(r).saturating_add(1).min(u64::from(u32::MAX)) as u32
 }
 
 impl Ty {

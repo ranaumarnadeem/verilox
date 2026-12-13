@@ -603,31 +603,30 @@ E-WIDTH-LIMIT 10:11 packed type is wider than 16777215 bits
 
 Instance array, generate loop, design or constant function over the supported size, error.
 
-Example, `tests/fixtures/elab/error_const_function_steps.sv`:
+Example, `tests/fixtures/elab/error_const_function_nested_steps.sv`:
 
 ```systemverilog
 module top (output logic [7:0] y);
-  function automatic int spin_for(input int n);
-    for (int i = 0; i >= 0; i++) n = i;
-    return n;
-  endfunction
-
-  function automatic int spin_while(input int n);
+  function automatic int spin(input int n);
     while (n > 0) n++;
     return n;
   endfunction
 
-  localparam int A = spin_for(1);
-  localparam int B = spin_while(1);
-  assign y = 8'(A + B);
+  function automatic int many(input int k);
+    int s = 0;
+    for (int i = 0; i < k; i++) s += spin(i + 1);
+    return s;
+  endfunction
+
+  localparam int A = many(1000);
+  assign y = 8'(A);
 endmodule
 ```
 
 Reports:
 
 ```text
-E-ELAB-LIMIT 18:22 constant function 'spin_for' does not finish within 100000 steps
-E-ELAB-LIMIT 19:22 constant function 'spin_while' does not finish within 100000 steps
+E-ELAB-LIMIT 19:22 constant function 'many' does not finish within 100000 steps
 ```
 
 ## `E-RECURSIVE-INST`

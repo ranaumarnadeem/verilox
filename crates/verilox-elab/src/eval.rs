@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use verilox_const::{
     parse_decimal, parse_literal, Base as LitBase, Bit, LiteralError, LogicVec, MAX_WIDTH,
 };
-use verilox_diag::Code;
+use verilox_diag::{Code, Diagnostic};
 use verilox_hir::ast;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
@@ -16,6 +18,59 @@ use crate::ty::{dim_size, Base, Member, Ty, Value};
 /// Loop iterations one constant function call may run (slang's default
 /// step limit).
 const LOOP_BUDGET: u64 = 100_000;
+
+/// Names a constant function call looked up outside its locals, with what
+/// they resolved to from its declaring scope.
+pub(crate) struct Reads {
+    pub frames: Vec<FrameId>,
+    pub names: HashMap<String, Option<Sym>>,
+}
+
+/// A finished constant function call: its declaring scope, its arguments,
+/// the outside names it read, its value, the diagnostics its body reported
+/// and whether it ran out of steps.
+pub(crate) struct ConstCall {
+    frames: Vec<FrameId>,
+    args: Vec<Value>,
+    reads: HashMap<String, Option<Sym>>,
+    value: Option<Value>,
+    diags: Vec<Diagnostic>,
+    exhausted: bool,
+}
+
+fn hash_value(v: &Value, h: &mut impl Hasher) {
+    std::mem::discriminant(v).hash(h);
+    match v {
+        Value::Logic(l) => l.hash(h),
+        Value::Real(r) => r.to_bits().hash(h),
+        Value::Str(s) => s.hash(h),
+        Value::Array(a) => {
+            a.len().hash(h);
+            for x in a {
+                hash_value(x, h);
+            }
+        }
+    }
+}
+
+fn hash_args(args: &[Value]) -> u64 {
+    let mut h = DefaultHasher::new();
+    for a in args {
+        hash_value(a, &mut h);
+    }
+    h.finish()
+}
+
+/// Equality that tells `0.0` from `-0.0` and matches a NaN to itself.
+fn identical(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Real(x), Value::Real(y)) => x.to_bits() == y.to_bits(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| identical(p, q))
+        }
+        _ => a == b,
+    }
+}
 
 /// Width and signedness of an expression before context sizing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,7 +285,7 @@ impl Elab<'_> {
                         _ => 1,
                     };
                     Shape {
-                        width: w,
+                        width: if w > MAX_WIDTH { 1 } else { w },
                         signed: false,
                     }
                 } else if ast::has_token(e, PlusColon) || ast::has_token(e, MinusColon) {
@@ -240,8 +295,9 @@ impl Elab<'_> {
                         .and_then(|x| self.eval_self(env, x).as_i64())
                         .unwrap_or(1)
                         .clamp(1, i64::from(u32::MAX)) as u32;
+                    let w = w.saturating_mul(el);
                     Shape {
-                        width: w.saturating_mul(el),
+                        width: if w > MAX_WIDTH { 1 } else { w },
                         signed: false,
                     }
                 } else {
@@ -724,28 +780,45 @@ impl Elab<'_> {
             .as_ref()
             .map_or((i64::from(bv.width()) - 1, 0), |t| t.msb_lsb());
         let elem = i64::from(ty.as_ref().map_or(1, |t| select_elem(t).width()));
-        let offset = |i: i64| if msb >= lsb { i - lsb } else { lsb - i };
+        let offset = |i: i64| {
+            if msb >= lsb {
+                i.checked_sub(lsb)
+            } else {
+                lsb.checked_sub(i)
+            }
+        };
+        let width = |n: i64| {
+            u32::try_from(n.checked_mul(elem)?)
+                .ok()
+                .filter(|w| *w <= MAX_WIDTH)
+        };
         if ast::has_token(e, Colon) {
             let l = self.eval_self(env, sub.get(1)?).as_i64()?;
             let r = self.eval_self(env, sub.get(2)?).as_i64()?;
-            let lo = offset(l).min(offset(r));
-            let w = u32::try_from(i64::from(dim_size((l, r))) * elem).ok()?;
-            return Some(bv.part_select(Some(lo * elem), w));
+            let w = width(i64::from(dim_size((l, r))))?;
+            let lo = offset(l)
+                .zip(offset(r))
+                .and_then(|(a, b)| a.min(b).checked_mul(elem));
+            return Some(bv.part_select(lo, w));
         }
         if ast::has_token(e, PlusColon) || ast::has_token(e, MinusColon) {
             let start = self.eval_self(env, sub.get(1)?).as_i64();
             let w = self.eval_self(env, sub.get(2)?).as_i64()?;
             let up = ast::has_token(e, PlusColon);
-            let lo = start.map(|s| {
-                let (first, last) = if up { (s, s + w - 1) } else { (s - w + 1, s) };
-                offset(first).min(offset(last)) * elem
+            let lo = start.and_then(|s| {
+                let (first, last) = if up {
+                    (s, s.checked_add(w)?.checked_sub(1)?)
+                } else {
+                    (s.checked_sub(w)?.checked_add(1)?, s)
+                };
+                offset(first)?.min(offset(last)?).checked_mul(elem)
             });
-            return Some(bv.part_select(lo, u32::try_from(w * elem).ok()?));
+            return Some(bv.part_select(lo, width(w)?));
         }
         let i = self
             .eval_self(env, sub.get(1)?)
             .as_i64()
-            .map(|i| offset(i) * elem);
+            .and_then(|i| offset(i)?.checked_mul(elem));
         Some(bv.part_select(i, u32::try_from(elem).ok()?))
     }
 
@@ -1155,13 +1228,73 @@ impl Elab<'_> {
     fn call_function(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
         let (f, frames) = self.call_target(env, e)?;
         let fname = ast::name_of(&f)?;
-        let ret_ty = self.function_return_ty(&frames, &f);
+        self.reads.push(Reads {
+            frames: frames.clone(),
+            names: HashMap::new(),
+        });
+        let value = self.run_function(env, e, &f, &fname, frames);
+        self.reads.pop();
+        value
+    }
+
+    /// A finished call of the same function with the same arguments whose
+    /// outside names resolve the same way from `frames`.
+    fn find_call(
+        &mut self,
+        key: &(SyntaxNode, u64),
+        frames: &[FrameId],
+        args: &[Value],
+    ) -> Option<(Option<Value>, Vec<Diagnostic>, bool)> {
+        let same: Vec<usize> = self
+            .calls
+            .get(key)?
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| {
+                c.args.len() == args.len() && c.args.iter().zip(args).all(|(a, b)| identical(a, b))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        for i in same {
+            let c = self.calls.get(key)?.get(i)?;
+            let reads: Vec<(String, Option<Sym>)> = if c.frames == frames {
+                Vec::new()
+            } else {
+                c.reads
+                    .iter()
+                    .map(|(n, s)| (n.clone(), s.clone()))
+                    .collect()
+            };
+            let mut ok = true;
+            for (name, sym) in &reads {
+                if self.lookup_frames(frames, name) != *sym {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                let c = self.calls.get(key)?.get(i)?;
+                return Some((c.value.clone(), c.diags.clone(), c.exhausted));
+            }
+        }
+        None
+    }
+
+    fn run_function(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+        f: &SyntaxNode,
+        fname: &str,
+        frames: Vec<FrameId>,
+    ) -> Option<Value> {
+        let ret_ty = self.function_return_ty(&frames, f);
         let def_env = Env {
             frames,
             ..Env::default()
         };
         let mut formals: Vec<(String, Ty)> = Vec::new();
-        if let Some(list) = ast::child(&f, SyntaxKind::TfPortList) {
+        if let Some(list) = ast::child(f, SyntaxKind::TfPortList) {
             let mut prev = Ty::logic(1, false);
             for port in ast::children(&list, SyntaxKind::TfPort) {
                 if let Some(dt) = ast::child(&port, SyntaxKind::DataType) {
@@ -1172,7 +1305,7 @@ impl Elab<'_> {
                 }
             }
         }
-        for decl in ast::children(&f, SyntaxKind::PortDecl) {
+        for decl in ast::children(f, SyntaxKind::PortDecl) {
             let ty = match ast::child(&decl, SyntaxKind::DataType) {
                 Some(dt) => self.resolve_type(&def_env, &dt),
                 None => Ty::logic(1, false),
@@ -1187,6 +1320,7 @@ impl Elab<'_> {
             .map(|l| l.children().collect())
             .unwrap_or_default();
         let mut frame = Frame::default();
+        let mut values = Vec::with_capacity(formals.len());
         for (i, (name, ty)) in formals.iter().enumerate() {
             let arg = args
                 .iter()
@@ -1199,6 +1333,7 @@ impl Elab<'_> {
                 Some(x) => self.eval_to(env, &x, ty),
                 None => Value::Logic(LogicVec::xs(ty.width().max(1))),
             };
+            values.push(value.clone());
             frame.names.insert(
                 name.clone(),
                 Sym::Const {
@@ -1208,17 +1343,39 @@ impl Elab<'_> {
             );
         }
         frame.names.insert(
-            fname.clone(),
+            fname.to_string(),
             Sym::Const {
                 value: Value::Logic(LogicVec::xs(ret_ty.width().max(1))),
                 ty: ret_ty.clone(),
             },
         );
+        // LRM 13.4.3: a constant function has no side effects and reads only
+        // its arguments and parameters defined before the call, so a call
+        // with the same arguments whose outside names resolve the same way
+        // has the same result.
+        let key = (f.clone(), hash_args(&values));
+        let span = self.lib.span(e);
+        let outermost = self.steps_left.is_none();
+        if let Some((value, diags, exhausted)) = self.find_call(&key, &def_env.frames, &values) {
+            self.diags.extend(diags);
+            if exhausted {
+                if outermost {
+                    self.step_limit(fname, span);
+                } else {
+                    self.steps_left = Some(0);
+                }
+            }
+            return value;
+        }
         let mut fenv = Env {
             locals: vec![frame],
             ..def_env
         };
-        let mut budget = LOOP_BUDGET;
+        let mark = self.diags.len();
+        // Nested calls share the steps of the outermost one, as in slang.
+        if outermost {
+            self.steps_left = Some(LOOP_BUDGET);
+        }
         let body: Vec<SyntaxNode> = f
             .children()
             .filter(|c| {
@@ -1235,7 +1392,7 @@ impl Elab<'_> {
             .collect();
         let mut ret = None;
         for stmt in &body {
-            match self.exec(&mut fenv, stmt, &mut budget) {
+            match self.exec(&mut fenv, stmt) {
                 Flow::Next => {}
                 Flow::Return(v) => {
                     ret = v;
@@ -1244,23 +1401,46 @@ impl Elab<'_> {
                 Flow::Break | Flow::Continue => break,
             }
         }
-        if budget == 0 {
-            let span = self.lib.span(e);
-            self.diag(
-                Code::ElabLimit,
-                span,
-                format!("constant function '{fname}' does not finish within {LOOP_BUDGET} steps"),
-            );
+        let exhausted = self.steps_left == Some(0);
+        if outermost {
+            self.steps_left = None;
+        } else if exhausted {
             return None;
         }
         let value = match ret {
-            Some(v) => v,
-            None => match fenv.locals.first().and_then(|f| f.names.get(&fname)) {
-                Some(Sym::Const { value, .. }) => value.clone(),
-                _ => return None,
+            _ if exhausted => None,
+            Some(v) => Some(v),
+            None => match fenv.locals.first().and_then(|f| f.names.get(fname)) {
+                Some(Sym::Const { value, .. }) => Some(value.clone()),
+                _ => None,
             },
-        };
-        Some(crate::elab::convert(value, &ret_ty))
+        }
+        .map(|v| crate::elab::convert(v, &ret_ty));
+        let reads = self
+            .reads
+            .last_mut()
+            .map(|r| std::mem::take(&mut r.names))
+            .unwrap_or_default();
+        self.calls.entry(key).or_default().push(ConstCall {
+            frames: fenv.frames,
+            args: values,
+            reads,
+            value: value.clone(),
+            diags: self.diags.get(mark..).unwrap_or_default().to_vec(),
+            exhausted,
+        });
+        if exhausted {
+            self.step_limit(fname, span);
+        }
+        value
+    }
+
+    fn step_limit(&mut self, fname: &str, span: Option<verilox_span::Span>) {
+        self.diag(
+            Code::ElabLimit,
+            span,
+            format!("constant function '{fname}' does not finish within {LOOP_BUDGET} steps"),
+        );
     }
 
     fn assign_var(&mut self, env: &mut Env, lhs: &SyntaxNode, rhs: &SyntaxNode, op: SyntaxKind) {
@@ -1375,12 +1555,27 @@ impl Elab<'_> {
         }
     }
 
-    fn exec(&mut self, env: &mut Env, s: &SyntaxNode, budget: &mut u64) -> Flow {
+    /// Takes one step of the constant function evaluation in progress;
+    /// false once it has none left.
+    fn tick(&mut self) -> bool {
+        match self.steps_left.as_mut() {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn steps_remain(&self) -> bool {
+        self.steps_left.is_some_and(|n| n > 0)
+    }
+
+    fn exec(&mut self, env: &mut Env, s: &SyntaxNode) -> Flow {
         use SyntaxKind::*;
-        if *budget == 0 {
+        if !self.tick() {
             return Flow::Return(None);
         }
-        *budget -= 1;
         match s.kind() {
             DataDecl => {
                 let ty = match ast::child(s, DataType) {
@@ -1414,7 +1609,7 @@ impl Elab<'_> {
                     if matches!(c.kind(), Name | EndLabel | Attribute) {
                         continue;
                     }
-                    match self.exec(env, &c, budget) {
+                    match self.exec(env, &c) {
                         Flow::Next => {}
                         other => return other,
                     }
@@ -1455,8 +1650,8 @@ impl Elab<'_> {
                     .collect();
                 let taken = cond.and_then(|c| truth(&self.eval_self(env, &c)));
                 match (taken, branches.first(), branches.get(1)) {
-                    (Some(true), Some(t), _) => self.exec(env, t, budget),
-                    (Some(false), _, Some(e)) => self.exec(env, e, budget),
+                    (Some(true), Some(t), _) => self.exec(env, t),
+                    (Some(false), _, Some(e)) => self.exec(env, e),
                     _ => Flow::Next,
                 }
             }
@@ -1487,10 +1682,10 @@ impl Elab<'_> {
                         }
                     }
                     if hit {
-                        return stmt.map_or(Flow::Next, |st| self.exec(env, &st, budget));
+                        return stmt.map_or(Flow::Next, |st| self.exec(env, &st));
                     }
                 }
-                default.map_or(Flow::Next, |st| self.exec(env, &st, budget))
+                default.map_or(Flow::Next, |st| self.exec(env, &st))
             }
             ForStmt => {
                 env.locals.push(Frame::default());
@@ -1520,14 +1715,14 @@ impl Elab<'_> {
                     .filter(|c| !ast::is_expr(c.kind()) && c.kind() != ForInit)
                     .last();
                 let mut flow = Flow::Next;
-                while *budget > 0 {
+                while self.steps_remain() {
                     if let Some(c) = &cond {
                         if truth(&self.eval_self(env, c)) != Some(true) {
                             break;
                         }
                     }
                     if let Some(b) = &body {
-                        match self.exec(env, b, budget) {
+                        match self.exec(env, b) {
                             Flow::Break => break,
                             Flow::Return(v) => {
                                 flow = Flow::Return(v);
@@ -1539,7 +1734,7 @@ impl Elab<'_> {
                     for st in &steps {
                         self.step(env, st);
                     }
-                    *budget = budget.saturating_sub(1);
+                    self.tick();
                 }
                 env.locals.pop();
                 flow
@@ -1555,7 +1750,7 @@ impl Elab<'_> {
                     i64::MAX
                 };
                 let mut first = s.kind() == DoWhileStmt;
-                while *budget > 0 && remaining > 0 {
+                while self.steps_remain() && remaining > 0 {
                     if matches!(s.kind(), WhileStmt | DoWhileStmt) && !first {
                         match cond.as_ref().map(|c| self.eval_self(env, c)) {
                             Some(v) if truth(&v) == Some(true) => {}
@@ -1564,14 +1759,14 @@ impl Elab<'_> {
                     }
                     first = false;
                     if let Some(b) = &body {
-                        match self.exec(env, b, budget) {
+                        match self.exec(env, b) {
                             Flow::Break => break,
                             Flow::Return(v) => return Flow::Return(v),
                             _ => {}
                         }
                     }
                     remaining -= 1;
-                    *budget = budget.saturating_sub(1);
+                    self.tick();
                 }
                 Flow::Next
             }

@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a constant function and the functions it calls share one step budget, so a call that never finishes inside a loop stops the whole evaluation once"
+input_file: tests/fixtures/elab/error_const_function_nested_steps.sv
+---
+== diagnostics ==
+E-ELAB-LIMIT 19:22 constant function 'many' does not finish within 100000 steps
+== output ==
+top (module top)
+  localparam A = 0
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1

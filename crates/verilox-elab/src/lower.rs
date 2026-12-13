@@ -16,10 +16,10 @@ use crate::ty::{Ty, Value};
 use crate::InstanceId;
 
 const UNROLL_LIMIT: usize = 1 << 12;
-/// Syntax nodes one nest of procedural `for` loops may lower in total while
-/// unrolling, each iteration counting its whole loop, so nested loops and
-/// long bodies do not multiply `UNROLL_LIMIT`.
-const NEST_UNROLL_LIMIT: usize = 1 << 18;
+/// Syntax nodes the procedural `for` loops of one instance may lower in total
+/// while unrolling, each iteration counting its whole loop, so nested loops,
+/// long bodies and generate copies do not multiply `UNROLL_LIMIT`.
+pub(crate) const UNROLL_NODES: usize = 1 << 18;
 
 /// Values of the constant locals, the only state a loop step changes.
 fn local_consts(env: &Env) -> Vec<Value> {
@@ -1084,7 +1084,7 @@ impl Elab<'_> {
         use SyntaxKind::*;
         let outermost = self.unroll_left.is_none();
         if outermost {
-            self.unroll_left = Some(NEST_UNROLL_LIMIT);
+            self.unroll_left = Some(UNROLL_NODES);
         }
         env.locals.push(Frame::default());
         let mut vars = Vec::new();

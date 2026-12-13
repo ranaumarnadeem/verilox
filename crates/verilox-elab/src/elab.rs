@@ -8,8 +8,9 @@ use verilox_hir::{ast, DefKind, Definition, Library};
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
-use crate::eval::{literal_too_wide, literal_value};
+use crate::eval::{literal_too_wide, literal_value, ConstCall, Reads};
 use crate::ir::SignalId;
+use crate::lower::UNROLL_NODES;
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::{
@@ -116,9 +117,16 @@ pub(crate) struct Elab<'a> {
     fallback: Option<Span>,
     /// File of the item being lowered, for cheap span lookups.
     pub cur_unit: Option<usize>,
-    /// Syntax nodes the procedural `for` loop nest being lowered may still
-    /// unroll; `None` outside a loop.
+    /// Syntax nodes the procedural `for` loops being lowered may still
+    /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
+    /// Finished constant function calls by function and argument hash.
+    pub calls: HashMap<(SyntaxNode, u64), Vec<ConstCall>>,
+    /// Outside names read by the constant function calls in progress,
+    /// innermost last.
+    pub reads: Vec<Reads>,
+    /// Steps the constant function evaluation in progress may still take.
+    pub steps_left: Option<u64>,
 }
 
 impl<'a> Elab<'a> {
@@ -139,6 +147,9 @@ impl<'a> Elab<'a> {
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
             unroll_left: None,
+            calls: HashMap::new(),
+            reads: Vec::new(),
+            steps_left: None,
         }
     }
 
@@ -283,7 +294,18 @@ impl<'a> Elab<'a> {
                 return Some(s.clone());
             }
         }
-        for &fid in env.frames.iter().rev() {
+        let found = self.lookup_frames(&env.frames, name);
+        if let Some(r) = self.reads.last_mut() {
+            if r.frames == env.frames && !r.names.contains_key(name) {
+                r.names.insert(name.to_string(), found.clone());
+            }
+        }
+        found
+    }
+
+    /// Looks up `name` in `frames` only.
+    pub fn lookup_frames(&mut self, frames: &[FrameId], name: &str) -> Option<Sym> {
+        for &fid in frames.iter().rev() {
             if let Some(s) = self.frames[fid].names.get(name) {
                 return Some(s.clone());
             }
@@ -371,6 +393,7 @@ impl<'a> Elab<'a> {
             ..Env::default()
         };
         let node = def.node.clone();
+        let parent_unroll = self.unroll_left.replace(UNROLL_NODES);
         self.stack.push(InstState {
             id,
             nettype_none: def.default_nettype == "none",
@@ -428,6 +451,7 @@ impl<'a> Elab<'a> {
                 format!("instantiation of '{}' recurses without end", def.name),
             );
             self.stack.pop();
+            self.unroll_left = parent_unroll;
             return id;
         }
 
@@ -459,6 +483,7 @@ impl<'a> Elab<'a> {
             self.lower_blackbox_connections(&env, &hier, &ids);
         }
         self.stack.pop();
+        self.unroll_left = parent_unroll;
         id
     }
 
