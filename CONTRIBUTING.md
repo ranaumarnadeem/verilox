@@ -3,7 +3,9 @@
 Thank you for helping. This file covers the development setup, the checks a
 pull request must pass, and the rules for code, comments, diagnostics and
 commits. Testing is described in [TESTING.md](TESTING.md), the fixture format
-in [tests/fixtures/README.md](tests/fixtures/README.md).
+in [tests/fixtures/README.md](tests/fixtures/README.md). Everyone taking part
+follows the [code of conduct](CODE_OF_CONDUCT.md). Commits need no
+`Signed-off-by` line.
 
 ## Development setup
 

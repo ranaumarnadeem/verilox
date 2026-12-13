@@ -53,6 +53,7 @@ Test plan and case catalogue: [TESTING.md](TESTING.md). Fixture format:
 ## Contributing
 
 Setup, required checks and code rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
