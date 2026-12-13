@@ -146,6 +146,107 @@ endmodule
     assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
 }
 
+fn loops(s: &verilox_elab::ir::Stmt) -> usize {
+    use verilox_elab::ir::Stmt;
+    match s {
+        Stmt::Loop(b) => 1 + loops(b),
+        Stmt::Block(v) => v.iter().map(loops).sum(),
+        Stmt::If { then, els, .. } => loops(then) + els.as_deref().map_or(0, loops),
+        Stmt::Case { items, default, .. } => {
+            items.iter().map(|i| loops(&i.body)).sum::<usize>()
+                + default.as_deref().map_or(0, loops)
+        }
+        _ => 0,
+    }
+}
+
+#[test]
+fn large_nested_procedural_loops_unroll() {
+    let text = "module top (input logic [4095:0] a, output logic [4095:0] y);
+  always_comb
+    for (int i = 0; i < 64; i++)
+      for (int j = 0; j < 64; j++)
+        y[i*64 + j] = a[j*64 + i];
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = &design.instances[design.tops[0]];
+    assert_eq!(loops(&top.processes[0].body), 0);
+}
+
+#[test]
+fn runaway_nested_procedural_loops_share_one_budget() {
+    let text = "module top (input logic [7:0] a, output logic [7:0] y);
+  always_comb begin
+    y = '0;
+    for (int i = 0; i >= 0; i++)
+      for (int j = 0; j >= 0; j++)
+        for (int k = 0; k >= 0; k++)
+          y = y ^ a;
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = design.tops[0];
+    assert_eq!(loops(&design.instances[top].processes[0].body), 3);
+    let index = |name: &str| {
+        design.instances[top]
+            .signals
+            .iter()
+            .position(|s| s.name == name)
+            .unwrap()
+    };
+    let sig = |name: &str| verilox_elab::SignalId {
+        inst: top,
+        index: index(name),
+    };
+    let df = verilox_analysis::analyze(&design);
+    let (sources, _) = df.fan_in(sig("y"));
+    assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("a")]);
+}
+
+#[test]
+fn stuck_procedural_loops_stop_at_once() {
+    let text = "module top (input logic [999:0] a, output logic [999:0] y);
+  for (genvar g = 0; g < 1000; g++) begin : b
+    always_comb begin
+      y[g] = a[g];
+      for (int i = 0; i < 4; i = i < 3) y[g] = ~y[g];
+    end
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = &design.instances[design.tops[0]];
+    assert_eq!(top.processes.len(), 1000);
+    assert!(top.processes.iter().all(|p| loops(&p.body) == 1));
+}
+
+#[test]
+fn many_memories_keep_their_own_reads() {
+    let text = "module top (input logic clk, input logic [7:0] a, input logic [1:0] s);
+  for (genvar g = 0; g < 1000; g++) begin : b
+    logic [7:0] mem [4];
+    logic [7:0] r;
+    always_ff @(posedge clk) mem[s] <= a;
+    assign r = mem[s];
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let df = verilox_analysis::analyze(&design);
+    let name = |s: verilox_elab::SignalId| design.instances[s.inst].signals[s.index].name.clone();
+    assert_eq!(df.memories.len(), 1000);
+    for m in &df.memories {
+        let reads: Vec<String> = m.reads.iter().map(|r| name(r.dest)).collect();
+        assert_eq!(reads, [name(m.sig).replace(".mem", ".r")]);
+    }
+}
+
 #[test]
 fn runaway_generate_loop_stops_with_an_error() {
     let text = "module top;\n  for (genvar i = 0; i < 200000; i++) begin : g\n  end\nendmodule\n";

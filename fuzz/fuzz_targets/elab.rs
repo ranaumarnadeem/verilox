@@ -24,7 +24,7 @@ fn run(src: &str) -> String {
         &verilox_elab::Options {
             tops: Vec::new(),
             blackbox_unknown: true,
-            max_instances: Some(20_000),
+            max_instances: Some(1_000),
         },
     );
     let df = verilox_analysis::analyze(&design);

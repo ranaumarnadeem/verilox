@@ -16,6 +16,22 @@ use crate::ty::{Ty, Value};
 use crate::InstanceId;
 
 const UNROLL_LIMIT: usize = 1 << 12;
+/// Syntax nodes one nest of procedural `for` loops may lower in total while
+/// unrolling, each iteration counting its whole loop, so nested loops and
+/// long bodies do not multiply `UNROLL_LIMIT`.
+const NEST_UNROLL_LIMIT: usize = 1 << 18;
+
+/// Values of the constant locals, the only state a loop step changes.
+fn local_consts(env: &Env) -> Vec<Value> {
+    env.locals
+        .iter()
+        .flat_map(|f| f.names.values())
+        .filter_map(|s| match s {
+            Sym::Const { value, .. } => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
 
 /// Width of a type including its unpacked dimensions.
 pub(crate) fn total_width(t: &Ty) -> u32 {
@@ -1066,6 +1082,10 @@ impl Elab<'_> {
     /// their body once.
     fn lower_for(&mut self, env: &mut Env, s: &SyntaxNode, span: Span) -> Stmt {
         use SyntaxKind::*;
+        let outermost = self.unroll_left.is_none();
+        if outermost {
+            self.unroll_left = Some(NEST_UNROLL_LIMIT);
+        }
         env.locals.push(Frame::default());
         let mut vars = Vec::new();
         for init in ast::children(s, ForInit) {
@@ -1100,6 +1120,7 @@ impl Elab<'_> {
             .children()
             .filter(|c| !ast::is_expr(c.kind()) && c.kind() != ForInit)
             .last();
+        let size = s.descendants().count();
         let mut unrolled = Vec::new();
         let mut ok = false;
         for _ in 0..UNROLL_LIMIT {
@@ -1115,11 +1136,20 @@ impl Elab<'_> {
                 }
                 None => break,
             }
+            match self.unroll_left.as_mut() {
+                Some(n) if *n >= size => *n -= size,
+                _ => break,
+            }
             if let Some(b) = &body {
                 unrolled.push(self.lower_stmt(env, b, span));
             }
+            let before = local_consts(env);
             for st in &steps {
                 self.step(env, st);
+            }
+            // Nothing changed, so the condition holds forever.
+            if local_consts(env) == before {
+                break;
             }
         }
         let result = if ok {
@@ -1142,6 +1172,9 @@ impl Elab<'_> {
             }
         };
         env.locals.pop();
+        if outermost {
+            self.unroll_left = None;
+        }
         result
     }
 

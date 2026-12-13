@@ -116,6 +116,9 @@ pub(crate) struct Elab<'a> {
     fallback: Option<Span>,
     /// File of the item being lowered, for cheap span lookups.
     pub cur_unit: Option<usize>,
+    /// Syntax nodes the procedural `for` loop nest being lowered may still
+    /// unroll; `None` outside a loop.
+    pub unroll_left: Option<usize>,
 }
 
 impl<'a> Elab<'a> {
@@ -135,6 +138,7 @@ impl<'a> Elab<'a> {
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
+            unroll_left: None,
         }
     }
 

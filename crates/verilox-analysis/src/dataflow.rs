@@ -713,28 +713,29 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
 }
 
 fn infer_memories(df: &mut Dataflow, writes: BTreeMap<SignalId, Vec<WritePort>>) {
-    for (sig, w) in writes {
-        let mut reads = Vec::new();
-        for d in &df.drivers {
-            if d.kind == DriverKind::Memory {
-                continue;
-            }
-            d.value.visit(&mut |n| {
-                if let Node::Dynamic { sig: s, index, .. } = n {
-                    if *s == sig {
-                        reads.push(ReadPort {
-                            addr: (**index).clone(),
-                            dest: d.sig,
-                            synchronous: d.kind == DriverKind::Register,
-                        });
-                    }
-                }
-            });
+    let mut reads: HashMap<SignalId, Vec<ReadPort>> =
+        writes.keys().map(|s| (*s, Vec::new())).collect();
+    for d in &df.drivers {
+        if d.kind == DriverKind::Memory {
+            continue;
         }
+        d.value.visit(&mut |n| {
+            if let Node::Dynamic { sig, index, .. } = n {
+                if let Some(r) = reads.get_mut(sig) {
+                    r.push(ReadPort {
+                        addr: (**index).clone(),
+                        dest: d.sig,
+                        synchronous: d.kind == DriverKind::Register,
+                    });
+                }
+            }
+        });
+    }
+    for (sig, w) in writes {
         df.memories.push(Memory {
             sig,
             writes: w,
-            reads,
+            reads: reads.remove(&sig).unwrap_or_default(),
         });
     }
 }
