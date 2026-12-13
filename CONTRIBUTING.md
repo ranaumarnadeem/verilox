@@ -59,6 +59,20 @@ CI runs the same checks and also audits dependency licenses with
 Python and shell source starts with `SPDX-License-Identifier: Apache-2.0`;
 `python3 scripts/check_spdx.py --fix` adds missing lines.
 
+Changes to the Python bindings also need these checks, which CI runs on
+Linux, macOS and Windows. A change to the Python API updates the stub
+`bindings/python/verilox.pyi` in the same commit; stubtest fails otherwise.
+
+```sh
+pip install maturin==1.16.0 mypy==2.4.1
+cargo fmt --manifest-path bindings/python/Cargo.toml --check
+cargo clippy --manifest-path bindings/python/Cargo.toml --all-targets -- -D warnings
+maturin build --manifest-path bindings/python/Cargo.toml --out dist
+pip install --force-reinstall dist/*.whl
+python -m unittest discover -s bindings/python/tests
+python -m mypy.stubtest verilox --allowlist bindings/python/stubtest-allowlist.txt
+```
+
 ## Fixtures
 
 Every bug fix and feature adds or updates a fixture in `tests/fixtures/`.

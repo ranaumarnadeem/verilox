@@ -305,9 +305,6 @@ name = "verilox-const"
 version = "0.0.0"
 dependencies = [
  "num-bigint",
- "verilox-diag",
- "verilox-hir",
- "verilox-span",
 ]
 
 [[package]]

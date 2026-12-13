@@ -1,6 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 from os import PathLike
-from typing import Literal, Optional, Sequence, Union
+from typing import Literal, Optional, Sequence, Union, final
+
+__all__ = [
+    "__version__",
+    "compile",
+    "Design",
+    "Dataflow",
+    "Diagnostic",
+    "Instance",
+    "Port",
+    "Signal",
+    "Driver",
+    "Register",
+    "StateMachine",
+    "Transition",
+]
 
 __version__: str
 
@@ -18,6 +33,7 @@ def compile(
     blackbox_unknown: bool = False,
 ) -> Design: ...
 
+@final
 class Diagnostic:
     code: str
     severity: Literal["error", "warning", "note"]
@@ -27,11 +43,13 @@ class Diagnostic:
     column: int
     notes: list[str]
 
+@final
 class Port:
     name: str
     direction: Literal["input", "output", "inout", "ref", "interface"]
     width: Optional[int]
 
+@final
 class Signal:
     name: str
     path: str
@@ -40,6 +58,7 @@ class Signal:
     width: int
     signed: bool
 
+@final
 class Instance:
     path: str
     name: str
@@ -54,6 +73,7 @@ class Instance:
     @property
     def localparams(self) -> dict[str, str]: ...
 
+@final
 class Design:
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
@@ -69,12 +89,14 @@ class Design:
     def emit(self, elaborated: bool = False) -> str: ...
     def dataflow(self) -> Dataflow: ...
 
+@final
 class Driver:
     target: str
     kind: Literal["comb", "register", "latch", "memory", "initial"]
     origin: Literal["process", "connection", "cell", "memory", "input"]
     value: str
 
+@final
 class Register:
     signal: str
     clock: Optional[str]
@@ -84,17 +106,20 @@ class Register:
     enables: list[str]
     next: str
 
+@final
 class Transition:
     source: str
     target: str
     when: list[str]
 
+@final
 class StateMachine:
     signal: str
     states: list[str]
     reset: Optional[str]
     transitions: list[Transition]
 
+@final
 class Dataflow:
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
