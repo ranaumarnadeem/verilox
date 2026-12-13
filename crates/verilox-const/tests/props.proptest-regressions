@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc c9d9748e812ab4d50df7328f479aaf0a38d2aabaef9a730a7dbfbe3ef83bd44d # shrinks to (a, b) = (Op { w: 1, v: 1, s: true }, Op { w: 5, v: 3, s: true })
+cc 825126adcf609391009d8f030c229d4cfd12c83bd016cb97f05182f252267aca # shrinks to a = Op { w: 48, v: 281474976710655, s: true }, amount = 19, aw = 11, asigned = true
+cc 141ca696539cf844b87aacedb760282037d97d3c088a45d7f73c8ccdb276d8b4 # shrinks to (a, b) = (Op { w: 1, v: 1, s: false }, Op { w: 74, v: 18889465931478580854783, s: false })
+cc 14784fef3226c45dc657b646b0c247e1d65b2f8ffd030d82e013a5545f3dcda6 # shrinks to (x, y) = ([X], [Zero])
