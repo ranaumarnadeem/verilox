@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use verilox_elab::ir::{self, CaseItem, CaseKind, ExprKind, Qualifier, Stmt};
 use verilox_elab::SignalId;
@@ -13,12 +14,13 @@ pub(crate) enum Key {
     Local(String),
 }
 
-/// Bits `lsb..lsb + width` of a variable and their value.
+/// Bits `lsb..lsb + width` of a variable and their value, shared between
+/// the states a branch copies.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Seg {
     pub lsb: u32,
     pub width: u32,
-    pub node: Node,
+    pub node: Rc<Node>,
 }
 
 type State = BTreeMap<Key, Vec<Seg>>;
@@ -182,10 +184,22 @@ pub(crate) fn run(p: &ir::Process) -> Outcome {
         let Key::Sig(sig) = key else { continue };
         let mut state = State::new();
         for s in ex.blk.get(&key).into_iter().flatten() {
-            write(&mut state, key.clone(), s.lsb, s.width, s.node.clone());
+            write(
+                &mut state,
+                key.clone(),
+                s.lsb,
+                s.width,
+                Node::clone(&s.node),
+            );
         }
         for s in ex.nba.get(&key).into_iter().flatten() {
-            write(&mut state, key.clone(), s.lsb, s.width, s.node.clone());
+            write(
+                &mut state,
+                key.clone(),
+                s.lsb,
+                s.width,
+                Node::clone(&s.node),
+            );
         }
         for s in state.remove(&key).unwrap_or_default() {
             values.push((sig, s));
@@ -225,11 +239,17 @@ fn cap(node: Node) -> Node {
     if !over(&node, &mut 0) {
         return node;
     }
+    unknown_over(&[&node])
+}
+
+/// `Unknown` over the bit ranges `nodes` read, in order, then `hold` and
+/// the first `z` constant when they have them.
+fn unknown_over(nodes: &[&Node]) -> Node {
     let mut leaves: Vec<Node> = Vec::new();
     let mut ranges = BTreeSet::new();
     let mut hold = false;
     let mut z = None;
-    node.visit(&mut |n| match n {
+    let mut leaf = |n: &Node| match n {
         Node::Signal { sig, lsb, width } => {
             if ranges.insert((*sig, *lsb, *width)) {
                 leaves.push(n.clone());
@@ -247,7 +267,10 @@ fn cap(node: Node) -> Node {
         Node::Hold => hold = true,
         Node::Const(_) if z.is_none() && n.has_z() => z = Some(n.clone()),
         _ => {}
-    });
+    };
+    for n in nodes {
+        n.visit(&mut leaf);
+    }
     if hold {
         leaves.push(Node::Hold);
     }
@@ -256,7 +279,7 @@ fn cap(node: Node) -> Node {
 }
 
 fn write(state: &mut State, key: Key, lsb: u32, width: u32, node: Node) {
-    let node = cap(node);
+    let node = Rc::new(cap(node));
     let segs = state.entry(key).or_default();
     let hi = lsb.saturating_add(width);
     let mut out = Vec::with_capacity(segs.len() + 2);
@@ -270,14 +293,19 @@ fn write(state: &mut State, key: Key, lsb: u32, width: u32, node: Node) {
             out.push(Seg {
                 lsb: s.lsb,
                 width: lsb - s.lsb,
-                node: slice(s.node.clone(), 0, lsb - s.lsb, s.width),
+                node: Rc::new(slice(Node::clone(&s.node), 0, lsb - s.lsb, s.width)),
             });
         }
         if s_hi > hi {
             out.push(Seg {
                 lsb: hi,
                 width: s_hi - hi,
-                node: slice(s.node, hi - s.lsb, s_hi - hi, s.width),
+                node: Rc::new(slice(
+                    Rc::unwrap_or_clone(s.node),
+                    hi - s.lsb,
+                    s_hi - hi,
+                    s.width,
+                )),
             });
         }
     }
@@ -286,25 +314,140 @@ fn write(state: &mut State, key: Key, lsb: u32, width: u32, node: Node) {
     *segs = out;
 }
 
-fn piece(state: &State, key: &Key, lo: u32, hi: u32) -> Option<Node> {
-    let seg = state
-        .get(key)?
+/// Bits of a variable for a merge: a whole segment's value, or a slice of
+/// one.
+enum Part<'a> {
+    /// From the state before the branch, which the merge keeps.
+    Before(&'a Rc<Node>),
+    /// Taken out of a branch state.
+    Taken(Rc<Node>),
+    Sliced(Node),
+}
+
+impl Part<'_> {
+    fn node(&self) -> &Node {
+        match self {
+            Part::Before(n) => n,
+            Part::Taken(n) => n,
+            Part::Sliced(n) => n,
+        }
+    }
+
+    fn whole(&self) -> Option<&Rc<Node>> {
+        match self {
+            Part::Before(n) => Some(n),
+            Part::Taken(n) => Some(n),
+            Part::Sliced(_) => None,
+        }
+    }
+
+    fn same(&self, other: &Part) -> bool {
+        match (self.whole(), other.whole()) {
+            (Some(x), Some(y)) if Rc::ptr_eq(x, y) => true,
+            _ => self.node() == other.node(),
+        }
+    }
+
+    fn into_shared(self) -> Rc<Node> {
+        match self {
+            Part::Before(n) => Rc::clone(n),
+            Part::Taken(n) => n,
+            Part::Sliced(n) => Rc::new(n),
+        }
+    }
+
+    fn into_node(self) -> Node {
+        match self {
+            Part::Before(n) => Node::clone(n),
+            Part::Taken(n) => Rc::unwrap_or_clone(n),
+            Part::Sliced(n) => n,
+        }
+    }
+}
+
+/// The segment holding bits `lo..hi`, if any, and whether it is exactly
+/// those bits.
+fn covering(segs: &[Seg], lo: u32, hi: u32) -> Option<(usize, bool)> {
+    let i = segs
         .iter()
-        .find(|s| s.lsb <= lo && s.lsb.saturating_add(s.width) >= hi)?;
-    Some(slice(seg.node.clone(), lo - seg.lsb, hi - lo, seg.width))
+        .position(|s| s.lsb <= lo && s.lsb.saturating_add(s.width) >= hi)?;
+    Some((i, lo == segs[i].lsb && hi - lo >= segs[i].width))
+}
+
+fn sliced(seg: &Seg, lo: u32, hi: u32) -> Node {
+    slice(Node::clone(&seg.node), lo - seg.lsb, hi - lo, seg.width)
+}
+
+fn before<'a>(pre: Option<&'a Vec<Seg>>, lo: u32, hi: u32) -> Option<Part<'a>> {
+    let segs = pre?;
+    let (i, whole) = covering(segs, lo, hi)?;
+    Some(match whole {
+        true => Part::Before(&segs[i].node),
+        false => Part::Sliced(sliced(&segs[i], lo, hi)),
+    })
+}
+
+/// Bits `lo..hi` of a branch's segments. Windows never overlap, so a
+/// segment taken whole is not needed again.
+fn take(segs: &mut [Seg], lo: u32, hi: u32, hole: &Rc<Node>) -> Option<Part<'static>> {
+    let (i, whole) = covering(segs, lo, hi)?;
+    Some(match whole {
+        true => Part::Taken(std::mem::replace(&mut segs[i].node, Rc::clone(hole))),
+        false => Part::Sliced(sliced(&segs[i], lo, hi)),
+    })
+}
+
+/// `cond ? x : y`, `Hold` for a missing side, capped like a written value
+/// without copying sides that the cap would drop.
+fn mux(cond: &Node, x: Option<Part>, y: Option<Part>, parallel: bool) -> Rc<Node> {
+    let hold = Node::Hold;
+    let xn = x.as_ref().map_or(&hold, Part::node);
+    let yn = y.as_ref().map_or(&hold, Part::node);
+    let mut count = 1;
+    if over(cond, &mut count) || over(xn, &mut count) || over(yn, &mut count) {
+        return Rc::new(unknown_over(&[cond, xn, yn]));
+    }
+    Rc::new(Node::Mux {
+        cond: Box::new(cond.clone()),
+        then: Box::new(x.map_or(Node::Hold, Part::into_node)),
+        els: Box::new(y.map_or(Node::Hold, Part::into_node)),
+        parallel,
+    })
+}
+
+/// Whether two states hold the very same segments for a variable, which
+/// branches that leave it alone do.
+fn shared(x: Option<&Vec<Seg>>, y: Option<&Vec<Seg>>) -> bool {
+    match (x, y) {
+        (Some(x), Some(y)) => {
+            x.len() == y.len()
+                && x.iter().zip(y).all(|(s, t)| {
+                    s.lsb == t.lsb && s.width == t.width && Rc::ptr_eq(&s.node, &t.node)
+                })
+        }
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// Joins the states after the two branches of `cond`; bits a branch does
 /// not assign keep the value from before the branch, or `Hold`.
-fn merge(cond: &Node, pre: &State, a: &State, b: &State, parallel: bool) -> State {
+fn merge(cond: &Node, pre: &State, mut a: State, mut b: State, parallel: bool) -> State {
     let mut out = pre.clone();
-    let mut keys: Vec<&Key> = a.keys().chain(b.keys()).collect();
+    let hole = Rc::new(Node::Hold);
+    let mut keys: Vec<Key> = a.keys().chain(b.keys()).cloned().collect();
     keys.sort();
     keys.dedup();
     for key in keys {
+        let pre_segs = pre.get(&key);
+        let mut sa = a.remove(&key);
+        let mut sb = b.remove(&key);
+        if shared(sa.as_ref(), pre_segs) && shared(sb.as_ref(), pre_segs) {
+            continue;
+        }
         let mut bounds = Vec::new();
-        for st in [pre, a, b] {
-            for s in st.get(key).into_iter().flatten() {
+        for segs in [pre_segs, sa.as_ref(), sb.as_ref()] {
+            for s in segs.into_iter().flatten() {
                 bounds.push(s.lsb);
                 bounds.push(s.lsb.saturating_add(s.width));
             }
@@ -314,18 +457,18 @@ fn merge(cond: &Node, pre: &State, a: &State, b: &State, parallel: bool) -> Stat
         let mut segs = Vec::new();
         for w in bounds.windows(2) {
             let (lo, hi) = (w[0], w[1]);
-            let before = piece(pre, key, lo, hi);
-            let na = piece(a, key, lo, hi).or_else(|| before.clone());
-            let nb = piece(b, key, lo, hi).or_else(|| before.clone());
+            let na = sa
+                .as_mut()
+                .and_then(|s| take(s, lo, hi, &hole))
+                .or_else(|| before(pre_segs, lo, hi));
+            let nb = sb
+                .as_mut()
+                .and_then(|s| take(s, lo, hi, &hole))
+                .or_else(|| before(pre_segs, lo, hi));
             let node = match (na, nb) {
                 (None, None) => continue,
-                (Some(x), Some(y)) if x == y => x,
-                (x, y) => cap(Node::Mux {
-                    cond: Box::new(cond.clone()),
-                    then: Box::new(x.unwrap_or(Node::Hold)),
-                    els: Box::new(y.unwrap_or(Node::Hold)),
-                    parallel,
-                }),
+                (Some(x), Some(y)) if x.same(&y) => x.into_shared(),
+                (x, y) => mux(cond, x, y, parallel),
             };
             segs.push(Seg {
                 lsb: lo,
@@ -333,7 +476,7 @@ fn merge(cond: &Node, pre: &State, a: &State, b: &State, parallel: bool) -> Stat
                 node,
             });
         }
-        out.insert(key.clone(), segs);
+        out.insert(key, segs);
     }
     out
 }
@@ -426,7 +569,12 @@ impl Exec {
             if o_hi < pos {
                 pieces.push(orig(o_hi, pos - o_hi));
             }
-            pieces.push(slice(s.node.clone(), o_lo - s.lsb, o_hi - o_lo, s.width));
+            pieces.push(slice(
+                Node::clone(&s.node),
+                o_lo - s.lsb,
+                o_hi - o_lo,
+                s.width,
+            ));
             pos = o_lo;
         }
         if pos > lsb {
@@ -501,8 +649,8 @@ impl Exec {
         self.path.pop();
         let eb = std::mem::take(&mut self.blk);
         let en = std::mem::take(&mut self.nba);
-        self.blk = merge(&cond, &pre_b, &tb, &eb, parallel);
-        self.nba = merge(&cond, &pre_n, &tn, &en, parallel);
+        self.blk = merge(&cond, &pre_b, tb, eb, parallel);
+        self.nba = merge(&cond, &pre_n, tn, en, parallel);
     }
 
     fn case_chain(

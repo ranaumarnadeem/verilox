@@ -247,6 +247,47 @@ endmodule
     }
 }
 
+fn run_case_decoder(n: usize) {
+    let arms: String = (0..n)
+        .map(|i| format!("      {i}: y = (a + {i}) ^ (b - {i}) ^ (a & b);\n"))
+        .collect();
+    let text = format!(
+        "module top (input logic [15:0] s, a, b, output logic [15:0] y);
+  always_comb begin
+    y = '0;
+    case (s)
+{arms}    endcase
+  end
+endmodule
+"
+    );
+    let design = elaborate_text(text, verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = design.tops[0];
+    let names: Vec<&str> = design.instances[top]
+        .signals
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(names, ["s", "a", "b", "y"]);
+    let sig = |index| verilox_elab::SignalId { inst: top, index };
+    let df = verilox_analysis::analyze(&design);
+    assert_eq!(df.drivers_of(sig(3)).count(), 1);
+    let (sources, _) = df.fan_in(sig(3));
+    assert_eq!(
+        sources.into_iter().collect::<Vec<_>>(),
+        [sig(0), sig(1), sig(2)]
+    );
+}
+
+#[test]
+fn long_case_over_one_variable_moves_its_values() {
+    let worker = std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(|| run_case_decoder(2_000));
+    assert!(worker.is_ok_and(|h| h.join().is_ok()));
+}
+
 #[test]
 fn runaway_generate_loop_stops_with_an_error() {
     let text = "module top;\n  for (genvar i = 0; i < 200000; i++) begin : g\n  end\nendmodule\n";
