@@ -391,7 +391,7 @@ pub fn analyze(design: &Design) -> Dataflow {
                     sig,
                     lsb: seg.lsb,
                     width: seg.width,
-                    value: std::rc::Rc::unwrap_or_clone(seg.node),
+                    value: seg.node,
                     origin: Origin::Process {
                         inst: id,
                         index,

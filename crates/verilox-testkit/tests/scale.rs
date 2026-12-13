@@ -361,6 +361,37 @@ fn long_case_over_one_variable_moves_its_values() {
     assert!(worker.is_ok_and(|h| h.join().is_ok()));
 }
 
+fn run_case_keeping_a_large_value(n: usize) {
+    let arms: String = (1..n).map(|i| format!("      {i}: ;\n")).collect();
+    let text = format!(
+        "module top (input logic [15:0] s, a, output logic [15:0] y);
+  always_comb begin
+    y = a;
+    for (int i = 0; i < 14; i++) y = y + y;
+    case (s)
+{arms}      0: y = ~y;
+    endcase
+  end
+endmodule
+"
+    );
+    let design = elaborate_text(text, verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = design.tops[0];
+    let sig = |index| verilox_elab::SignalId { inst: top, index };
+    let df = verilox_analysis::analyze(&design);
+    let (sources, _) = df.fan_in(sig(2));
+    assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig(0), sig(1)]);
+}
+
+#[test]
+fn long_case_that_keeps_a_large_value_shares_it() {
+    let worker = std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(|| run_case_keeping_a_large_value(2_000));
+    assert!(worker.is_ok_and(|h| h.join().is_ok()));
+}
+
 #[test]
 fn runaway_generate_loop_stops_with_an_error() {
     let text = "module top;\n  for (genvar i = 0; i < 200000; i++) begin : g\n  end\nendmodule\n";
