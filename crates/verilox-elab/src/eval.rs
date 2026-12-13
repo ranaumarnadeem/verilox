@@ -1244,6 +1244,15 @@ impl Elab<'_> {
                 Flow::Break | Flow::Continue => break,
             }
         }
+        if budget == 0 {
+            let span = self.lib.span(e);
+            self.diag(
+                Code::ElabLimit,
+                span,
+                format!("constant function '{fname}' does not finish within {LOOP_BUDGET} steps"),
+            );
+            return None;
+        }
         let value = match ret {
             Some(v) => v,
             None => match fenv.locals.first().and_then(|f| f.names.get(&fname)) {
@@ -1530,7 +1539,7 @@ impl Elab<'_> {
                     for st in &steps {
                         self.step(env, st);
                     }
-                    *budget -= 1;
+                    *budget = budget.saturating_sub(1);
                 }
                 env.locals.pop();
                 flow
@@ -1562,7 +1571,7 @@ impl Elab<'_> {
                         }
                     }
                     remaining -= 1;
-                    *budget -= 1;
+                    *budget = budget.saturating_sub(1);
                 }
                 Flow::Next
             }

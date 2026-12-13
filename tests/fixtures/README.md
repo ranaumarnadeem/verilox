@@ -135,7 +135,7 @@ becomes the source of truth and this table is generated from it.
 | `E-PORT-UNKNOWN` | elab | Connection to a port that does not exist |
 | `E-ENUM-DUP` | elab | Duplicate enum value |
 | `E-WIDTH-LIMIT` | elab | Dimension or packed type wider than 2^24 - 1 bits |
-| `E-ELAB-LIMIT` | elab | Instance array, generate loop or design over the supported size |
+| `E-ELAB-LIMIT` | elab | Instance array, generate loop, design or constant function over the supported size |
 | `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |
 | `W-DEFPARAM` | elab | defparam used |
 | `W-WIDTH-TRUNC` | elab | Assignment truncates the value |

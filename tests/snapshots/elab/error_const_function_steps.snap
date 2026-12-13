@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "constant functions whose for and while loops never finish stop after the step budget with an error, and their calls are not constant"
+input_file: tests/fixtures/elab/error_const_function_steps.sv
+---
+== diagnostics ==
+E-ELAB-LIMIT 18:22 constant function 'spin_for' does not finish within 100000 steps
+E-ELAB-LIMIT 19:22 constant function 'spin_while' does not finish within 100000 steps
+== output ==
+top (module top)
+  localparam A = 0
+  localparam B = 0
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1

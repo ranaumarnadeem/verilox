@@ -422,6 +422,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-075 | `elab/replication_zero` | 11.4.12.1 | 2 | zero replication inside a concatenation adds no bits |
 | EL-076 | `elab/error_elab_limit` | 23.3.3 | 2 | instance array over 65536 elements; E-ELAB-LIMIT |
 | EL-077 | `elab/instance_array_2d` | 23.3.3 | 2 | two-dimensional instance array, one instance per index pair |
+| EL-078 | `elab/error_const_function_steps` | 13.4.3 | 2 | constant functions with endless for and while loops stop after the step budget; E-ELAB-LIMIT |
 
 ### 8.5 Dataflow
 

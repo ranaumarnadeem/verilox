@@ -84,7 +84,7 @@ codes! {
     PortUnknown => "E-PORT-UNKNOWN", "Connection to a port that does not exist";
     EnumDup => "E-ENUM-DUP", "Duplicate enum value";
     WidthLimit => "E-WIDTH-LIMIT", "Dimension or packed type wider than 2^24 - 1 bits";
-    ElabLimit => "E-ELAB-LIMIT", "Instance array, generate loop or design over the supported size";
+    ElabLimit => "E-ELAB-LIMIT", "Instance array, generate loop, design or constant function over the supported size";
     RecursiveInst => "E-RECURSIVE-INST", "Unbounded recursive instantiation";
     Defparam => "W-DEFPARAM", "defparam used";
     WidthTrunc => "W-WIDTH-TRUNC", "Assignment truncates the value";
