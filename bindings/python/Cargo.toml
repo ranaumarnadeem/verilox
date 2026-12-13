@@ -2,7 +2,6 @@
 name = "verilox-python"
 version = "0.0.0"
 edition = "2021"
-rust-version = "1.85"
 license = "Apache-2.0"
 repository = "https://github.com/ranaumarnadeem/verilox"
 description = "Python bindings for verilox"

@@ -20,9 +20,8 @@ python3 -m venv .venv
 pip install pyslang==12.2.0
 ```
 
-- Rust: the latest stable toolchain. The minimum supported Rust version is the
-  `rust-version` in the workspace `Cargo.toml`; do not use language or library
-  features newer than that.
+- Rust: the latest stable toolchain. verilox tracks stable and does not
+  promise to build with older versions.
 - Python: a virtual environment with `pyslang==12.2.0`, used by the fixture
   checks. CI pins the same version.
 - Line endings are LF everywhere (`.gitattributes`). Fixtures are compared
