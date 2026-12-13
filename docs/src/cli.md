@@ -1,5 +1,9 @@
 # Command line
 
+The `verilox` binary is not published to crates.io. Build it from a
+checkout with `cargo build --release -p verilox-cli`, or install it with
+`cargo install --path crates/verilox-cli`.
+
 All commands take source files, `-I` include directories, `-D` macros,
 `-f` file lists, and Verilog-style `+incdir+` and `+define+` arguments.
 Commands that elaborate also take `--top` (repeatable; by default every
