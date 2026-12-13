@@ -43,6 +43,26 @@ jobs:
         env:
           INSTA_UPDATE: "no" # never write snapshots in CI
 
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crate LICENSE and NOTICE match the root files
+        # crates.io packages only contain files from the crate directory.
+        run: |
+          status=0
+          for crate in crates/*/; do
+            if grep -Eq '^publish *= *false' "${crate}Cargo.toml"; then continue; fi
+            for f in LICENSE NOTICE; do
+              cmp "$f" "${crate}${f}" || status=1
+            done
+          done
+          exit $status
+      - name: Dependency licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
   fixtures-vs-slang:
     # Keeps fixtures honest: valid ones must compile in slang, error ones must fail.
     # Also checks that the committed elaboration references match slang.
@@ -52,7 +72,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyslang
+      - run: pip install pyslang==12.2.0
       - run: python scripts/check_fixtures_with_slang.py tests/fixtures
       - name: slang elaboration references are up to date
         run: python scripts/slang_reference.py --check
@@ -70,5 +90,24 @@ jobs:
           path: corpus
           key: corpus-${{ hashFiles('scripts/fetch_corpus.sh') }}
       - run: bash scripts/fetch_corpus.sh
+      - name: Gate-level netlists of PicoRV32, one core and eight
+        run: |
+          sudo apt-get install -y yosys
+          bash bench/make_netlist.sh
+          bash bench/make_netlist.sh 8
       - name: Corpus tests (ignored by default)
         run: cargo test --workspace -- --ignored
+      - name: Time and peak memory per design
+        run: |
+          cargo build --release -p verilox-cli
+          set -o pipefail
+          bash scripts/corpus_stats.sh | tee corpus-stats.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: corpus-stats
+          path: corpus-stats.md
+      - name: Emitted PicoRV32 is equivalent to the source
+        run: |
+          bash scripts/equiv.sh corpus/picorv32/picorv32.v picorv32 normalized
+          bash scripts/equiv.sh corpus/picorv32/picorv32.v picorv32 elaborated
