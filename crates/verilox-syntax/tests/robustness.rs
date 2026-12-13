@@ -665,6 +665,31 @@ fn many_ordinary_macro_uses_fit_the_budget() {
 }
 
 #[test]
+fn lexer_errors_held_in_macro_arguments() {
+    let mut src = String::from("`define M(a) a\n");
+    for _ in 0..2_000 {
+        src.push_str("`M(`ifdef X \u{0} `endif)\n");
+    }
+    src.push_str("`define X\n");
+    for _ in 0..1_000 {
+        src.push_str("`M(`ifdef X \u{0} `endif)\n");
+    }
+    for i in 0..50_000 {
+        src.push_str(&format!("wire w{i};\n"));
+    }
+    let mut db = SourceDb::new();
+    let file = db.add("t.sv", src.as_str());
+    let pp = preprocess(&mut db, file, &Options::default());
+    let unexpected = pp
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str() == "E-UNEXPECTED-CHAR")
+        .count();
+    assert_eq!(unexpected, 1_000);
+    assert_eq!(pp.diagnostics.len(), 1_000, "{:?}", pp.diagnostics.first());
+}
+
+#[test]
 fn conditional_chain_within_limit() {
     let conditions = "b ? c : ".repeat(300);
     let tree = parse_lossless(&format!("module m; assign a = {conditions}d; endmodule\n"));

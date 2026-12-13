@@ -154,6 +154,42 @@ fn runaway_generate_loop_stops_with_an_error() {
 }
 
 #[test]
+fn unnamed_generate_loops_inside_a_long_loop() {
+    let text = "module top (input logic a);
+  for (genvar i = 0; i < 5000; i++) begin : g
+    for (genvar j = 0; j < 1; j++) begin
+      logic t;
+      assign t = a;
+    end
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let signals = &design.instances[design.tops[0]].signals;
+    assert!(signals.iter().any(|s| s.name == "g[4999].genblk1[0].t"));
+}
+
+#[test]
+fn nested_generate_loops_share_the_instance_budget() {
+    let text = "module top;
+  for (genvar i = 0; i | 2; i++) begin : g
+    for (genvar j = 0; j < 3; j++) begin : h
+      logic t;
+    end
+  end
+endmodule
+";
+    let options = verilox_elab::Options {
+        max_instances: Some(5000),
+        ..verilox_elab::Options::default()
+    };
+    let design = elaborate_text(text.to_string(), options);
+    assert_eq!(codes(&design), ["E-ELAB-LIMIT"]);
+    assert!(design.instances[design.tops[0]].signals.len() < 5000);
+}
+
+#[test]
 fn instance_budget_stops_elaboration_with_one_error() {
     let mut text =
         String::from("module leaf (input logic a);\nendmodule\nmodule top (input logic a);\n");

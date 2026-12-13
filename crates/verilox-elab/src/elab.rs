@@ -111,6 +111,7 @@ pub(crate) struct Elab<'a> {
     pub inst_frames: HashMap<InstanceId, FrameId>,
     pub stack: Vec<InstState>,
     blackboxed: HashSet<String>,
+    loop_blocks: usize,
     instance_limit_reported: bool,
     fallback: Option<Span>,
     /// File of the item being lowered, for cheap span lookups.
@@ -130,6 +131,7 @@ impl<'a> Elab<'a> {
             inst_frames: HashMap::new(),
             stack: Vec::new(),
             blackboxed: HashSet::new(),
+            loop_blocks: 0,
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
@@ -1157,14 +1159,18 @@ impl<'a> Elab<'a> {
     /// `genblk<n>`, with zeros inserted until it clashes with no name
     /// declared in the scope (LRM 27.6).
     fn genblk(&self, n: usize, nodes: &[SyntaxNode]) -> String {
-        let mut declared = declared_names(nodes);
-        if let Some(id) = self.current() {
-            declared.extend(self.instances[id].signals.iter().map(|s| s.name.clone()));
-        }
+        let declared = declared_names(nodes);
+        let taken = |name: &String| {
+            declared.contains(name)
+                || self
+                    .stack
+                    .last()
+                    .is_some_and(|st| st.signal_index.contains_key(name))
+        };
         let mut zeros = String::new();
         loop {
             let name = format!("genblk{zeros}{n}");
-            if !declared.contains(&name) {
+            if !taken(&name) {
                 return name;
             }
             zeros.push('0');
@@ -1210,12 +1216,12 @@ impl<'a> Elab<'a> {
         let base = label.unwrap_or_else(|| self.genblk(n, nodes));
         let mut blocks = Vec::new();
         let mut seen = HashSet::new();
+        let span = self.lib.span(node);
         for i in 0..=MAX_ITERATIONS {
             if !seen.insert(val) {
                 break;
             }
             if i == MAX_ITERATIONS {
-                let span = self.lib.span(node);
                 self.diag(
                     Code::ElabLimit,
                     span,
@@ -1235,9 +1241,10 @@ impl<'a> Elab<'a> {
                 Some(c) => truth(&self.eval_self(&iter_env, c)) == Some(true),
                 None => false,
             };
-            if !go {
+            if !go || !self.room_for(1, span) {
                 break;
             }
+            self.loop_blocks += 1;
             let mut block_env = iter_env.clone();
             block_env.scope.push(format!("{base}[{val}]"));
             self.add_scope(&block_env, node);
@@ -1424,11 +1431,12 @@ impl<'a> Elab<'a> {
         Some(out)
     }
 
-    /// Whether `n` more instances fit the design's budget; reports once
-    /// when they do not.
+    /// Whether `n` more instances or loop generate blocks fit the design's
+    /// budget; reports once when they do not.
     fn room_for(&mut self, n: usize, span: Option<Span>) -> bool {
         let max = self.opts.max_instances.unwrap_or(MAX_INSTANCES);
-        if self.instances.len().saturating_add(n) <= max {
+        let used = self.instances.len().saturating_add(self.loop_blocks);
+        if used.saturating_add(n) <= max {
             return true;
         }
         if !self.instance_limit_reported {
@@ -1436,7 +1444,9 @@ impl<'a> Elab<'a> {
             self.diag(
                 Code::ElabLimit,
                 span,
-                format!("design has more than {max} instances; later instances are not elaborated"),
+                format!(
+                    "design has more than {max} instances and generate blocks; later ones are not elaborated"
+                ),
             );
         }
         false

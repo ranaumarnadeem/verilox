@@ -32,7 +32,8 @@ pub struct Options {
     pub tops: Vec<String>,
     /// Treat undefined modules as black-box cells instead of errors.
     pub blackbox_unknown: bool,
-    /// Most instances the design may have; `None` for 2^20.
+    /// Most instances the design may have, counting each generate block a
+    /// loop creates; `None` for 2^20.
     pub max_instances: Option<usize>,
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -331,6 +332,7 @@ pub fn preprocess(db: &mut SourceDb, main: FileId, options: &Options) -> Preproc
         cond_depth: 0,
         defer_lex: 0,
         pending_lex: Vec::new(),
+        pending_at: HashMap::default(),
         expanded_tokens: 0,
         budget_reported: false,
         generated_full: false,
@@ -430,13 +432,38 @@ struct Pp<'a> {
     event_token: Option<usize>,
     cond_depth: usize,
     defer_lex: usize,
-    pending_lex: Vec<Diagnostic>,
+    /// Lexer diagnostics held back inside macro arguments, in lexing order,
+    /// with the span of their token; `None` once released.
+    pending_lex: Vec<Option<(Span, Diagnostic)>>,
+    /// Slots of `pending_lex` by the span of the token they were lexed with.
+    pending_at: HashMap<Span, Vec<usize>, BuildHasherDefault<SpanHasher>>,
     expanded_tokens: usize,
     budget_reported: bool,
     generated_full: bool,
     input_bytes: usize,
     /// Argument tokens the last substitution copied into its output.
     copied: usize,
+}
+
+/// Multiplicative hasher for span keys, which every emitted token looks up.
+#[derive(Default)]
+struct SpanHasher(u64);
+
+impl Hasher for SpanHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u32(u32::from(b));
+        }
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(n)).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+
+    // The multiplication leaves the low bits weak; the table indexes by them.
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
 }
 
 fn is_name(kind: SyntaxKind) -> bool {
@@ -488,15 +515,17 @@ impl Pp<'_> {
     }
 
     fn emit(&mut self, raw: Raw, role: Role) {
-        if !self.pending_lex.is_empty() && !matches!(role, Role::Inactive | Role::MacroUse) {
-            let span = raw.tok.span;
-            let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_lex)
-                .into_iter()
-                .partition(|d| {
-                    d.span.file == span.file && d.span.start >= span.start && d.span.end <= span.end
-                });
-            self.diags.extend(now);
-            self.pending_lex = later;
+        if !self.pending_at.is_empty() && !matches!(role, Role::Inactive | Role::MacroUse) {
+            if let Some(slots) = self.pending_at.remove(&raw.tok.span) {
+                for i in slots {
+                    if let Some((_, d)) = self.pending_lex.get_mut(i).and_then(Option::take) {
+                        self.diags.push(d);
+                    }
+                }
+                if self.pending_at.is_empty() && self.defer_lex == 0 {
+                    self.pending_lex.clear();
+                }
+            }
         }
         self.out.push(PpToken {
             kind: raw.tok.kind,
@@ -537,14 +566,35 @@ impl Pp<'_> {
     /// Lexer errors are dropped in inactive text. Inside macro arguments they
     /// wait until their token is compiled, since an `` `ifdef`` in the
     /// arguments may still make it inactive.
-    fn lex_diags(&mut self, diags: Vec<Diagnostic>, inactive: bool) {
+    fn lex_diags(&mut self, tok: Token, diags: Vec<Diagnostic>, inactive: bool) {
         if inactive {
             return;
         }
-        if self.defer_lex > 0 {
-            self.pending_lex.extend(diags);
-        } else {
+        if self.defer_lex == 0 {
             self.diags.extend(diags);
+            return;
+        }
+        for d in diags {
+            let slots = self.pending_at.entry(tok.span).or_default();
+            slots.push(self.pending_lex.len());
+            self.pending_lex.push(Some((tok.span, d)));
+        }
+    }
+
+    /// Reports the held-back lexer diagnostics from slot `mark` on.
+    fn release_from(&mut self, mark: usize) {
+        let tail = self.pending_lex.split_off(mark.min(self.pending_lex.len()));
+        for (span, d) in tail.into_iter().flatten() {
+            if let Some(slots) = self.pending_at.get_mut(&span) {
+                slots.retain(|&i| i < mark);
+                if slots.is_empty() {
+                    self.pending_at.remove(&span);
+                }
+            }
+            self.diags.push(d);
+        }
+        if self.pending_at.is_empty() {
+            self.pending_lex.clear();
         }
     }
 
@@ -562,7 +612,7 @@ impl Pp<'_> {
                 Source::File { lexer } => {
                     let tok = lexer.next_token(self.db.file(lexer.file()).text(), version);
                     let diags = lexer.take_diagnostics();
-                    self.lex_diags(diags, inactive);
+                    self.lex_diags(tok, diags, inactive);
                     if tok.kind == SyntaxKind::Eof {
                         self.sources.pop();
                         continue;
@@ -590,7 +640,7 @@ impl Pp<'_> {
             Source::File { lexer } => {
                 let tok = lexer.next_token(self.db.file(lexer.file()).text(), version);
                 let diags = lexer.take_diagnostics();
-                self.lex_diags(diags, inactive);
+                self.lex_diags(tok, diags, inactive);
                 (tok.kind != SyntaxKind::Eof).then_some(Raw { tok, exp: None })
             }
             Source::Tokens { toks, pos, .. } => {
@@ -1289,13 +1339,8 @@ impl Pp<'_> {
                 .flatten()
                 .any(|r| r.kind() == SyntaxKind::Directive)
         });
-        if !conditional {
-            let now = self.pending_lex.split_off(mark.min(self.pending_lex.len()));
-            if self.defer_lex > 0 {
-                self.pending_lex.extend(now);
-            } else {
-                self.diags.extend(now);
-            }
+        if !conditional && self.defer_lex == 0 {
+            self.release_from(mark);
         }
         result
     }

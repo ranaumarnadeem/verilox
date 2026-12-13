@@ -1,9 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_main]
 
+use std::fmt::Write;
+
 use libfuzzer_sys::fuzz_target;
 use verilox_span::SourceDb;
-use verilox_syntax::{parse, preprocess, Options, ParseOptions};
+use verilox_syntax::{parse, preprocess, Options, ParseOptions, SyntaxNode};
+
+/// The tree's shape, linear in its size; `{:#?}` indents by depth.
+fn dump(node: &SyntaxNode, out: &mut String) {
+    let _ = write!(out, "({:?}@{:?}", node.kind(), node.text_range());
+    for child in node.children_with_tokens() {
+        if let Some(n) = child.as_node() {
+            dump(n, out);
+        } else if let Some(t) = child.as_token() {
+            let _ = write!(out, " {:?}@{:?}", t.kind(), t.text_range());
+        }
+    }
+    out.push(')');
+}
 
 fn run(src: &str) -> String {
     let mut db = SourceDb::new();
@@ -28,7 +43,8 @@ fn run(src: &str) -> String {
             stream,
             "syntax tree text differs from the token stream (strict: {strict})"
         );
-        out = format!("{out}{:#?}\n{:?}\n", tree.syntax(), tree.diagnostics);
+        dump(&tree.syntax(), &mut out);
+        let _ = writeln!(out, "\n{:?}", tree.diagnostics);
     }
     out
 }
