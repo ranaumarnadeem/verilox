@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "string escapes: newline, tab, backslash, quote, \\v \\f \\a, octal and hex"
+input_file: tests/fixtures/lex/string_escapes.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: string escapes: newline, tab, backslash, quote, \\v \\f \\a, octal and hex"
+3:1 LineComment "// @lrm: 5.9"
+4:1 KwModule "module"
+4:8 Ident "m"
+4:9 Semi ";"
+5:3 KwLocalparam "localparam"
+5:14 KwString "string"
+5:21 Ident "S"
+5:23 Eq "="
+5:25 StringLiteral "\"\\n\\t\\\\\\\"\\v\\f\\a\\101\\x41\""
+5:49 Semi ";"
+6:1 KwEndmodule "endmodule"

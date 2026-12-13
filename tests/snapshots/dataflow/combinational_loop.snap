@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: loop_p and loop_q drive each other through continuous assigns (loop_p -> loop_q -> loop_p)
+input_file: tests/fixtures/dataflow/combinational_loop.sv
+---
+== diagnostics ==
+W-COMB-LOOP 9:10 combinational loop through 'top.loop_p', 'top.loop_q'
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.loop_p
+top.y
+  comb assign @11:10 <- top.loop_q
+top.loop_p
+  comb assign @9:10 <- (top.a & top.loop_q)
+  read by top.loop_q
+top.loop_q
+  comb assign @10:10 <- ~top.loop_p
+  read by top.y, top.loop_p
+-- cones --
+fan-out of top.a: top.y
+fan-in of top.y: top.a

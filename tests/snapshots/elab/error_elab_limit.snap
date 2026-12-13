@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an instance array over 65536 elements is an error and none of its instances are built
+input_file: tests/fixtures/elab/error_elab_limit.sv
+---
+== diagnostics ==
+E-ELAB-LIMIT 12:10 instance array [0:199999] has 200000 elements, more than 65536
+== output ==
+top (module top)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1

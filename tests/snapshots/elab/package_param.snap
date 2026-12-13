@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: package localparam and typedef used in port widths through scoped names
+input_file: tests/fixtures/elab/package_param.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: p::word_t
+  port output y: logic[11:0]
+  net a: p::word_t width 12
+  var y: logic[11:0] width 12
+-- specializations --
+top: 1

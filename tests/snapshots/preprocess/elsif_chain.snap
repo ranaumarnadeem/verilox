@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "only the first true `elsif branch is taken even if later ones are true"
+input_file: tests/fixtures/preprocess/elsif_chain.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam int P = 2;
+endmodule
+-- expansions --
+16:22 `PICK defined 9:11: 2

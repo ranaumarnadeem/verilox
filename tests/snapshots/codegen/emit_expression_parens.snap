@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: normalized emitter keeps the parentheses that precedence and associativity need (keep_*) and drops the rest (drop_*)
+input_file: tests/fixtures/codegen/emit_expression_parens.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic [7:0] a, b, c, input logic s, output logic [7:0] keep_sum_in_mul, drop_mul_in_sum, keep_sub_on_right, keep_cond_in_cond, output logic drop_cmp_in_and);
+  assign keep_sum_in_mul = (a + b) * c;
+  assign drop_mul_in_sum = a + b * c;
+  assign keep_sub_on_right = a - (b - c);
+  assign keep_cond_in_cond = (s ? a : b) ? c : a;
+  assign drop_cmp_in_and = a == b && b != c;
+endmodule

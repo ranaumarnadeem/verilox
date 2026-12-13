@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a zero replication inside a concatenation adds no bits, so the concatenation keeps the width and value of its other operands"
+input_file: tests/fixtures/elab/replication_zero.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param N = 0
+  localparam P = 8'd165
+  localparam W = 8
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  port output z: logic[8:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var z: logic[8:0] width 9
+-- specializations --
+top N=0: 1

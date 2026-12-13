@@ -1,0 +1,119 @@
+{
+  "fixture": "elab/port_width_mismatch",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "y_ok"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "y_ok",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {},
+      "path": "top.u_bad",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {},
+      "path": "top.u_ok",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

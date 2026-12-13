@@ -1,0 +1,11 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a macro name inside a string literal is not expanded
+input_file: tests/fixtures/preprocess/macro_not_expanded_in_string.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam string S = "`NAME stays literal";
+endmodule

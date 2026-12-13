@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "pkt_t is 14 bits with h.op at [13:11], h.v at [10], data at [9:2], crc at [1:0]"
+input_file: tests/fixtures/elab/nested_struct_widths.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam K = 14'd11926
+  localparam K_OP = 3'b101
+  localparam K_V = 1'b1
+  localparam K_DATA = 8'd165
+  localparam K_CRC = 2'b10
+  port input p: pkt_t
+  port output op: logic[2:0]
+  port output data: logic[7:0]
+  net p: pkt_t width 14
+  var op: logic[2:0] width 3
+  var data: logic[7:0] width 8
+-- specializations --
+top: 1

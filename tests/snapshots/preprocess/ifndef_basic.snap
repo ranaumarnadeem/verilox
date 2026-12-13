@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`ifndef with and without an else branch"
+input_file: tests/fixtures/preprocess/ifndef_basic.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic a;
+  logic b;
+endmodule

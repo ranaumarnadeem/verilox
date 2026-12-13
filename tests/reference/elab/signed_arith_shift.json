@@ -1,0 +1,72 @@
+{
+  "fixture": "elab/signed_arith_shift",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "MIX": "12'd60",
+        "S": "-8'sd16",
+        "SA": "8'd252",
+        "SL": "8'd60",
+        "U": "8'd240",
+        "UA": "8'd60",
+        "WIDE": "12'd4092"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "s"
+        },
+        {
+          "direction": "In",
+          "name": "u"
+        },
+        {
+          "direction": "Out",
+          "name": "ys"
+        },
+        {
+          "direction": "Out",
+          "name": "yu"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "s",
+          "signed": true,
+          "type": "logic signed[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "u",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "ys",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "yu",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

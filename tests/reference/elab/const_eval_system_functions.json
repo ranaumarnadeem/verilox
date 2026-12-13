@@ -1,0 +1,29 @@
+{
+  "fixture": "elab/const_eval_system_functions",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "B_ARR": "12",
+        "B_INT": "32",
+        "B_PACK": "15",
+        "B_S": "7",
+        "C0": "0",
+        "C1": "0",
+        "C8": "3",
+        "C9": "4",
+        "CBIG": "64",
+        "CNEG": "32"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

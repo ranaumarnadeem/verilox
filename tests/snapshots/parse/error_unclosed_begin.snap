@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "begin without end is reported at endmodule, not at end of file"
+input_file: tests/fixtures/parse/error_unclosed_begin.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 9:1 expected 'end', found 'endmodule'
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    AlwaysConstruct `always_comb begin y = a;`
+      SeqBlock `begin y = a;`
+        AssignStmt `y = a;`
+          NameExpr `y`
+          NameExpr `a`

@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: parameter port list where later items omit the parameter keyword
+input_file: tests/fixtures/parse/param_list_implicit_keyword.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList
+      ParamDecl `int W = 8, X = 2`
+        DataType `int`
+        ParamAssign `W = 8`
+          Name `W`
+          LiteralExpr `8`
+        ParamAssign `X = 2`
+          Name `X`
+          LiteralExpr `2`
+      ParamDecl `parameter type T = int`
+        ParamAssign `T = int`
+          Name `T`
+          DataType `int`
+      ParamDecl `localparam int Z = W * X`
+        DataType `int`
+        ParamAssign `Z = W * X`
+          Name `Z`
+          BinaryExpr `W * X`
+            NameExpr `W`
+            NameExpr `X`
+    PortList `()`

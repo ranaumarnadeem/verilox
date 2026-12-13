@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "immediate assertion inside always_comb is skipped, the assignment kept"
+input_file: tests/fixtures/parse/verif_skip_immediate_assert.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 9:5 skipped immediate assertion
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [1:0] s, output logic y)`
+      AnsiPort `input logic [1:0] s`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    AlwaysConstruct
+      SeqBlock
+        AssignStmt `y = s[0];`
+          NameExpr `y`
+          SelectExpr `s[0]`
+            NameExpr `s`
+            LiteralExpr `0`
+        VerifSkip `assert (s != 2'b11) else $error("illegal select");`

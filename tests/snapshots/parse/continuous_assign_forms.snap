@@ -1,0 +1,42 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "continuous assigns with delay, strength and several targets"
+input_file: tests/fixtures/parse/continuous_assign_forms.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input wire a, b, output wire y0, y1, y2, y3)`
+      AnsiPort `input wire a`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output wire y0`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+      AnsiPort `y2`
+        Name `y2`
+      AnsiPort `y3`
+        Name `y3`
+    ContinuousAssign `assign #1 y0 = a;`
+      DelayControl `#1`
+        LiteralExpr `1`
+      AssignItem `y0 = a`
+        NameExpr `y0`
+        NameExpr `a`
+    ContinuousAssign `assign (strong0, weak1) y1 = b;`
+      Strength `(strong0, weak1)`
+      AssignItem `y1 = b`
+        NameExpr `y1`
+        NameExpr `b`
+    ContinuousAssign `assign y2 = a, y3 = b;`
+      AssignItem `y2 = a`
+        NameExpr `y2`
+        NameExpr `a`
+      AssignItem `y3 = b`
+        NameExpr `y3`
+        NameExpr `b`

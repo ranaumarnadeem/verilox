@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: wildcard equality ==? and inequality !=?
+input_file: tests/fixtures/parse/wildcard_equality.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [3:0] a, output logic y0, y1)`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic y0`
+        DataType `logic`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+    ContinuousAssign `assign y0 = a ==? 4'b1??0;`
+      AssignItem `y0 = a ==? 4'b1??0`
+        NameExpr `y0`
+        BinaryExpr `a ==? 4'b1??0`
+          NameExpr `a`
+          LiteralExpr `4'b1??0`
+    ContinuousAssign `assign y1 = a !=? 4'bx01z;`
+      AssignItem `y1 = a !=? 4'bx01z`
+        NameExpr `y1`
+        BinaryExpr `a !=? 4'bx01z`
+          NameExpr `a`
+          LiteralExpr `4'bx01z`

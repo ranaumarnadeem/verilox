@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`__FILE__ expands to the file name, `__LINE__ to the current line (6)"
+input_file: tests/fixtures/preprocess/file_line_macros.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam string F = "preprocess/file_line_macros.sv";
+  localparam int L = 6;
+endmodule
+-- expansions --
+5:25 `__FILE__ predefined: "preprocess/file_line_macros.sv"
+6:25 `__LINE__ predefined: 6

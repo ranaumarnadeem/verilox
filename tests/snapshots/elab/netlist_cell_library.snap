@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "NAND2X1 and INVX1 come from the -v library, so they elaborate as modules; unused BUFX1 is not a top"
+input_file: tests/fixtures/elab/netlist_cell_library.v
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net a: logic width 1
+  net b: logic width 1
+  net y: logic width 1
+  net n1: logic width 1
+top.u1 (module NAND2X1)
+  port input A: logic
+  port input B: logic
+  port output Y: logic
+  net A: logic width 1
+  net B: logic width 1
+  net Y: logic width 1
+top.u2 (module INVX1)
+  port input A: logic
+  port output Y: logic
+  net A: logic width 1
+  net Y: logic width 1
+-- specializations --
+top: 1
+NAND2X1: 1
+INVX1: 1

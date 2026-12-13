@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "8'd300 does not fit in 8 bits: warns and keeps the low bits, 300 - 256 = 44 (8'h2C)"
+input_file: tests/fixtures/elab/literal_truncation.sv
+---
+== diagnostics ==
+W-LITERAL-TRUNC 8:30 literal 8'd300 does not fit in 8 bits
+== output ==
+top (module top)
+  localparam P = 8'd44
+  localparam Q = 8'd255
+  port output y: logic[7:0]
+  port output z: logic[7:0]
+  var y: logic[7:0] width 8
+  var z: logic[7:0] width 8
+-- specializations --
+top: 1

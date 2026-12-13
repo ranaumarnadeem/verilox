@@ -1,0 +1,11 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: normalized emitter rewrites non-ANSI ports as an ANSI header
+input_file: tests/fixtures/codegen/emit_nonansi_to_ansi.v
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input [3:0] a, output [3:0] y);
+  assign y = a;
+endmodule

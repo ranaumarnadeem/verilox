@@ -1,0 +1,38 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "system identifiers, time literals and string escapes"
+input_file: tests/fixtures/lex/system_and_time.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: system identifiers, time literals and string escapes"
+3:1 LineComment "// @lrm: 5.6.3, 5.8, 5.9, 22.7"
+4:1 Directive "`timescale"
+4:12 TimeLiteral "1ns"
+4:15 Slash "/"
+4:16 TimeLiteral "1ps"
+5:1 KwModule "module"
+5:8 Ident "m"
+5:9 Semi ";"
+6:3 KwLocalparam "localparam"
+6:14 KwInt "int"
+6:18 Ident "W"
+6:20 Eq "="
+6:22 SystemIdent "$clog2"
+6:28 LParen "("
+6:29 IntLiteral "256"
+6:32 RParen ")"
+6:33 Semi ";"
+7:3 KwInitial "initial"
+7:11 Hash "#"
+7:12 TimeLiteral "10ns"
+7:17 SystemIdent "$display"
+7:25 LParen "("
+7:26 StringLiteral "\"w=%0d\\tdone\\n\""
+7:41 Comma ","
+7:43 Ident "W"
+7:44 RParen ")"
+7:45 Semi ";"
+8:1 KwEndmodule "endmodule"

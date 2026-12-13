@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "under `begin_keywords \"1364-2005\", logic and bit are ordinary identifiers"
+input_file: tests/fixtures/lex/begin_keywords_2005.v
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: under `begin_keywords \"1364-2005\", logic and bit are ordinary identifiers"
+3:1 LineComment "// @lrm: 22.14, 5.6.2"
+4:1 Directive "`begin_keywords"
+4:17 StringLiteral "\"1364-2005\""
+5:1 KwModule "module"
+5:8 Ident "m"
+5:10 LParen "("
+5:11 KwInput "input"
+5:17 KwWire "wire"
+5:22 Ident "logic"
+5:27 Comma ","
+5:29 KwOutput "output"
+5:36 KwWire "wire"
+5:41 Ident "bit"
+5:44 RParen ")"
+5:45 Semi ";"
+6:3 KwAssign "assign"
+6:10 Ident "bit"
+6:14 Eq "="
+6:16 Ident "logic"
+6:21 Semi ";"
+7:1 KwEndmodule "endmodule"
+8:1 Directive "`end_keywords"

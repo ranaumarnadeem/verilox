@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a macro that expands to itself is detected instead of looping
+input_file: tests/fixtures/preprocess/error_macro_recursion.sv
+---
+== diagnostics ==
+E-MACRO-RECURSION 6:14 macro 'LOOP' expands to itself
+  note: 8:22 in expansion of macro 'LOOP'
+== output ==
+module m;
+  localparam int P = + 1;
+endmodule
+-- expansions --
+8:22 `LOOP defined 6:9: + 1

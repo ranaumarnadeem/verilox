@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a non-ASCII character in code is an error, the rest of the line still lexes"
+input_file: tests/fixtures/lex/error_unexpected_char.sv
+---
+== diagnostics ==
+E-UNEXPECTED-CHAR 7:16 unexpected character '§' (U+00A7)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: a non-ASCII character in code is an error, the rest of the line still lexes"
+3:1 LineComment "// @lrm: 5.3"
+4:1 LineComment "// @expect: error"
+5:1 LineComment "// @diag: E-UNEXPECTED-CHAR"
+6:1 KwModule "module"
+6:8 Ident "m"
+6:10 LParen "("
+6:11 KwInput "input"
+6:17 KwLogic "logic"
+6:23 Ident "a"
+6:24 Comma ","
+6:26 KwOutput "output"
+6:33 KwLogic "logic"
+6:39 Ident "y"
+6:40 RParen ")"
+6:41 Semi ";"
+7:3 KwAssign "assign"
+7:10 Ident "y"
+7:12 Eq "="
+7:14 Ident "a"
+7:16 Unknown "§"
+7:18 IntLiteral "1"
+7:19 IntegerBase "'b"
+7:21 BasedDigits "1"
+7:22 Semi ";"
+8:1 KwEndmodule "endmodule"

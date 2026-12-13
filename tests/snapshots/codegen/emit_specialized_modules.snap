@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "leaf used twice with W=4 and once with W=8 is emitted as two modules, one per specialization"
+input_file: tests/fixtures/codegen/emit_specialized_modules.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [3:0] a4, input logic [7:0] a8, output logic [3:0] y4_first, output logic [3:0] y4_second, output logic [7:0] y8);
+  leaf__W_4 u_w4_first (.a(a4), .y(y4_first));
+  leaf__W_4 u_w4_second (.a(a4), .y(y4_second));
+  leaf__W_8 u_w8 (.a(a8), .y(y8));
+endmodule
+
+module leaf__W_4 (input logic [3:0] a, output logic [3:0] y);
+  localparam int W = 4;
+  assign y = ~a;
+endmodule
+
+module leaf__W_8 (input logic [7:0] a, output logic [7:0] y);
+  localparam int W = 8;
+  assign y = ~a;
+endmodule

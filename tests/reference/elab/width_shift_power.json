@@ -1,0 +1,70 @@
+{
+  "fixture": "elab/width_shift_power",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "POW": "8'd1",
+        "POW_W": "4",
+        "S": "2'b10",
+        "SHL": "8'd1",
+        "SHL_W": "4"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "s"
+        },
+        {
+          "direction": "Out",
+          "name": "y_pow"
+        },
+        {
+          "direction": "Out",
+          "name": "y_shl"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "s",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "y_pow",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "y_shl",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

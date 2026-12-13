@@ -1,0 +1,61 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a connection as wide as a two-dimensional instance array is split with the leftmost dimension outermost and each dimension from its left bound, so u[0][2] gets the leftmost bits; u[1][0].o reaches one instance"
+input_file: tests/fixtures/dataflow/instance_array_2d.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u[0][2].i, top.u[0][1].i, top.u[0][0].i, top.u[1][2].i, top.u[1][1].i, top.u[1][0].i
+top.y
+  [7:6] comb connection @10:29 <- top.u[0][0].o
+  [9:8] comb connection @10:29 <- top.u[0][1].o
+  [11:10] comb connection @10:29 <- top.u[0][2].o
+  [1:0] comb connection @10:29 <- top.u[1][0].o
+  [3:2] comb connection @10:29 <- top.u[1][1].o
+  [5:4] comb connection @10:29 <- top.u[1][2].o
+top.z
+  comb assign @11:10 <- top.u[1][0].o
+top.u[0][0].i
+  comb connection @10:22 <- top.a[7:6]
+  read by top.u[0][0].o
+top.u[0][0].o
+  comb assign @6:10 <- top.u[0][0].i
+  read by top.y
+top.u[0][1].i
+  comb connection @10:22 <- top.a[9:8]
+  read by top.u[0][1].o
+top.u[0][1].o
+  comb assign @6:10 <- top.u[0][1].i
+  read by top.y
+top.u[0][2].i
+  comb connection @10:22 <- top.a[11:10]
+  read by top.u[0][2].o
+top.u[0][2].o
+  comb assign @6:10 <- top.u[0][2].i
+  read by top.y
+top.u[1][0].i
+  comb connection @10:22 <- top.a[1:0]
+  read by top.u[1][0].o
+top.u[1][0].o
+  comb assign @6:10 <- top.u[1][0].i
+  read by top.y, top.z
+top.u[1][1].i
+  comb connection @10:22 <- top.a[3:2]
+  read by top.u[1][1].o
+top.u[1][1].o
+  comb assign @6:10 <- top.u[1][1].i
+  read by top.y
+top.u[1][2].i
+  comb connection @10:22 <- top.a[5:4]
+  read by top.u[1][2].o
+top.u[1][2].o
+  comb assign @6:10 <- top.u[1][2].i
+  read by top.y
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a

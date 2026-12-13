@@ -1,0 +1,11 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: passing more arguments than the macro declares is an error
+input_file: tests/fixtures/preprocess/error_macro_arg_count.sv
+---
+== diagnostics ==
+E-MACRO-ARGS 8:22 macro 'ADD' takes 2 arguments, 3 given
+== output ==
+module m;
+  localparam int P = ;
+endmodule

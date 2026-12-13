@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`timescale is recorded with its location and applies to following modules"
+input_file: tests/fixtures/preprocess/timescale_directive.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module a;
+endmodule
+module b;
+endmodule
+-- directives --
+4:1 timescale 1ns / 1ps; applies from 'module' at 5:1
+7:1 timescale 10us / 100ns; applies from 'module' at 8:1

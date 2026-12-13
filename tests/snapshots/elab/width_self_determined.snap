@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a + b inside {} is self-determined at 8 bits, so the carry kept by the 9-bit context is lost"
+input_file: tests/fixtures/elab/width_self_determined.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam A = 8'd255
+  localparam B = 8'd1
+  localparam CTX = 9'd256
+  localparam CAT = 9'd0
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port output sum_ctx: logic[8:0]
+  port output sum_cat: logic[8:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  var sum_ctx: logic[8:0] width 9
+  var sum_cat: logic[8:0] width 9
+-- specializations --
+top: 1

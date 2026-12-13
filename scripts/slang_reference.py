@@ -5,10 +5,12 @@ elaborate it with slang and write a canonical JSON description to
 tests/reference/elab/<name>.json:
 
   - every instance (modules and interfaces): path, definition, kind
-  - resolved parameter values
+  - resolved parameter values of each instance (genvars and generate-block
+    parameters excluded)
   - ports with directions
-  - every net and variable with its type, width and signedness,
-    named relative to its instance (generate scopes included)
+  - every net and variable with its type, width and signedness, plus the
+    unpacked dimension sizes for unpacked arrays, named relative to its
+    instance (generate scopes included)
   - every instantiated generate scope, relative to its instance
   - black-box instances (with @blackbox)
 
@@ -39,7 +41,7 @@ DIRECTIVE = re.compile(r"^\s*//\s*@(\w+)\s*(?::\s*(.*))?$")
 
 
 def header(src: str) -> dict:
-    h = {"define": [], "include": []}
+    h = {"define": [], "include": [], "library": []}
     for line in src.splitlines():
         s = line.strip()
         if not s:
@@ -50,7 +52,7 @@ def header(src: str) -> dict:
         if not m:
             continue
         key, val = m.group(1), (m.group(2) or "").strip()
-        if key in ("define", "include"):
+        if key in ("define", "include", "library"):
             h[key].append(val)
         else:
             h[key] = val or True
@@ -61,6 +63,8 @@ def compile_fixture(path: Path, h: dict):
     args = ["slang", str(path), "--std=1800-2023"]
     for inc in h["include"]:
         args += ["-I", str(path.parent / inc)]
+    for lib in h["library"]:
+        args += ["-v", str(path.parent / lib)]
     for d in h["define"]:
         args += ["-D", d]
     if h.get("top") not in (None, "auto"):
@@ -83,8 +87,29 @@ def rel(sym, inst_path: str) -> str:
     return p[len(inst_path) + 1:] if p.startswith(inst_path + ".") else p
 
 
-def type_info(t) -> dict:
-    return {"type": str(t), "width": int(t.bitWidth), "signed": bool(t.isSigned)}
+def param_value(v) -> str:
+    text = str(v)
+    # str() abbreviates integers with more than 128 active bits ("...e22").
+    if "..." in text and isinstance(v.value, pyslang.SVInt):
+        text = v.value.toString(pyslang.LiteralBase.Hex, True)
+    return text
+
+
+def type_info(sym) -> dict:
+    t = sym.type
+    # slang gives unpacked arrays 0 bits and no signedness, so describe the
+    # packed element and list the unpacked dimensions separately.
+    dims = []
+    elem = t.canonicalType
+    while elem.isUnpackedArray:
+        if elem.kind != ast.SymbolKind.FixedSizeUnpackedArrayType:
+            raise RuntimeError(f"{sym.hierarchicalPath}: unsupported unpacked array type {t}")
+        dims.append(int(elem.range.width))
+        elem = elem.elementType.canonicalType
+    info = {"type": str(t), "width": int(elem.bitWidth), "signed": bool(elem.isSigned)}
+    if dims:
+        info["unpacked"] = dims
+    return info
 
 
 def describe_instance(inst, instances: list) -> None:
@@ -106,28 +131,40 @@ def describe_instance(inst, instances: list) -> None:
     rec["scopes"].sort()
 
 
-def walk(scope, inst_path: str, rec: dict, instances: list) -> None:
+def walk_array(array, instances: list) -> None:
+    """Instances of an instance array; a multidimensional array nests arrays."""
+    for el in array:
+        if el.kind == ast.SymbolKind.Instance:
+            describe_instance(el, instances)
+        elif el.kind == ast.SymbolKind.InstanceArray:
+            walk_array(el, instances)
+
+
+def walk(scope, inst_path: str, rec: dict, instances: list, in_generate: bool = False) -> None:
     K = ast.SymbolKind
     for m in scope:
         k = m.kind
+        # Parameters declared in generate blocks, and the localparam slang
+        # gives each loop iteration for its genvar, belong to the block, not
+        # to the instance.
         if k == K.Parameter:
-            rec["params"][m.name] = str(m.value)
+            if not in_generate:
+                rec["params"][m.name] = param_value(m.value)
         elif k == K.TypeParameter:
-            rec["params"][m.name] = "type " + str(m.targetType.type)
+            if not in_generate:
+                rec["params"][m.name] = "type " + str(m.targetType.type)
         elif k == K.Port:
             rec["ports"].append({"name": m.name, "direction": str(m.direction).split(".")[-1]})
         elif k == K.InterfacePort:
             rec["ports"].append({"name": m.name, "direction": "Interface"})
         elif k in (K.Variable, K.Net):
             item = {"name": rel(m, inst_path), "kind": "net" if k == K.Net else "var"}
-            item.update(type_info(m.type))
+            item.update(type_info(m))
             rec["signals"].append(item)
         elif k == K.Instance:
             describe_instance(m, instances)
         elif k == K.InstanceArray:
-            for el in m:
-                if el.kind == K.Instance:
-                    describe_instance(el, instances)
+            walk_array(m, instances)
         elif k == K.UninstantiatedDef:
             instances.append({
                 "path": inst_path + "." + m.name,
@@ -137,12 +174,12 @@ def walk(scope, inst_path: str, rec: dict, instances: list) -> None:
         elif k == K.GenerateBlock:
             if not m.isUninstantiated:
                 rec["scopes"].append(rel(m, inst_path))
-                walk(m, inst_path, rec, instances)
+                walk(m, inst_path, rec, instances, True)
         elif k == K.GenerateBlockArray:
             for blk in m:
                 if blk.kind == K.GenerateBlock and not blk.isUninstantiated:
                     rec["scopes"].append(rel(blk, inst_path))
-                    walk(blk, inst_path, rec, instances)
+                    walk(blk, inst_path, rec, instances, True)
 
 
 def reference(path: Path) -> dict:

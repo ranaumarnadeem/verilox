@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: nested concatenation and replication
+input_file: tests/fixtures/parse/concat_replication.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `input logic c`
+        DataType `logic`
+        Name `c`
+      AnsiPort `output logic [15:0] y`
+        DataType `logic [15:0]`
+          PackedDim `[15:0]`
+            LiteralExpr `15`
+            LiteralExpr `0`
+        Name `y`
+    ContinuousAssign `assign y = {a, {2{b[1:0]}}, {4{c}}, {{1'b0, c}, 2'b11}};`
+      AssignItem `y = {a, {2{b[1:0]}}, {4{c}}, {{1'b0, c}, 2'b11}}`
+        NameExpr `y`
+        ConcatExpr `{a, {2{b[1:0]}}, {4{c}}, {{1'b0, c}, 2'b11}}`
+          NameExpr `a`
+          ReplicationExpr `{2{b[1:0]}}`
+            LiteralExpr `2`
+            ConcatExpr `{b[1:0]}`
+              SelectExpr `b[1:0]`
+                NameExpr `b`
+                LiteralExpr `1`
+                LiteralExpr `0`
+          ReplicationExpr `{4{c}}`
+            LiteralExpr `4`
+            ConcatExpr `{c}`
+              NameExpr `c`
+          ConcatExpr `{{1'b0, c}, 2'b11}`
+            ConcatExpr `{1'b0, c}`
+              LiteralExpr `1'b0`
+              NameExpr `c`
+            LiteralExpr `2'b11`

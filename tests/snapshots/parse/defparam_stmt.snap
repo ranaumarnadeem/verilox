@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: defparam with a hierarchical target
+input_file: tests/fixtures/parse/defparam_stmt.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl `module leaf; parameter W = 1; endmodule`
+    Name `leaf`
+    ParamDecl `parameter W = 1;`
+      ParamAssign `W = 1`
+        Name `W`
+        LiteralExpr `1`
+  ModuleDecl `module top; leaf u0 (); defparam u0.W = 8; endmodule`
+    Name `top`
+    Instantiation `leaf u0 ();`
+      TypeName `leaf`
+      HierInstance `u0 ()`
+        Name `u0`
+        ArgList `()`
+    DefparamDecl `defparam u0.W = 8;`
+      DefparamAssign `u0.W = 8`
+        MemberExpr `u0.W`
+          NameExpr `u0`
+          Name `W`
+        LiteralExpr `8`

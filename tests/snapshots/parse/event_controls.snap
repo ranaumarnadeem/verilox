@@ -1,0 +1,69 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "edge lists with or and commas, edge keyword, @*, @(*) and iff"
+input_file: tests/fixtures/parse/event_controls.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `rst_n`
+        Name `rst_n`
+      AnsiPort `en`
+        Name `en`
+      AnsiPort `a`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic q0`
+        DataType `logic`
+        Name `q0`
+      AnsiPort `q1`
+        Name `q1`
+      AnsiPort `q2`
+        Name `q2`
+      AnsiPort `q3`
+        Name `q3`
+    AlwaysConstruct `always @(posedge clk or negedge rst_n) q0 <= a;`
+      TimingStmt `@(posedge clk or negedge rst_n) q0 <= a;`
+        EventControl `@(posedge clk or negedge rst_n)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+          EventExpr `negedge rst_n`
+            NameExpr `rst_n`
+        AssignStmt `q0 <= a;`
+          NameExpr `q0`
+          NameExpr `a`
+    AlwaysConstruct `always @(posedge clk, negedge rst_n) q1 <= b;`
+      TimingStmt `@(posedge clk, negedge rst_n) q1 <= b;`
+        EventControl `@(posedge clk, negedge rst_n)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+          EventExpr `negedge rst_n`
+            NameExpr `rst_n`
+        AssignStmt `q1 <= b;`
+          NameExpr `q1`
+          NameExpr `b`
+    AlwaysConstruct `always @(edge a) q2 <= b;`
+      TimingStmt `@(edge a) q2 <= b;`
+        EventControl `@(edge a)`
+          EventExpr `edge a`
+            NameExpr `a`
+        AssignStmt `q2 <= b;`
+          NameExpr `q2`
+          NameExpr `b`
+    AlwaysConstruct `always @(posedge clk iff en) q3 <= a;`
+      TimingStmt `@(posedge clk iff en) q3 <= a;`
+        EventControl `@(posedge clk iff en)`
+          EventExpr `posedge clk iff en`
+            NameExpr `clk`
+            NameExpr `en`
+        AssignStmt `q3 <= a;`
+          NameExpr `q3`
+          NameExpr `a`

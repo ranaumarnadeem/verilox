@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "200-bit parameter arithmetic: carry out of bit 199, borrow, multiply and divide past 64 bits"
+input_file: tests/fixtures/elab/const_eval_wide.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam ONE = 200'h1
+  localparam TOP = 200'h80000000000000000000000000000000000000000000000000
+  localparam WRAP = 200'h0
+  localparam CARRY = 201'h100000000000000000000000000000000000000000000000000
+  localparam ALL1 = 200'hffffffffffffffffffffffffffffffffffffffffffffffffff
+  localparam PROD = 200'h400000000000000000000000000000000000000000000000
+  localparam QUOT = 200'h2000000000000
+  port output y: logic[199:0]
+  var y: logic[199:0] width 200
+-- specializations --
+top: 1

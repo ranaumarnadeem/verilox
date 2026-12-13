@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ".* binds a, b, cin and sum to same-named signals; u1's explicit .sum and .cin take precedence"
+input_file: tests/fixtures/elab/port_dot_star_resolution.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port output sum: logic[8:0]
+  port output sum2: logic[8:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  var sum: logic[8:0] width 9
+  var sum2: logic[8:0] width 9
+  var cin: logic width 1
+top.u0 (module adder)
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port input cin: logic
+  port output sum: logic[8:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  net cin: logic width 1
+  var sum: logic[8:0] width 9
+top.u1 (module adder)
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port input cin: logic
+  port output sum: logic[8:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  net cin: logic width 1
+  var sum: logic[8:0] width 9
+-- specializations --
+top: 1
+adder: 2

@@ -1,0 +1,64 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "anonymous enum, explicit base type, name ranges"
+input_file: tests/fixtures/parse/enum_forms.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `enum {RED, GREEN, BLUE} color;`
+      DataType `enum {RED, GREEN, BLUE}`
+        EnumType `enum {RED, GREEN, BLUE}`
+          Enumerator `RED`
+            Name `RED`
+          Enumerator `GREEN`
+            Name `GREEN`
+          Enumerator `BLUE`
+            Name `BLUE`
+      Declarator `color`
+        Name `color`
+    DataDecl `enum int unsigned {A = 1, B = 4} e1;`
+      DataType `enum int unsigned {A = 1, B = 4}`
+        EnumType `enum int unsigned {A = 1, B = 4}`
+          DataType `int unsigned`
+          Enumerator `A = 1`
+            Name `A`
+            LiteralExpr `1`
+          Enumerator `B = 4`
+            Name `B`
+            LiteralExpr `4`
+      Declarator `e1`
+        Name `e1`
+    DataDecl `enum logic [2:0] {S[3], T[5:6]} e2;`
+      DataType `enum logic [2:0] {S[3], T[5:6]}`
+        EnumType `enum logic [2:0] {S[3], T[5:6]}`
+          DataType `logic [2:0]`
+            PackedDim `[2:0]`
+              LiteralExpr `2`
+              LiteralExpr `0`
+          Enumerator `S[3]`
+            Name `S`
+            LiteralExpr `3`
+          Enumerator `T[5:6]`
+            Name `T`
+            LiteralExpr `5`
+            LiteralExpr `6`
+      Declarator `e2`
+        Name `e2`
+    TypedefDecl `typedef enum bit {OFF, ON} sw_e;`
+      DataType `enum bit {OFF, ON}`
+        EnumType `enum bit {OFF, ON}`
+          DataType `bit`
+          Enumerator `OFF`
+            Name `OFF`
+          Enumerator `ON`
+            Name `ON`
+      Name `sw_e`
+    DataDecl `sw_e sw;`
+      DataType `sw_e`
+        TypeName `sw_e`
+      Declarator `sw`
+        Name `sw`

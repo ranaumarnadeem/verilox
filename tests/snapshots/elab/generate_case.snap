@@ -1,0 +1,52 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "case generate keeps one branch per instance: MODE 0 g_and, MODE 2 g_or, MODE 7 default g_xor"
+input_file: tests/fixtures/elab/generate_case.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port input b: logic[3:0]
+  port output y0: logic[3:0]
+  port output y2: logic[3:0]
+  port output y7: logic[3:0]
+  net a: logic[3:0] width 4
+  net b: logic[3:0] width 4
+  var y0: logic[3:0] width 4
+  var y2: logic[3:0] width 4
+  var y7: logic[3:0] width 4
+top.u0 (module alu)
+  param MODE = 0
+  port input a: logic[3:0]
+  port input b: logic[3:0]
+  port output y: logic[3:0]
+  scope g_and
+  net a: logic[3:0] width 4
+  net b: logic[3:0] width 4
+  var y: logic[3:0] width 4
+top.u2 (module alu)
+  param MODE = 2
+  port input a: logic[3:0]
+  port input b: logic[3:0]
+  port output y: logic[3:0]
+  scope g_or
+  net a: logic[3:0] width 4
+  net b: logic[3:0] width 4
+  var y: logic[3:0] width 4
+top.u7 (module alu)
+  param MODE = 7
+  port input a: logic[3:0]
+  port input b: logic[3:0]
+  port output y: logic[3:0]
+  scope g_xor
+  net a: logic[3:0] width 4
+  net b: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var g_xor.t: logic[3:0] width 4
+-- specializations --
+top: 1
+alu MODE=0: 1
+alu MODE=2: 1
+alu MODE=7: 1

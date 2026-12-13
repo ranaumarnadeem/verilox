@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "generic interface port bound at instantiation, explicit modport selection"
+input_file: tests/fixtures/elab/interface_generic_port.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input x: logic
+  port output y: logic
+  net x: logic width 1
+  var y: logic width 1
+top.i (interface pair_if)
+  modport m: output a, input b
+  var a: logic width 1
+  var b: logic width 1
+top.u (module drv)
+  port interface p
+-- specializations --
+top: 1
+pair_if: 1
+drv: 1

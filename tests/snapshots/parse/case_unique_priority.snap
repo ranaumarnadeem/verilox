@@ -1,0 +1,81 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "unique case with multi-item labels, priority casez with wildcards, inside"
+input_file: tests/fixtures/parse/case_unique_priority.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [1:0] sel`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `sel`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+      AnsiPort `w`
+        Name `w`
+    AlwaysConstruct
+      SeqBlock
+        CaseStmt
+          NameExpr `sel`
+          CaseItem `2'd0: y = a[0];`
+            LiteralExpr `2'd0`
+            AssignStmt `y = a[0];`
+              NameExpr `y`
+              SelectExpr `a[0]`
+                NameExpr `a`
+                LiteralExpr `0`
+          CaseItem `2'd1: y = a[1];`
+            LiteralExpr `2'd1`
+            AssignStmt `y = a[1];`
+              NameExpr `y`
+              SelectExpr `a[1]`
+                NameExpr `a`
+                LiteralExpr `1`
+          CaseItem `2'd2, 2'd3: y = a[2];`
+            LiteralExpr `2'd2`
+            LiteralExpr `2'd3`
+            AssignStmt `y = a[2];`
+              NameExpr `y`
+              SelectExpr `a[2]`
+                NameExpr `a`
+                LiteralExpr `2`
+        CaseStmt
+          NameExpr `a`
+          CaseItem `4'b1???: z = 1'b1;`
+            LiteralExpr `4'b1???`
+            AssignStmt `z = 1'b1;`
+              NameExpr `z`
+              LiteralExpr `1'b1`
+          CaseItem `4'b01??: z = 1'b0;`
+            LiteralExpr `4'b01??`
+            AssignStmt `z = 1'b0;`
+              NameExpr `z`
+              LiteralExpr `1'b0`
+          CaseItem `default: z = 1'bx;`
+            AssignStmt `z = 1'bx;`
+              NameExpr `z`
+              LiteralExpr `1'bx`
+        AssignStmt `w = sel inside {2'd0, [2'd2:2'd3]};`
+          NameExpr `w`
+          InsideExpr `sel inside {2'd0, [2'd2:2'd3]}`
+            NameExpr `sel`
+            LiteralExpr `2'd0`
+            RangeExpr `[2'd2:2'd3]`
+              LiteralExpr `2'd2`
+              LiteralExpr `2'd3`

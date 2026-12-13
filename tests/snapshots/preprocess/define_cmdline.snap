@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a +define+ value wins and the source default under `ifndef is skipped"
+input_file: tests/fixtures/preprocess/define_cmdline.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (output logic [16-1:0] y);
+  assign y = '0;
+endmodule
+-- expansions --
+8:25 `W defined <command line>: 16

@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "overriding DEPTH, which leaf does not declare, is an error; u_ok and u_bad's W still apply"
+input_file: tests/fixtures/elab/error_param_unknown.sv
+---
+== diagnostics ==
+E-PARAM-UNKNOWN 13:17 'leaf' has no parameter 'DEPTH'
+== output ==
+top (module top)
+  port output y0: logic[7:0]
+  port output y1: logic[5:0]
+  var y0: logic[7:0] width 8
+  var y1: logic[5:0] width 6
+top.u_bad (module leaf)
+  param W = 6
+  port output y: logic[5:0]
+  var y: logic[5:0] width 6
+top.u_ok (module leaf)
+  param W = 8
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1
+leaf W=6: 1
+leaf W=8: 1

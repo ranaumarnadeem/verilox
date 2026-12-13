@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "empty and parenthesized port lists, macromodule, end labels"
+input_file: tests/fixtures/parse/module_empty_forms.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl `module a; endmodule`
+    Name `a`
+  ModuleDecl `module b (); endmodule : b`
+    Name `b`
+    PortList `()`
+    EndLabel `: b`
+  ModuleDecl `macromodule c; endmodule : c`
+    Name `c`
+    EndLabel `: c`

@@ -1,0 +1,84 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "generic interface port, modport-qualified port, interface with ports"
+input_file: tests/fixtures/parse/interface_port_forms.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  InterfaceDecl
+    Name `ctl_if`
+    PortList `(input logic clk)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+    DataDecl `logic go;`
+      DataType `logic`
+      Declarator `go`
+        Name `go`
+    ModportDecl `modport mst (output go, input clk);`
+      ModportItem `mst (output go, input clk)`
+        Name `mst`
+        ModportPort `output go`
+          Name `go`
+        ModportPort `input clk`
+          Name `clk`
+    ModportDecl `modport slv (input go, clk);`
+      ModportItem `slv (input go, clk)`
+        Name `slv`
+        ModportPort `input go`
+          Name `go`
+        ModportPort `clk`
+          Name `clk`
+  ModuleDecl `module mst_m (ctl_if.mst c); assign c.go = 1'b1; endmodule`
+    Name `mst_m`
+    PortList `(ctl_if.mst c)`
+      AnsiPort `ctl_if.mst c`
+        InterfacePortType `ctl_if.mst`
+          Name `ctl_if`
+          Name `mst`
+        Name `c`
+    ContinuousAssign `assign c.go = 1'b1;`
+      AssignItem `c.go = 1'b1`
+        MemberExpr `c.go`
+          NameExpr `c`
+          Name `go`
+        LiteralExpr `1'b1`
+  ModuleDecl `module any_m (interface c); endmodule`
+    Name `any_m`
+    PortList `(interface c)`
+      AnsiPort `interface c`
+        InterfacePortType `interface`
+        Name `c`
+  ModuleDecl
+    Name `top`
+    PortList `(input logic clk)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+    Instantiation `ctl_if c (clk);`
+      TypeName `ctl_if`
+      HierInstance `c (clk)`
+        Name `c`
+        ArgList `(clk)`
+          OrderedArg `clk`
+            NameExpr `clk`
+    Instantiation `mst_m u0 (.c(c));`
+      TypeName `mst_m`
+      HierInstance `u0 (.c(c))`
+        Name `u0`
+        ArgList `(.c(c))`
+          NamedArg `.c(c)`
+            Name `c`
+            NameExpr `c`
+    Instantiation `any_m u1 (.c(c.slv));`
+      TypeName `any_m`
+      HierInstance `u1 (.c(c.slv))`
+        Name `u1`
+        ArgList `(.c(c.slv))`
+          NamedArg `.c(c.slv)`
+            Name `c`
+            MemberExpr `c.slv`
+              NameExpr `c`
+              Name `slv`

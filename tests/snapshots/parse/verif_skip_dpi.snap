@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: DPI import and export declarations are skipped
+input_file: tests/fixtures/parse/verif_skip_dpi.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 7:3 skipped DPI import
+W-VERIF-SKIP 8:3 skipped DPI export
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    VerifSkip `import "DPI-C" function int c_model(input int x);`
+    VerifSkip `export "DPI-C" function sv_hook;`
+    FunctionDecl `function void sv_hook(); endfunction`
+      DataType `void`
+      Name `sv_hook`
+      TfPortList `()`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

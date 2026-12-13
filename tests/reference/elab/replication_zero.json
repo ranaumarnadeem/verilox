@@ -1,0 +1,57 @@
+{
+  "fixture": "elab/replication_zero",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "N": "0",
+        "P": "8'd165",
+        "W": "8"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "z"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "z",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "unnamed blocks are genblk1, genblk02 (genblk2 is taken) and genblk4 (named g still counts)"
+input_file: tests/fixtures/elab/generate_unnamed_genblk.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam genblk2 = 0
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  scope genblk1
+  scope genblk02
+  scope g[2]
+  scope genblk4[3]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var genblk1.t: logic width 1
+  var genblk02.t: logic width 1
+  var genblk4[3].t: logic width 1
+-- specializations --
+top: 1

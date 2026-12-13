@@ -1,0 +1,70 @@
+{
+  "fixture": "elab/width_conditional",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "F": "4'b1111",
+        "ONE": "4'b1",
+        "SEL_C": "8'd85",
+        "SEL_T": "8'd16",
+        "SEL_W": "6"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "In",
+          "name": "c"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "c",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

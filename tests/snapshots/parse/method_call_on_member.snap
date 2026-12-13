@@ -1,0 +1,98 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "method calls on members parse as calls with argument lists: t.first(), t.num(), t.next() in a two-variable for loop"
+input_file: tests/fixtures/parse/method_call_on_member.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `top`
+    PortList `(input logic [1:0] s, output logic y)`
+      AnsiPort `input logic [1:0] s`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    TypedefDecl `typedef enum logic [1:0] {A, B, C} st_t;`
+      DataType `enum logic [1:0] {A, B, C}`
+        EnumType `enum logic [1:0] {A, B, C}`
+          DataType `logic [1:0]`
+            PackedDim `[1:0]`
+              LiteralExpr `1`
+              LiteralExpr `0`
+          Enumerator `A`
+            Name `A`
+          Enumerator `B`
+            Name `B`
+          Enumerator `C`
+            Name `C`
+      Name `st_t`
+    FunctionDecl
+      DataType `logic`
+      Name `is_named`
+      TfPortList `(st_t sig)`
+        TfPort `st_t sig`
+          DataType `st_t`
+            TypeName `st_t`
+          Name `sig`
+      DataDecl `logic hit = 1'b0;`
+        DataType `logic`
+        Declarator `hit = 1'b0`
+          Name `hit`
+          LiteralExpr `1'b0`
+      ForStmt
+        ForInit `int i = 0`
+          DataType `int`
+          Name `i`
+          LiteralExpr `0`
+        ForInit `st_t t = t.first()`
+          DataType `st_t`
+            TypeName `st_t`
+          Name `t`
+          CallExpr `t.first()`
+            MemberExpr `t.first`
+              NameExpr `t`
+              Name `first`
+            ArgList `()`
+        BinaryExpr `i < t.num()`
+          NameExpr `i`
+          CallExpr `t.num()`
+            MemberExpr `t.num`
+              NameExpr `t`
+              Name `num`
+            ArgList `()`
+        AssignExpr `i += 1`
+          NameExpr `i`
+          LiteralExpr `1`
+        AssignExpr `t = t.next()`
+          NameExpr `t`
+          CallExpr `t.next()`
+            MemberExpr `t.next`
+              NameExpr `t`
+              Name `next`
+            ArgList `()`
+        SeqBlock `begin hit |= (sig === t); end`
+          AssignStmt `hit |= (sig === t);`
+            NameExpr `hit`
+            ParenExpr `(sig === t)`
+              BinaryExpr `sig === t`
+                NameExpr `sig`
+                NameExpr `t`
+      ReturnStmt `return hit;`
+        NameExpr `hit`
+    ContinuousAssign `assign y = is_named(st_t'(s));`
+      AssignItem `y = is_named(st_t'(s))`
+        NameExpr `y`
+        CallExpr `is_named(st_t'(s))`
+          NameExpr `is_named`
+          ArgList `(st_t'(s))`
+            OrderedArg `st_t'(s)`
+              CastExpr `st_t'(s)`
+                NameExpr `st_t`
+                NameExpr `s`

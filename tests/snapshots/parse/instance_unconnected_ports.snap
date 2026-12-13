@@ -1,0 +1,67 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: explicitly empty named connections and empty positional slots
+input_file: tests/fixtures/parse/instance_unconnected_ports.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `leaf`
+    PortList `(input logic a, b, output logic y, z)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`
+    ContinuousAssign `assign z = b;`
+      AssignItem `z = b`
+        NameExpr `z`
+        NameExpr `b`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y0, y1)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y0`
+        DataType `logic`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+    Instantiation `leaf u0 (.a(a), .b(), .y(y0), .z());`
+      TypeName `leaf`
+      HierInstance `u0 (.a(a), .b(), .y(y0), .z())`
+        Name `u0`
+        ArgList `(.a(a), .b(), .y(y0), .z())`
+          NamedArg `.a(a)`
+            Name `a`
+            NameExpr `a`
+          NamedArg `.b()`
+            Name `b`
+          NamedArg `.y(y0)`
+            Name `y`
+            NameExpr `y0`
+          NamedArg `.z()`
+            Name `z`
+    Instantiation `leaf u1 (a, , y1, );`
+      TypeName `leaf`
+      HierInstance `u1 (a, , y1, )`
+        Name `u1`
+        ArgList `(a, , y1, )`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg
+          OrderedArg `y1`
+            NameExpr `y1`
+          OrderedArg

@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the module's word_t (8 bits) shadows wildcard-imported p::word_t (4 bits); p::word_t still reachable"
+input_file: tests/fixtures/elab/typedef_shadowing.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  port output z: logic[3:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var z: logic[3:0] width 4
+  var w: top.word_t width 8
+  var pw: p::word_t width 4
+-- specializations --
+top: 1

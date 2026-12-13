@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "?: sizes both result operands to the larger one; the condition itself is self-determined"
+input_file: tests/fixtures/elab/width_conditional.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam F = 4'b1111
+  localparam ONE = 4'b1
+  localparam SEL_T = 8'd16
+  localparam SEL_C = 8'd85
+  localparam SEL_W = 6
+  port input c: logic
+  port input a: logic[3:0]
+  port input b: logic[7:0]
+  port output y: logic[7:0]
+  net c: logic width 1
+  net a: logic[3:0] width 4
+  net b: logic[7:0] width 8
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1

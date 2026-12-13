@@ -1,0 +1,44 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: left and right streaming operators with slice sizes
+input_file: tests/fixtures/parse/streaming_operators.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [31:0] a, output logic [31:0] y0, y1, y2)`
+      AnsiPort `input logic [31:0] a`
+        DataType `logic [31:0]`
+          PackedDim `[31:0]`
+            LiteralExpr `31`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [31:0] y0`
+        DataType `logic [31:0]`
+          PackedDim `[31:0]`
+            LiteralExpr `31`
+            LiteralExpr `0`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+      AnsiPort `y2`
+        Name `y2`
+    ContinuousAssign `assign y0 = {<<{a}};`
+      AssignItem `y0 = {<<{a}}`
+        NameExpr `y0`
+        StreamingExpr `{<<{a}}`
+          NameExpr `a`
+    ContinuousAssign `assign y1 = {<<8{a}};`
+      AssignItem `y1 = {<<8{a}}`
+        NameExpr `y1`
+        StreamingExpr `{<<8{a}}`
+          LiteralExpr `8`
+          NameExpr `a`
+    ContinuousAssign `assign y2 = {>>{a}};`
+      AssignItem `y2 = {>>{a}}`
+        NameExpr `y2`
+        StreamingExpr `{>>{a}}`
+          NameExpr `a`

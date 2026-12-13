@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "fan-in cone of y goes through black-box cells g_inv and g_nand to a and b, not c"
+input_file: tests/fixtures/dataflow/netlist_cone.v
+---
+== diagnostics ==
+N-BLACKBOX 13:28 undefined module 'sky130_fd_sc_hd__nand2_1' is treated as a black box
+N-BLACKBOX 14:28 undefined module 'sky130_fd_sc_hd__inv_1' is treated as a black box
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.n_nand
+top.b
+  comb input
+  read by top.n_nand
+top.c
+  comb input
+  read by top.z
+top.y
+  comb cell top.g_inv.Y @14:49 <- sky130_fd_sc_hd__inv_1(top.n_nand)
+top.z
+  comb cell top.g_other.Y @15:44 <- sky130_fd_sc_hd__inv_1(top.c)
+top.n_nand
+  comb cell top.g_nand.Y @13:51 <- sky130_fd_sc_hd__nand2_1(top.a, top.b)
+  read by top.y
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-out of top.c: top.z
+fan-in of top.y: top.a, top.b via top.g_nand, top.g_inv
+fan-in of top.z: top.c via top.g_other

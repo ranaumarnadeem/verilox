@@ -1,0 +1,48 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "logic, reg, bit and var declarations with initializers"
+input_file: tests/fixtures/parse/variable_declarations.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `logic [3:0] a = 4'h1;`
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `a = 4'h1`
+        Name `a`
+        LiteralExpr `4'h1`
+    DataDecl `reg r;`
+      DataType `reg`
+      Declarator `r`
+        Name `r`
+    DataDecl `bit [7:0] b = '1, c;`
+      DataType `bit [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `b = '1`
+        Name `b`
+        LiteralExpr `'1`
+      Declarator `c`
+        Name `c`
+    DataDecl `var v;`
+      Declarator `v`
+        Name `v`
+    DataDecl `var logic [1:0] vl = 2'b10;`
+      DataType `logic [1:0]`
+        PackedDim `[1:0]`
+          LiteralExpr `1`
+          LiteralExpr `0`
+      Declarator `vl = 2'b10`
+        Name `vl`
+        LiteralExpr `2'b10`
+    DataDecl `static logic s;`
+      DataType `logic`
+      Declarator `s`
+        Name `s`

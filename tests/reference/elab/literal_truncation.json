@@ -1,0 +1,45 @@
+{
+  "fixture": "elab/literal_truncation",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "P": "8'd44",
+        "Q": "8'd255"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "z"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "z",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

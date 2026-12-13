@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a macro used inside its own `\" string is recursion, reported once at the use in the body; the rest of the file preprocesses"
+input_file: tests/fixtures/preprocess/error_macro_recursion_in_string.sv
+---
+== diagnostics ==
+E-MACRO-RECURSION 6:20 macro 'STR' expands to itself
+  note: 8:14 in expansion of macro 'STR'
+== output ==
+module m;
+  string s = "hi (hi)";
+  wire w;
+endmodule
+-- expansions --
+8:14 `STR defined 6:9: "hi (hi)"

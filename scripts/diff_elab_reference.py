@@ -5,7 +5,8 @@ Usage:
 
 Exit status 0 when equal. Parameter values are compared after normalizing
 sized literals (8'h10 == 16), so formatting differences between tools do not
-count as mismatches.
+count as mismatches. A signal's "unpacked" list must match when either side
+has one.
 """
 
 import json
@@ -54,7 +55,7 @@ def diff(actual: dict, expected: dict) -> list:
         for name in sorted(set(asig) - set(esig)):
             problems.append(f"{path}: unexpected signal {name}")
         for name in sorted(set(asig) & set(esig)):
-            for key in ("width", "signed", "kind"):
+            for key in ("width", "signed", "kind", "unpacked"):
                 if asig[name].get(key) != esig[name].get(key):
                     problems.append(
                         f"{path}.{name}: {key} {asig[name].get(key)} != {esig[name].get(key)}"

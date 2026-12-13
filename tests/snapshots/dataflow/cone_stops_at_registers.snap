@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "fan-in cone of y is {r, c}: it stops at register r and does not reach a or b"
+input_file: tests/fixtures/dataflow/cone_stops_at_registers.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.a
+  comb input
+  read by top.r
+top.b
+  comb input
+  read by top.r
+top.c
+  comb input
+  read by top.y
+top.y
+  comb assign @8:10 <- (top.r | top.c)
+top.r
+  register always_ff @7:3 <- (top.a & top.b)
+  read by top.y
+-- registers --
+top.r: clock posedge top.clk, next (top.a & top.b)
+-- cones --
+fan-out of top.clk: top.r
+fan-out of top.a: top.r
+fan-out of top.b: top.r
+fan-out of top.c: top.y
+fan-in of top.y: top.c, top.r

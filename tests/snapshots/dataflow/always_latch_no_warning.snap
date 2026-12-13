@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "always_latch infers latch q (enable en, data d) and, being intentional, raises no latch warning"
+input_file: tests/fixtures/dataflow/always_latch_no_warning.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.en
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.q
+top.q
+  latch always_latch @6:3 <- (top.en ? top.d : hold)
+-- latches --
+top.q: (top.en ? top.d : hold)
+-- cones --
+fan-out of top.en: top.q
+fan-out of top.d: top.q
+fan-in of top.q: top.en, top.d

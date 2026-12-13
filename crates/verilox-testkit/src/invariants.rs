@@ -18,8 +18,10 @@ use std::thread;
 use crate::{discover, Fixture, Stage};
 
 /// A diagnostic as rendered into snapshots.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Diag {
+    /// File name when the diagnostic is not in the fixture itself.
+    pub file: Option<String>,
     /// 1-based line.
     pub line: u32,
     /// 1-based column.
@@ -28,6 +30,8 @@ pub struct Diag {
     pub code: String,
     /// Message text.
     pub message: String,
+    /// Notes, each already rendered with its location.
+    pub notes: Vec<String>,
 }
 
 /// Renders the standard snapshot body. Diagnostics are sorted by position
@@ -40,7 +44,18 @@ pub fn render(diags: &[Diag], body: &str) -> String {
         out.push_str("(none)\n");
     }
     for d in &sorted {
-        out.push_str(&format!("{} {}:{} {}\n", d.code, d.line, d.col, d.message));
+        let file = d
+            .file
+            .as_deref()
+            .map(|f| format!("{f}:"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{} {file}{}:{} {}\n",
+            d.code, d.line, d.col, d.message
+        ));
+        for note in &d.notes {
+            out.push_str(&format!("  note: {note}\n"));
+        }
     }
     out.push_str("== output ==\n");
     out.push_str(body);
@@ -217,11 +232,15 @@ mod tests {
             col: 1,
             code: code.into(),
             message: "m".into(),
+            ..Diag::default()
         };
-        let out = render(&[d(9, "W-B"), d(2, "E-A")], "body");
+        let mut other = d(1, "E-C");
+        other.file = Some("inc/a.svh".into());
+        other.notes = vec!["3:4 here".into()];
+        let out = render(&[d(9, "W-B"), other, d(2, "E-A")], "body");
         assert_eq!(
             out,
-            "== diagnostics ==\nE-A 2:1 m\nW-B 9:1 m\n== output ==\nbody\n"
+            "== diagnostics ==\nE-A 2:1 m\nW-B 9:1 m\nE-C inc/a.svh:1:1 m\n  note: 3:4 here\n== output ==\nbody\n"
         );
         assert!(render(&[], "x\n").contains("(none)"));
     }

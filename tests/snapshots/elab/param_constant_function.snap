@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "AW comes from a constant function with a loop: DEPTH 20 gives 5, DEPTH 16 gives 4"
+input_file: tests/fixtures/elab/param_constant_function.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port output q20: logic[7:0]
+  port output q16: logic[7:0]
+  net a: logic[7:0] width 8
+  var q20: logic[7:0] width 8
+  var q16: logic[7:0] width 8
+top.u16 (module ram)
+  param DEPTH = 16
+  localparam AW = 4
+  port input a: logic[7:0]
+  port output q: logic[7:0]
+  net a: logic[7:0] width 8
+  var q: logic[7:0] width 8
+  var addr: logic[3:0] width 4
+top.u20 (module ram)
+  param DEPTH = 20
+  localparam AW = 5
+  port input a: logic[7:0]
+  port output q: logic[7:0]
+  net a: logic[7:0] width 8
+  var q: logic[7:0] width 8
+  var addr: logic[4:0] width 5
+-- specializations --
+top: 1
+ram DEPTH=16: 1
+ram DEPTH=20: 1

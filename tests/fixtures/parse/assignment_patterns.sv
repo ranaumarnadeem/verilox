@@ -1,5 +1,5 @@
 // @test: parse
-// @desc: positional, named, default and nested assignment patterns
+// @desc: positional, named and default assignment patterns
 // @lrm: 10.9
 typedef struct packed { logic [3:0] a; logic [3:0] b; } pair_t;
 module m (output pair_t p, q, output logic [7:0] arr [3]);

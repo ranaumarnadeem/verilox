@@ -1,0 +1,48 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "initial blocks, delays and system tasks are kept in the tree with a note, not skipped"
+input_file: tests/fixtures/parse/nonsynth_kept.sv
+---
+== diagnostics ==
+N-NONSYNTH 6:3 initial block is kept but ignored by analysis
+N-NONSYNTH 7:30 delay control is kept but ignored by analysis
+N-NONSYNTH 10:5 simulation system tasks are kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, output logic q)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `output logic q`
+        DataType `logic`
+        Name `q`
+    InitialConstruct `initial q = 1'b0;`
+      AssignStmt `q = 1'b0;`
+        NameExpr `q`
+        LiteralExpr `1'b0`
+    AlwaysConstruct `always @(posedge clk) q <= #1 ~q;`
+      TimingStmt `@(posedge clk) q <= #1 ~q;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `q <= #1 ~q;`
+          NameExpr `q`
+          DelayControl `#1`
+            LiteralExpr `1`
+          UnaryExpr `~q`
+            NameExpr `q`
+    InitialConstruct `initial begin #100; $display("done"); $finish; end`
+      SeqBlock `begin #100; $display("done"); $finish; end`
+        TimingStmt `#100;`
+          DelayControl `#100`
+            LiteralExpr `100`
+          NullStmt `;`
+        ExprStmt `$display("done");`
+          SystemCallExpr `$display("done")`
+            ArgList `("done")`
+              OrderedArg `"done"`
+                LiteralExpr `"done"`
+        ExprStmt `$finish;`
+          SystemCallExpr `$finish`

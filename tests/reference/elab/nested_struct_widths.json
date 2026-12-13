@@ -1,0 +1,59 @@
+{
+  "fixture": "elab/nested_struct_widths",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "K": "14'd11926",
+        "K_CRC": "2'b10",
+        "K_DATA": "8'd165",
+        "K_OP": "3'b101",
+        "K_V": "1'b1"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "data"
+        },
+        {
+          "direction": "Out",
+          "name": "op"
+        },
+        {
+          "direction": "In",
+          "name": "p"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "data",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "op",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        },
+        {
+          "kind": "net",
+          "name": "p",
+          "signed": false,
+          "type": "pkt_t",
+          "width": 14
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

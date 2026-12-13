@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ">>> fills with the sign bit only when the expression is signed; one unsigned operand makes it logical"
+input_file: tests/fixtures/elab/signed_arith_shift.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam S = -8'sd16
+  localparam U = 8'd240
+  localparam SA = 8'd252
+  localparam UA = 8'd60
+  localparam SL = 8'd60
+  localparam WIDE = 12'd4092
+  localparam MIX = 12'd60
+  port input s: logic signed[7:0]
+  port input u: logic[7:0]
+  port output ys: logic[7:0]
+  port output yu: logic[7:0]
+  net s: logic signed[7:0] width 8 signed
+  net u: logic[7:0] width 8
+  var ys: logic[7:0] width 8
+  var yu: logic[7:0] width 8
+-- specializations --
+top: 1

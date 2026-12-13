@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "with `default_nettype none an undeclared net is an error, not an implicit wire"
+input_file: tests/fixtures/elab/error_default_nettype_none.sv
+---
+== diagnostics ==
+E-UNDECLARED 9:10 undeclared identifier 't'
+E-UNDECLARED 10:14 undeclared identifier 't'
+== output ==
+top (module top)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  net y: logic width 1
+-- specializations --
+top: 1

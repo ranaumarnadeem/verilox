@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: y has two drivers on disjoint bit ranges; this is not a multiple-driver conflict
+input_file: tests/fixtures/dataflow/bit_range_drivers.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.b
+  comb input
+  read by top.y
+top.y
+  [3:0] comb assign @6:10 <- top.a
+  [7:4] comb assign @7:10 <- top.b
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-in of top.y: top.a, top.b

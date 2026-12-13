@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`ifdef without `endif is reported at the `ifdef"
+input_file: tests/fixtures/preprocess/error_unterminated_ifdef.sv
+---
+== diagnostics ==
+E-UNTERMINATED-CONDITIONAL 8:1 `ifdef without a matching `endif
+== output ==
+module m;
+endmodule

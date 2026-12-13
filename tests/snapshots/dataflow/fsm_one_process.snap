@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "state machine in one clocked case without a reset; the first case arm is not taken for a synchronous reset, the default arm leaves every other state"
+input_file: tests/fixtures/dataflow/fsm_one_process.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.go
+  comb input
+  read by top.state
+top.state
+  register always_ff @7:3 <- ((top.state == 0) ? (top.go ? 2'b1 : hold) : ((top.state == 1) ? 2'b10 : 2'b0))
+  read by top.state
+-- registers --
+top.state: clock posedge top.clk, next ((top.state == 0) ? (top.go ? 2'b1 : hold) : ((top.state == 1) ? 2'b10 : 2'b0))
+-- state machines --
+top.state: states 2'b0, 2'b1, 2'b10
+  2'b0 -> 2'b1 when top.go
+  2'b1 -> 2'b10
+  2'b10 -> 2'b0
+-- cones --
+fan-out of top.clk: top.state
+fan-out of top.go: top.state
+fan-in of top.state: top.go, top.state

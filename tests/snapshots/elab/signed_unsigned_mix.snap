@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: one unsigned operand makes the compare unsigned; $signed restores it; sign extension
+input_file: tests/fixtures/elab/signed_unsigned_mix.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input s: logic signed[7:0]
+  port input u: logic[7:0]
+  port output lt_mixed: logic
+  port output lt_signed: logic
+  port output ext: logic signed[15:0]
+  net s: logic signed[7:0] width 8 signed
+  net u: logic[7:0] width 8
+  var lt_mixed: logic width 1
+  var lt_signed: logic width 1
+  var ext: logic signed[15:0] width 16 signed
+-- specializations --
+top: 1

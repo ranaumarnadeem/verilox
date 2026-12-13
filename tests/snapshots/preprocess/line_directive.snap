@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`line makes following locations report as orig.v line 100"
+input_file: tests/fixtures/preprocess/line_directive.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic reported_at_orig_v_101;
+endmodule
+-- directives --
+4:1 line 100 "orig.v" 0; the next line reports as orig.v:100; applies from 'module' at 5:1

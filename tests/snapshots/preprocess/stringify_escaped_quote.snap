@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`\\`\" produces an escaped quote inside a stringified argument"
+input_file: tests/fixtures/preprocess/stringify_escaped_quote.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam string S = "bob says \"hi\"";
+endmodule
+-- expansions --
+6:25 `MSG defined 4:9: "bob says \"hi\""

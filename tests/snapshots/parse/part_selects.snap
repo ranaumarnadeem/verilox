@@ -1,0 +1,84 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "bit, part and indexed part selects, including multi-dimensional"
+input_file: tests/fixtures/parse/part_selects.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [31:0] a`
+        DataType `logic [31:0]`
+          PackedDim `[31:0]`
+            LiteralExpr `31`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `input logic [3:0][7:0] p`
+        DataType `logic [3:0][7:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `p`
+      AnsiPort `input logic [2:0] i`
+        DataType `logic [2:0]`
+          PackedDim `[2:0]`
+            LiteralExpr `2`
+            LiteralExpr `0`
+        Name `i`
+      AnsiPort `output logic [7:0] y0`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+      AnsiPort `y2`
+        Name `y2`
+      AnsiPort `y3`
+        Name `y3`
+    ContinuousAssign `assign y0 = a[7:0];`
+      AssignItem `y0 = a[7:0]`
+        NameExpr `y0`
+        SelectExpr `a[7:0]`
+          NameExpr `a`
+          LiteralExpr `7`
+          LiteralExpr `0`
+    ContinuousAssign `assign y1 = a[i*8 +: 8];`
+      AssignItem `y1 = a[i*8 +: 8]`
+        NameExpr `y1`
+        SelectExpr `a[i*8 +: 8]`
+          NameExpr `a`
+          BinaryExpr `i*8`
+            NameExpr `i`
+            LiteralExpr `8`
+          LiteralExpr `8`
+    ContinuousAssign `assign y2 = a[31 -: 8];`
+      AssignItem `y2 = a[31 -: 8]`
+        NameExpr `y2`
+        SelectExpr `a[31 -: 8]`
+          NameExpr `a`
+          LiteralExpr `31`
+          LiteralExpr `8`
+    ContinuousAssign `assign y3 = {p[2][7:4], p[i][3:0]};`
+      AssignItem `y3 = {p[2][7:4], p[i][3:0]}`
+        NameExpr `y3`
+        ConcatExpr `{p[2][7:4], p[i][3:0]}`
+          SelectExpr `p[2][7:4]`
+            SelectExpr `p[2]`
+              NameExpr `p`
+              LiteralExpr `2`
+            LiteralExpr `7`
+            LiteralExpr `4`
+          SelectExpr `p[i][3:0]`
+            SelectExpr `p[i]`
+              NameExpr `p`
+              NameExpr `i`
+            LiteralExpr `3`
+            LiteralExpr `0`

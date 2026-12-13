@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: assigning 16 bits to 8 bits warns and names both widths
+input_file: tests/fixtures/elab/width_truncation.sv
+---
+== diagnostics ==
+W-WIDTH-TRUNC 8:10 assignment truncates 16-bit value to 8 bits
+== output ==
+top (module top)
+  port input a: logic[15:0]
+  port output y: logic[7:0]
+  net a: logic[15:0] width 16
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1

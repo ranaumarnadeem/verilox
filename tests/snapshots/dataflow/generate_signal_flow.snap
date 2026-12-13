@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "g[0].t and g[1].t are separate signals named by generate path; g[i].t is driven by a[i] and drives y[i]"
+input_file: tests/fixtures/dataflow/generate_signal_flow.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.g[0].t, top.g[1].t
+top.y
+  [0] comb assign @9:12 <- top.g[0].t
+  [1] comb assign @9:12 <- top.g[1].t
+top.g[0].t
+  comb assign @8:12 <- ~top.a[0]
+  read by top.y
+top.g[1].t
+  comb assign @8:12 <- ~top.a[1]
+  read by top.y
+-- cones --
+fan-out of top.a: top.y
+fan-in of top.y: top.a

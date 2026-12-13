@@ -1,0 +1,58 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "standard-cell library style: celldefine, UDP instance, specify"
+input_file: tests/fixtures/parse/cell_library_module.v
+---
+== diagnostics ==
+N-NONSYNTH 11:3 specify block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `lib_dff`
+    NonAnsiPortList `(CLK, D, Q)`
+      NonAnsiPort `CLK`
+        NameExpr `CLK`
+      NonAnsiPort `D`
+        NameExpr `D`
+      NonAnsiPort `Q`
+        NameExpr `Q`
+    PortDecl `input CLK, D;`
+      Declarator `CLK`
+        Name `CLK`
+      Declarator `D`
+        Name `D`
+    PortDecl `output Q;`
+      Declarator `Q`
+        Name `Q`
+    Instantiation `udp_dff i0 (Q, CLK, D);`
+      TypeName `udp_dff`
+      HierInstance `i0 (Q, CLK, D)`
+        Name `i0`
+        ArgList `(Q, CLK, D)`
+          OrderedArg `Q`
+            NameExpr `Q`
+          OrderedArg `CLK`
+            NameExpr `CLK`
+          OrderedArg `D`
+            NameExpr `D`
+    SpecifyBlock `specify (posedge CLK => (Q +: D)) = (0.1, 0.1); endspecify`
+  PrimitiveDecl
+    Name `udp_dff`
+    UdpPortList `(q, clk, d)`
+    PortDecl `output q;`
+      Declarator `q`
+        Name `q`
+    DataDecl `reg q;`
+      DataType `reg`
+      Declarator `q`
+        Name `q`
+    PortDecl `input clk, d;`
+      Declarator `clk`
+        Name `clk`
+      Declarator `d`
+        Name `d`
+    UdpTable
+      UdpEntry `(01) 0 : ? : 0;`
+      UdpEntry `(01) 1 : ? : 1;`
+      UdpEntry `(0?) ? : ? : -;`
+      UdpEntry `? (??) : ? : -;`

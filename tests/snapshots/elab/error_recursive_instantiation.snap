@@ -1,0 +1,60 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "self_inst instantiates itself with no base case: an error; the bounded tree recursion is fine"
+input_file: tests/fixtures/elab/error_recursive_instantiation.sv
+---
+== diagnostics ==
+E-RECURSIVE-INST 16:13 instantiation of 'self_inst' recurses without end
+== output ==
+top (module top)
+  port input a: logic
+  port output y0: logic
+  port output y1: logic
+  net a: logic width 1
+  var y0: logic width 1
+  var y1: logic width 1
+top.u_bad (module self_inst)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top.u_bad.u (module self_inst)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top.u_ok (module tree)
+  param D = 3
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  var y: logic width 1
+top.u_ok.g.u (module tree)
+  param D = 2
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  var y: logic width 1
+top.u_ok.g.u.g.u (module tree)
+  param D = 1
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  var y: logic width 1
+top.u_ok.g.u.g.u.g.u (module tree)
+  param D = 0
+  port input a: logic
+  port output y: logic
+  scope g_leaf
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1
+self_inst: 2
+tree D=3: 1
+tree D=2: 1
+tree D=1: 1
+tree D=0: 1

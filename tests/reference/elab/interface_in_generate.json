@@ -1,0 +1,131 @@
+{
+  "fixture": "elab/interface_in_generate",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "in"
+        },
+        {
+          "direction": "Out",
+          "name": "out"
+        }
+      ],
+      "scopes": [
+        "g[0]",
+        "g[1]"
+      ],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "in",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "out",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    },
+    {
+      "definition": "lane_if",
+      "kind": "interface",
+      "params": {},
+      "path": "top.g[0].lane",
+      "ports": [],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "d",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "inv4",
+      "kind": "module",
+      "params": {},
+      "path": "top.g[0].u",
+      "ports": [
+        {
+          "direction": "Interface",
+          "name": "l"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "lane_if",
+      "kind": "interface",
+      "params": {},
+      "path": "top.g[1].lane",
+      "ports": [],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "d",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "inv4",
+      "kind": "module",
+      "params": {},
+      "path": "top.g[1].u",
+      "ports": [
+        {
+          "direction": "Interface",
+          "name": "l"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

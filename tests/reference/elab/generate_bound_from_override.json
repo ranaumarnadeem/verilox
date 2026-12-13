@@ -1,0 +1,132 @@
+{
+  "fixture": "elab/generate_bound_from_override",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y2"
+        },
+        {
+          "direction": "Out",
+          "name": "y5"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y2",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "y5",
+          "signed": false,
+          "type": "logic[4:0]",
+          "width": 5
+        }
+      ]
+    },
+    {
+      "definition": "rep",
+      "kind": "module",
+      "params": {
+        "N": "2"
+      },
+      "path": "top.u_def",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [
+        "g[0]",
+        "g[1]"
+      ],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "definition": "rep",
+      "kind": "module",
+      "params": {
+        "N": "5"
+      },
+      "path": "top.u_five",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [
+        "g[0]",
+        "g[1]",
+        "g[2]",
+        "g[3]",
+        "g[4]"
+      ],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[4:0]",
+          "width": 5
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

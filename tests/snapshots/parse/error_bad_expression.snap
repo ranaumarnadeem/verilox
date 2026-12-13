@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: missing operand is reported and the next assign still parses
+input_file: tests/fixtures/parse/error_bad_expression.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 7:18 expected expression, found ';'
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, b, output logic y, z)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    ContinuousAssign `assign y = a + ;`
+      AssignItem `y = a +`
+        NameExpr `y`
+        BinaryExpr `a +`
+          NameExpr `a`
+          Error
+    ContinuousAssign `assign z = a & b;`
+      AssignItem `z = a & b`
+        NameExpr `z`
+        BinaryExpr `a & b`
+          NameExpr `a`
+          NameExpr `b`

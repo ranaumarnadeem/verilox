@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated emit flattens loop generate g into three plain assigns, y[0] to y[2], with no generate left"
+input_file: tests/fixtures/codegen/emit_generate_unrolled.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic [2:0] a, output logic [2:0] y);
+  localparam int N = 3;
+  assign y[0] = ~a[0];
+  assign y[1] = ~a[1];
+  assign y[2] = ~a[2];
+endmodule

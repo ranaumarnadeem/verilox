@@ -1,0 +1,9 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a file with an unclosed parenthesis still reprints byte for byte, the module after the error included"
+input_file: tests/fixtures/codegen/roundtrip_error_file.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 7:20 expected ')', found ';'
+== output ==
+reprint identical to the source (358 bytes)

@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: every expanded token maps to its definition line and to the use site
+input_file: tests/fixtures/preprocess/macro_expansion_sourcemap.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam int P = (3 + 1) * 2;
+endmodule
+-- expansions --
+7:22 `OUTER defined 5:9: 3 * 2
+  5:18 `INNER defined 4:9: ( + 1 )

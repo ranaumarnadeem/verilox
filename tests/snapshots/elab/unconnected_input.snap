@@ -1,0 +1,33 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: input en left empty in u_empty and omitted in u_missing; both get a note and float at z
+input_file: tests/fixtures/elab/unconnected_input.sv
+---
+== diagnostics ==
+N-UNCONNECTED 11:8 input 'en' of 'u_empty' is unconnected
+N-UNCONNECTED 12:8 input 'en' of 'u_missing' is unconnected
+== output ==
+top (module top)
+  port input a: logic
+  port output y0: logic
+  port output y1: logic
+  net a: logic width 1
+  var y0: logic width 1
+  var y1: logic width 1
+top.u_empty (module leaf)
+  port input a: logic
+  port input en: logic
+  port output y: logic
+  net a: logic width 1
+  net en: logic width 1
+  var y: logic width 1
+top.u_missing (module leaf)
+  port input a: logic
+  port input en: logic
+  port output y: logic
+  net a: logic width 1
+  net en: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1
+leaf: 2

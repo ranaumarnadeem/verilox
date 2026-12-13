@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: undefined standard cells become black boxes; hierarchy has three cell instances
+input_file: tests/fixtures/elab/netlist_blackbox.v
+---
+== diagnostics ==
+N-BLACKBOX 14:28 undefined module 'sky130_fd_sc_hd__nand2_1' is treated as a black box
+N-BLACKBOX 15:28 undefined module 'sky130_fd_sc_hd__inv_1' is treated as a black box
+N-BLACKBOX 16:28 undefined module 'sky130_fd_sc_hd__dfxtp_1' is treated as a black box
+== output ==
+top (module top)
+  port input clk: logic
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net clk: logic width 1
+  net a: logic width 1
+  net b: logic width 1
+  net y: logic width 1
+  net _0_: logic width 1
+  net _1_: logic width 1
+top._2_ (blackbox sky130_fd_sc_hd__nand2_1)
+top._3_ (blackbox sky130_fd_sc_hd__inv_1)
+top._4_ (blackbox sky130_fd_sc_hd__dfxtp_1)
+-- specializations --
+top: 1

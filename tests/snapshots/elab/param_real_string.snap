@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "real SCALE sets W = SCALE * 4 (6, then 10 after override); string NAME is overridden"
+input_file: tests/fixtures/elab/param_real_string.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port output y0: logic[5:0]
+  port output y1: logic[9:0]
+  var y0: logic[5:0] width 6
+  var y1: logic[9:0] width 10
+top.u_def (module leaf)
+  param SCALE = 1.5
+  param NAME = "leaf"
+  localparam W = 6
+  port output y: logic[5:0]
+  var y: logic[5:0] width 6
+top.u_fast (module leaf)
+  param SCALE = 2.5
+  param NAME = "fast"
+  localparam W = 10
+  port output y: logic[9:0]
+  var y: logic[9:0] width 10
+-- specializations --
+top: 1
+leaf SCALE=1.5 NAME="leaf": 1
+leaf SCALE=2.5 NAME="fast": 1

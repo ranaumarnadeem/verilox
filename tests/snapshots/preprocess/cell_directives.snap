@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`celldefine and `unconnected_drive regions are recorded"
+input_file: tests/fixtures/preprocess/cell_directives.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module inv_cell (input a, output y);
+  assign y = ~a;
+endmodule
+module top;
+endmodule
+-- directives --
+4:1 celldefine; applies from 'module' at 6:1
+5:1 unconnected_drive pull1; applies from 'module' at 6:1
+9:1 nounconnected_drive; applies from 'module' at 11:1
+10:1 endcelldefine; applies from 'module' at 11:1

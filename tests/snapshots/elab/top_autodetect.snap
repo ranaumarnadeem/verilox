@@ -1,0 +1,38 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: top_a and top_b are never instantiated and become the tops; mid and leaf do not
+input_file: tests/fixtures/elab/top_autodetect.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top_a (module top_a)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top_a.u (module mid)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top_a.u.u (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top_b (module top_b)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top_b.u (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top_a: 1
+mid: 1
+leaf: 2
+top_b: 1

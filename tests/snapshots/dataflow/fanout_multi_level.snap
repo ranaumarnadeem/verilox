@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "fan-out cone of a goes through u_mid and u_mid.u_leaf and reaches y only, not z"
+input_file: tests/fixtures/dataflow/fanout_multi_level.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u_mid.i
+top.b
+  comb input
+  read by top.z
+top.y
+  comb connection @14:21 <- top.u_mid.o
+top.z
+  comb assign @15:10 <- top.b
+top.u_mid.i
+  comb connection @14:14 <- top.a
+  read by top.u_mid.u_leaf.i
+top.u_mid.o
+  comb connection @10:23 <- top.u_mid.u_leaf.o
+  read by top.y
+top.u_mid.u_leaf.i
+  comb connection @10:16 <- top.u_mid.i
+  read by top.u_mid.u_leaf.o
+top.u_mid.u_leaf.o
+  comb assign @6:10 <- ~top.u_mid.u_leaf.i
+  read by top.u_mid.o
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.b

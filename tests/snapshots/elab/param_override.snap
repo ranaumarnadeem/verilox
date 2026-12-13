@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "default, named and positional overrides; dependent parameter D recomputed per instance"
+input_file: tests/fixtures/elab/param_override.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port output y0: logic[15:0]
+  port output y1: logic[7:0]
+  port output y2: logic[9:0]
+  var y0: logic[15:0] width 16
+  var y1: logic[7:0] width 8
+  var y2: logic[9:0] width 10
+top.u_default (module leaf)
+  param W = 4
+  param D = 8
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+top.u_named (module leaf)
+  param W = 8
+  param D = 16
+  port output y: logic[15:0]
+  var y: logic[15:0] width 16
+top.u_pos (module leaf)
+  param W = 5
+  param D = 10
+  port output y: logic[9:0]
+  var y: logic[9:0] width 10
+-- specializations --
+top: 1
+leaf W=4 D=8: 1
+leaf W=8 D=16: 1
+leaf W=5 D=10: 1

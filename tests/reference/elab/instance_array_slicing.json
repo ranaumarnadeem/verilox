@@ -1,0 +1,350 @@
+{
+  "fixture": "elab/instance_array_slicing",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "In",
+          "name": "en"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "logic[5:0]",
+          "width": 6
+        },
+        {
+          "kind": "net",
+          "name": "en",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[5:0]",
+          "width": 6
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "pass2",
+      "kind": "module",
+      "params": {},
+      "path": "top.p[0]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "definition": "pass2",
+      "kind": "module",
+      "params": {},
+      "path": "top.p[1]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "definition": "pass2",
+      "kind": "module",
+      "params": {},
+      "path": "top.p[2]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        }
+      ]
+    },
+    {
+      "definition": "and2",
+      "kind": "module",
+      "params": {},
+      "path": "top.u[0]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    },
+    {
+      "definition": "and2",
+      "kind": "module",
+      "params": {},
+      "path": "top.u[1]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    },
+    {
+      "definition": "and2",
+      "kind": "module",
+      "params": {},
+      "path": "top.u[2]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    },
+    {
+      "definition": "and2",
+      "kind": "module",
+      "params": {},
+      "path": "top.u[3]",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

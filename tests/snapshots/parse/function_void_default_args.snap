@@ -1,0 +1,71 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "void function, default argument values and named argument binding"
+input_file: tests/fixtures/parse/function_void_default_args.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [7:0] y)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [7:0] y`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y`
+    FunctionDecl
+      DataType `logic [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Name `scale`
+      TfPortList `(logic [7:0] v, int shift = 1)`
+        TfPort `logic [7:0] v`
+          DataType `logic [7:0]`
+            PackedDim `[7:0]`
+              LiteralExpr `7`
+              LiteralExpr `0`
+          Name `v`
+        TfPort `int shift = 1`
+          DataType `int`
+          Name `shift`
+          LiteralExpr `1`
+      ReturnStmt `return v << shift;`
+        BinaryExpr `v << shift`
+          NameExpr `v`
+          NameExpr `shift`
+    FunctionDecl `function automatic void nop(); endfunction`
+      DataType `void`
+      Name `nop`
+      TfPortList `()`
+    AlwaysConstruct `always_comb begin nop(); y = scale(.v(a)) | scale(a, 2); end`
+      SeqBlock `begin nop(); y = scale(.v(a)) | scale(a, 2); end`
+        ExprStmt `nop();`
+          CallExpr `nop()`
+            NameExpr `nop`
+            ArgList `()`
+        AssignStmt `y = scale(.v(a)) | scale(a, 2);`
+          NameExpr `y`
+          BinaryExpr `scale(.v(a)) | scale(a, 2)`
+            CallExpr `scale(.v(a))`
+              NameExpr `scale`
+              ArgList `(.v(a))`
+                NamedArg `.v(a)`
+                  Name `v`
+                  NameExpr `a`
+            CallExpr `scale(a, 2)`
+              NameExpr `scale`
+              ArgList `(a, 2)`
+                OrderedArg `a`
+                  NameExpr `a`
+                OrderedArg `2`
+                  LiteralExpr `2`

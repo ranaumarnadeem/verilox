@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`default_nettype with a word that is not a net type and `timescale with precision coarser than its unit are reported; the module still preprocesses"
+input_file: tests/fixtures/preprocess/error_bad_directive.sv
+---
+== diagnostics ==
+E-BAD-DIRECTIVE 6:1 `default_nettype expects a net type or none
+E-BAD-DIRECTIVE 7:1 `timescale precision is coarser than its unit
+== output ==
+module m (input logic a, output logic y);
+  assign y = a;
+endmodule

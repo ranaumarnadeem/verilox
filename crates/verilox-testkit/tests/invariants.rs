@@ -3,29 +3,20 @@
 use verilox_testkit::invariants::{
     deterministic, for_each_active, no_panic, parallel_matches_serial, round_trip, spans_in_bounds,
 };
+use verilox_testkit::pipeline::{
+    codegen_fixture, dataflow_fixture, elab_fixture, lex_fixture, parse_fixture,
+    preprocess_fixture, StageRun,
+};
 use verilox_testkit::{check_diagnostics, discover, Fixture, Stage};
 
-/// What a stage hook reports for one fixture.
-#[allow(dead_code)] // never constructed while every hook is unimplemented
-struct Run {
-    /// Snapshot text (same as stages.rs renders).
-    rendered: String,
-    /// Diagnostic codes produced.
-    codes: Vec<String>,
-    /// Byte spans of every token/node/diagnostic, for bounds checks.
-    spans: Vec<(usize, usize)>,
-    /// Source reconstructed from the tree (lex: token concat, parse: CST print).
-    reprinted: Option<String>,
-}
-
-fn hook(stage: Stage, _fx: &Fixture) -> Run {
+fn hook(stage: Stage, fx: &Fixture) -> StageRun {
     match stage {
-        Stage::Preprocess => unimplemented!("preprocess hook"),
-        Stage::Lex => unimplemented!("lex hook, reprinted = concat of tokens + trivia"),
-        Stage::Parse => unimplemented!("parse hook, reprinted = CST print"),
-        Stage::Elab => unimplemented!("elab hook"),
-        Stage::Dataflow => unimplemented!("dataflow hook"),
-        Stage::Codegen => unimplemented!("codegen hook, reprinted for roundtrip_*"),
+        Stage::Preprocess => preprocess_fixture(fx),
+        Stage::Lex => lex_fixture(fx),
+        Stage::Parse => parse_fixture(fx),
+        Stage::Elab => elab_fixture(fx),
+        Stage::Dataflow => dataflow_fixture(fx),
+        Stage::Codegen => codegen_fixture(fx),
     }
 }
 
@@ -36,7 +27,7 @@ fn check_stage(stage: Stage) {
         check_diagnostics(fx, &run.codes)?;
         spans_in_bounds(fx, &run.spans)?;
         let needs_round_trip = match stage {
-            Stage::Lex | Stage::Parse => true,
+            Stage::Preprocess | Stage::Lex | Stage::Parse => true,
             Stage::Codegen => fx.name.starts_with("roundtrip_"),
             _ => false,
         };

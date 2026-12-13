@@ -1,0 +1,37 @@
+{
+  "fixture": "elab/assignment_pattern_params",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "BY_NAME": "8'd160",
+        "BY_POS": "8'd89",
+        "PICK": "4'b111",
+        "REP": "8'd170",
+        "TABLE": "[4'b1,4'b111,4'b1,4'b1]"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

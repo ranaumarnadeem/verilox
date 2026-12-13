@@ -1,0 +1,109 @@
+{
+  "fixture": "elab/unpacked_array_ports",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "s"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]$[2:0]",
+          "unpacked": [
+            3
+          ],
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "b",
+          "signed": false,
+          "type": "logic[3:0]$[1:3]",
+          "unpacked": [
+            3
+          ],
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "s",
+          "signed": false,
+          "type": "logic[11:0]",
+          "width": 12
+        }
+      ]
+    },
+    {
+      "definition": "pack3",
+      "kind": "module",
+      "params": {},
+      "path": "top.u",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "o"
+        },
+        {
+          "direction": "Out",
+          "name": "s"
+        },
+        {
+          "direction": "In",
+          "name": "v"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "o",
+          "signed": false,
+          "type": "logic[3:0]$[0:2]",
+          "unpacked": [
+            3
+          ],
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "s",
+          "signed": false,
+          "type": "logic[11:0]",
+          "width": 12
+        },
+        {
+          "kind": "net",
+          "name": "v",
+          "signed": false,
+          "type": "logic[3:0]$[0:2]",
+          "unpacked": [
+            3
+          ],
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

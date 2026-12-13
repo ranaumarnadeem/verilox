@@ -1,0 +1,33 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "interface instance with W=16, modport directions on src/dst ports, b.data is 16 bits"
+input_file: tests/fixtures/elab/interface_modport.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input clk: logic
+  port output q: logic[15:0]
+  net clk: logic width 1
+  var q: logic[15:0] width 16
+top.bus (interface bus_if)
+  param W = 16
+  port input clk: logic
+  modport src: output data, output valid, input ready
+  modport dst: input data, input valid, input clk, output ready
+  net clk: logic width 1
+  var data: logic[15:0] width 16
+  var valid: logic width 1
+  var ready: logic width 1
+top.u_c (module consumer)
+  port interface b
+  port output q: logic[15:0]
+  var q: logic[15:0] width 16
+top.u_p (module producer)
+  port interface b
+-- specializations --
+top: 1
+bus_if W=16: 1
+consumer: 1
+producer: 1

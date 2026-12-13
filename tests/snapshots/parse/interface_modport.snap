@@ -1,0 +1,101 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "parameterized interface with modports, interface port, interface instance"
+input_file: tests/fixtures/parse/interface_modport.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  InterfaceDecl
+    Name `bus_if`
+    ParamPortList `#(parameter int W = 8)`
+      ParamDecl `parameter int W = 8`
+        DataType `int`
+        ParamAssign `W = 8`
+          Name `W`
+          LiteralExpr `8`
+    PortList `(input logic clk)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+    DataDecl `logic [W-1:0] data;`
+      DataType `logic [W-1:0]`
+        PackedDim `[W-1:0]`
+          BinaryExpr `W-1`
+            NameExpr `W`
+            LiteralExpr `1`
+          LiteralExpr `0`
+      Declarator `data`
+        Name `data`
+    DataDecl `logic valid, ready;`
+      DataType `logic`
+      Declarator `valid`
+        Name `valid`
+      Declarator `ready`
+        Name `ready`
+    ModportDecl `modport src (output data, valid, input ready);`
+      ModportItem `src (output data, valid, input ready)`
+        Name `src`
+        ModportPort `output data`
+          Name `data`
+        ModportPort `valid`
+          Name `valid`
+        ModportPort `input ready`
+          Name `ready`
+    ModportDecl `modport dst (input data, valid, output ready);`
+      ModportItem `dst (input data, valid, output ready)`
+        Name `dst`
+        ModportPort `input data`
+          Name `data`
+        ModportPort `valid`
+          Name `valid`
+        ModportPort `output ready`
+          Name `ready`
+  ModuleDecl
+    Name `producer`
+    PortList `(bus_if.src b)`
+      AnsiPort `bus_if.src b`
+        InterfacePortType `bus_if.src`
+          Name `bus_if`
+          Name `src`
+        Name `b`
+    ContinuousAssign `assign b.valid = 1'b1;`
+      AssignItem `b.valid = 1'b1`
+        MemberExpr `b.valid`
+          NameExpr `b`
+          Name `valid`
+        LiteralExpr `1'b1`
+    ContinuousAssign `assign b.data = '0;`
+      AssignItem `b.data = '0`
+        MemberExpr `b.data`
+          NameExpr `b`
+          Name `data`
+        LiteralExpr `'0`
+  ModuleDecl
+    Name `top`
+    PortList `(input logic clk)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+    Instantiation `bus_if #(.W(16)) b (.clk(clk));`
+      TypeName `bus_if`
+      ParamValueAssign `#(.W(16))`
+        ArgList `(.W(16))`
+          NamedArg `.W(16)`
+            Name `W`
+            LiteralExpr `16`
+      HierInstance `b (.clk(clk))`
+        Name `b`
+        ArgList `(.clk(clk))`
+          NamedArg `.clk(clk)`
+            Name `clk`
+            NameExpr `clk`
+    Instantiation `producer u_p (.b(b));`
+      TypeName `producer`
+      HierInstance `u_p (.b(b))`
+        Name `u_p`
+        ArgList `(.b(b))`
+          NamedArg `.b(b)`
+            Name `b`
+            NameExpr `b`

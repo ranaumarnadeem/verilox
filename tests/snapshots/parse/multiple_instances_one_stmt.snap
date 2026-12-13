@@ -1,0 +1,56 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: several instances in one instantiation statement
+input_file: tests/fixtures/parse/multiple_instances_one_stmt.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `leaf`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = ~a;`
+      AssignItem `y = ~a`
+        NameExpr `y`
+        UnaryExpr `~a`
+          NameExpr `a`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, b, output logic y, z)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    Instantiation `leaf u0 (.a(a), .y(y)), u1 (.a(b), .y(z));`
+      TypeName `leaf`
+      HierInstance `u0 (.a(a), .y(y))`
+        Name `u0`
+        ArgList `(.a(a), .y(y))`
+          NamedArg `.a(a)`
+            Name `a`
+            NameExpr `a`
+          NamedArg `.y(y)`
+            Name `y`
+            NameExpr `y`
+      HierInstance `u1 (.a(b), .y(z))`
+        Name `u1`
+        ArgList `(.a(b), .y(z))`
+          NamedArg `.a(b)`
+            Name `a`
+            NameExpr `b`
+          NamedArg `.y(z)`
+            Name `y`
+            NameExpr `z`

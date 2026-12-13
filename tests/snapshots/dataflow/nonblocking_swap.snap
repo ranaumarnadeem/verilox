@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "x and y swap on each clock: next x is the old y, next y is the old x, no combinational path between them"
+input_file: tests/fixtures/dataflow/nonblocking_swap.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.x
+  register always_ff @6:3 <- top.y
+  read by top.y
+top.y
+  register always_ff @6:3 <- top.x
+  read by top.x
+-- registers --
+top.x: clock posedge top.clk, next top.y
+top.y: clock posedge top.clk, next top.x
+-- cones --
+fan-out of top.clk: top.x, top.y
+fan-in of top.x: top.y
+fan-in of top.y: top.x

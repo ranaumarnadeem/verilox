@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a case label wider than the 2-bit state with bits the state cannot have never matches, so the next label decides state 1"
+input_file: tests/fixtures/dataflow/fsm_wide_label.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.state
+top.go
+  comb input
+  read by top.state
+top.state
+  register always_ff @6:3 <- (top.rst ? 2'b0 : ((top.state == 2'b0) ? (top.go ? 2'b1 : hold) : ((top.state == 3'b101) ? 2'b10 : ((top.state == 2'b1) ? 2'b11 : 2'b0))))
+  read by top.state
+-- registers --
+top.state: clock posedge top.clk, sync reset when top.rst to 2'b0, next ((top.state == 2'b0) ? (top.go ? 2'b1 : hold) : ((top.state == 3'b101) ? 2'b10 : ((top.state == 2'b1) ? 2'b11 : 2'b0)))
+-- state machines --
+top.state: states 2'b0, 2'b1, 2'b11, reset 2'b0
+  2'b1, 2'b11 -> 2'b0 when top.rst
+  2'b0 -> 2'b1 when !top.rst && top.go
+  2'b1 -> 2'b11 when !top.rst
+  2'b11 -> 2'b0 when !top.rst
+-- cones --
+fan-out of top.clk: top.state
+fan-out of top.rst: top.state
+fan-out of top.go: top.state
+fan-in of top.state: top.rst, top.go, top.state

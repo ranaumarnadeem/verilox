@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a syntax error inside expanded macro text points at the use and the definition
+input_file: tests/fixtures/parse/error_in_macro_expansion.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 6:48 expected expression, found ';'
+  note: 8:3 in expansion of macro 'BAD_ASSIGN'
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = a +;`
+      AssignItem `y = a +`
+        NameExpr `y`
+        BinaryExpr `a +`
+          NameExpr `a`
+          Error

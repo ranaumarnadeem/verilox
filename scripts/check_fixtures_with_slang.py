@@ -18,7 +18,7 @@ from pathlib import Path
 from pyslang.driver import Driver
 
 # Errors that are verilox policy, not language errors: slang accepts these.
-VERILOX_ONLY_ERRORS = {"E-VERIF-SKIP"}
+VERILOX_ONLY_ERRORS = {"E-VERIF-SKIP", "E-NESTING-DEPTH"}
 
 # Parse fixtures that instantiate cells defined elsewhere (no @blackbox there).
 UNKNOWN_MODULES_OK = {"gate_level_netlist"}
@@ -27,7 +27,7 @@ DIRECTIVE = re.compile(r"^\s*//\s*@(\w+)\s*(?::\s*(.*))?$")
 
 
 def header(src: str) -> dict:
-    h = {"define": [], "include": [], "diag": []}
+    h = {"define": [], "include": [], "library": [], "diag": []}
     for line in src.splitlines():
         s = line.strip()
         if not s:
@@ -49,6 +49,8 @@ def slang_ok(path: Path, h: dict) -> bool:
     args = ["slang", str(path), "--std=1800-2023"]
     for inc in h["include"]:
         args += ["-I", str(path.parent / inc)]
+    for lib in h["library"]:
+        args += ["-v", str(path.parent / lib)]
     for d in h["define"]:
         args += ["-D", d]
     if h.get("top") not in (None, "auto"):

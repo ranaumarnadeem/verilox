@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: Verilog-2001 non-ANSI ports with separate direction and reg declarations
+input_file: tests/fixtures/parse/module_nonansi_ports.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(clk, d, q)`
+      NonAnsiPort `clk`
+        NameExpr `clk`
+      NonAnsiPort `d`
+        NameExpr `d`
+      NonAnsiPort `q`
+        NameExpr `q`
+    PortDecl `input clk;`
+      Declarator `clk`
+        Name `clk`
+    PortDecl `input [7:0] d;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `d`
+        Name `d`
+    PortDecl `output [7:0] q;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `q`
+        Name `q`
+    DataDecl `reg [7:0] q;`
+      DataType `reg [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `q`
+        Name `q`
+    AlwaysConstruct `always @(posedge clk) q <= d;`
+      TimingStmt `@(posedge clk) q <= d;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `q <= d;`
+          NameExpr `q`
+          NameExpr `d`

@@ -1,0 +1,77 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: Verilog-2001 function with input declarations in the body
+input_file: tests/fixtures/parse/function_nonansi_args.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(a, y)`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `y`
+        NameExpr `y`
+    PortDecl `input [7:0] a;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `a`
+        Name `a`
+    PortDecl `output [7:0] y;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `y`
+        Name `y`
+    FunctionDecl
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Name `reverse`
+      PortDecl `input [7:0] v;`
+        DataType `[7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Declarator `v`
+          Name `v`
+      DataDecl `integer i;`
+        DataType `integer`
+        Declarator `i`
+          Name `i`
+      SeqBlock
+        ForStmt `for (i = 0; i < 8; i = i + 1) reverse[i] = v[7 - i];`
+          ForInit `i = 0`
+            NameExpr `i`
+            LiteralExpr `0`
+          BinaryExpr `i < 8`
+            NameExpr `i`
+            LiteralExpr `8`
+          AssignExpr `i = i + 1`
+            NameExpr `i`
+            BinaryExpr `i + 1`
+              NameExpr `i`
+              LiteralExpr `1`
+          AssignStmt `reverse[i] = v[7 - i];`
+            SelectExpr `reverse[i]`
+              NameExpr `reverse`
+              NameExpr `i`
+            SelectExpr `v[7 - i]`
+              NameExpr `v`
+              BinaryExpr `7 - i`
+                LiteralExpr `7`
+                NameExpr `i`
+    ContinuousAssign `assign y = reverse(a);`
+      AssignItem `y = reverse(a)`
+        NameExpr `y`
+        CallExpr `reverse(a)`
+          NameExpr `reverse`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`

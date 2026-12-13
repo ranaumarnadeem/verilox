@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "commas inside (), {}, [] and strings do not split macro arguments"
+input_file: tests/fixtures/preprocess/macro_args_with_commas.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic [3:0] a, b, output logic [7:0] y, z);
+  assign y = {a, b};
+  assign z = f(a, b);
+  localparam string S = "a, b";
+  function automatic logic [7:0] f(logic [3:0] p, q);
+    return {p, q};
+  endfunction
+endmodule
+-- expansions --
+6:14 `ONE defined 4:9: { a , b }
+7:14 `ONE defined 4:9: f ( a , b )
+8:25 `ONE defined 4:9: "a, b"

@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "normalized emitter writes escaped names with their terminating space, also before , ; and )"
+input_file: tests/fixtures/codegen/emit_escaped_identifiers.v
+---
+== diagnostics ==
+(none)
+== output ==
+module \top$mod (input wire \a[0] , output wire \y.out );
+  wire \n-1 ;
+  assign \n-1 = ~\a[0] ;
+  assign \y.out = \n-1 ;
+endmodule

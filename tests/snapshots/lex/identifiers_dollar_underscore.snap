@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: identifiers may start with _ and contain $; a and A are different names
+input_file: tests/fixtures/lex/identifiers_dollar_underscore.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: identifiers may start with _ and contain $; a and A are different names"
+3:1 LineComment "// @lrm: 5.6"
+4:1 KwModule "module"
+4:8 Ident "m"
+4:9 Semi ";"
+5:3 KwLogic "logic"
+5:9 Ident "_x"
+5:11 Semi ";"
+6:3 KwLogic "logic"
+6:9 Ident "a$b"
+6:12 Semi ";"
+7:3 KwLogic "logic"
+7:9 Ident "a"
+7:10 Semi ";"
+8:3 KwLogic "logic"
+8:9 Ident "A"
+8:10 Semi ";"
+9:3 KwLogic "logic"
+9:9 Ident "__double__"
+9:19 Semi ";"
+10:1 KwEndmodule "endmodule"

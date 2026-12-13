@@ -1,0 +1,43 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "property declaration and concurrent assertions inside RTL are skipped, RTL kept"
+input_file: tests/fixtures/parse/verif_skip_assertions.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 11:3 skipped property declaration
+W-VERIF-SKIP 14:3 skipped concurrent assertion
+W-VERIF-SKIP 15:3 skipped concurrent assertion
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, rst_n, req, output logic gnt)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `rst_n`
+        Name `rst_n`
+      AnsiPort `req`
+        Name `req`
+      AnsiPort `output logic gnt`
+        DataType `logic`
+        Name `gnt`
+    AlwaysConstruct
+      TimingStmt
+        EventControl `@(posedge clk or negedge rst_n)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+          EventExpr `negedge rst_n`
+            NameExpr `rst_n`
+        IfStmt `if (!rst_n) gnt <= 1'b0; else gnt <= req;`
+          UnaryExpr `!rst_n`
+            NameExpr `rst_n`
+          AssignStmt `gnt <= 1'b0;`
+            NameExpr `gnt`
+            LiteralExpr `1'b0`
+          AssignStmt `gnt <= req;`
+            NameExpr `gnt`
+            NameExpr `req`
+    VerifSkip
+    VerifSkip `assert property (p_req_gnt);`
+    VerifSkip `cover property (@(posedge clk) req && gnt);`

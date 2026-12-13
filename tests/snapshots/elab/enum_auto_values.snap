@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "unassigned enum names take the previous value plus one: 0, 5, 6, 12, 13"
+input_file: tests/fixtures/elab/enum_auto_values.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam V_IDLE = 0
+  localparam V_RUN = 5
+  localparam V_WAIT = 6
+  localparam V_STOP = 12
+  localparam V_DONE = 13
+  port input raw: logic[3:0]
+  port output is_done: logic
+  net raw: logic[3:0] width 4
+  var is_done: logic width 1
+  var s: top.state_t width 4
+-- specializations --
+top: 1

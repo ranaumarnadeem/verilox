@@ -1,0 +1,37 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "after an asynchronous reset, a constant loaded under one signal (start) is a transition from every other state, not a reset that hides them"
+input_file: tests/fixtures/dataflow/fsm_constant_load.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.state, event control
+top.start
+  comb input
+  read by top.state
+top.done
+  comb input
+  read by top.state
+top.state
+  register always_ff @6:3 <- (!top.rst_n ? 2'b0 : (top.start ? 2'b1 : ((top.state == 2'b1) ? (top.done ? 2'b10 : hold) : ((top.state == 2'b10) ? 2'b0 : top.state))))
+  read by top.state
+-- registers --
+top.state: clock posedge top.clk, async reset when !top.rst_n to 2'b0, sync reset when top.start to 2'b1, next ((top.state == 2'b1) ? (top.done ? 2'b10 : hold) : ((top.state == 2'b10) ? 2'b0 : top.state))
+-- state machines --
+top.state: states 2'b0, 2'b1, 2'b10, reset 2'b0
+  2'b0, 2'b10 -> 2'b1 when top.start
+  2'b1 -> 2'b10 when !top.start && top.done
+  2'b10 -> 2'b0 when !top.start
+-- cones --
+fan-out of top.clk: top.state
+fan-out of top.rst_n: top.state
+fan-out of top.start: top.state
+fan-out of top.done: top.state
+fan-in of top.state: top.rst_n, top.start, top.done, top.state

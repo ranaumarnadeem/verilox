@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "1800-2023 `ifdef expressions with &&, ||, ! and ->; t1 and t2 kept, wrong dropped"
+input_file: tests/fixtures/preprocess/ifdef_expression.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic t1;
+  logic t2;
+endmodule

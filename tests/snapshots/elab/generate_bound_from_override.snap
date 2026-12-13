@@ -1,0 +1,38 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the loop bound N comes from the override: u_def gets g[0..1], u_five gets g[0..4]"
+input_file: tests/fixtures/elab/generate_bound_from_override.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic
+  port output y2: logic[1:0]
+  port output y5: logic[4:0]
+  net a: logic width 1
+  var y2: logic[1:0] width 2
+  var y5: logic[4:0] width 5
+top.u_def (module rep)
+  param N = 2
+  port input a: logic
+  port output y: logic[1:0]
+  scope g[0]
+  scope g[1]
+  net a: logic width 1
+  var y: logic[1:0] width 2
+top.u_five (module rep)
+  param N = 5
+  port input a: logic
+  port output y: logic[4:0]
+  scope g[0]
+  scope g[1]
+  scope g[2]
+  scope g[3]
+  scope g[4]
+  net a: logic width 1
+  var y: logic[4:0] width 5
+-- specializations --
+top: 1
+rep N=2: 1
+rep N=5: 1

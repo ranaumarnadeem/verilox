@@ -1,0 +1,55 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: nested conditional operator associates to the right
+input_file: tests/fixtures/parse/conditional_nested.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [1:0] s`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `c`
+        Name `c`
+      AnsiPort `d`
+        Name `d`
+      AnsiPort `output logic [3:0] y`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `y`
+    ContinuousAssign `assign y = s == 0 ? a : s == 1 ? b : s == 2 ? c : d;`
+      AssignItem `y = s == 0 ? a : s == 1 ? b : s == 2 ? c : d`
+        NameExpr `y`
+        ConditionalExpr `s == 0 ? a : s == 1 ? b : s == 2 ? c : d`
+          BinaryExpr `s == 0`
+            NameExpr `s`
+            LiteralExpr `0`
+          NameExpr `a`
+          ConditionalExpr `s == 1 ? b : s == 2 ? c : d`
+            BinaryExpr `s == 1`
+              NameExpr `s`
+              LiteralExpr `1`
+            NameExpr `b`
+            ConditionalExpr `s == 2 ? c : d`
+              BinaryExpr `s == 2`
+                NameExpr `s`
+                LiteralExpr `2`
+              NameExpr `c`
+              NameExpr `d`

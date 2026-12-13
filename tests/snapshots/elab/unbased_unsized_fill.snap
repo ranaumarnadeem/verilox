@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "'1 fills every bit of its context (12 bits here), unlike 1'b1, and is 1 bit when self-determined"
+input_file: tests/fixtures/elab/unbased_unsized_fill.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam ONES = 12'd4095
+  localparam ONE_B = 12'd1
+  localparam SUM = 12'd4095
+  localparam SELF = 1
+  port output y: logic[11:0]
+  port output n: logic[3:0]
+  var y: logic[11:0] width 12
+  var n: logic[3:0] width 4
+-- specializations --
+top: 1

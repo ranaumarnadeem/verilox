@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "each loop iteration has its own interface instance g[i].lane, bound to the inv4 instance g[i].u"
+input_file: tests/fixtures/elab/interface_in_generate.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input in: logic[7:0]
+  port output out: logic[7:0]
+  scope g[0]
+  scope g[1]
+  net in: logic[7:0] width 8
+  var out: logic[7:0] width 8
+top.g[0].lane (interface lane_if)
+  var d: logic[3:0] width 4
+top.g[0].u (module inv4)
+  port interface l
+  port output q: logic[3:0]
+  var q: logic[3:0] width 4
+top.g[1].lane (interface lane_if)
+  var d: logic[3:0] width 4
+top.g[1].u (module inv4)
+  port interface l
+  port output q: logic[3:0]
+  var q: logic[3:0] width 4
+-- specializations --
+top: 1
+lane_if: 2
+inv4: 2

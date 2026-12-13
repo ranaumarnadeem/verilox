@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the second blocking write to t reads the first, so y = (a & b) | c; reading t after writing it is not a loop"
+input_file: tests/fixtures/dataflow/blocking_order_comb.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.t
+top.b
+  comb input
+  read by top.y, top.t
+top.c
+  comb input
+  read by top.y, top.t
+top.y
+  comb always_comb @7:3 <- ((top.a & top.b) | top.c)
+top.t
+  comb always_comb @7:3 <- ((top.a & top.b) | top.c)
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-out of top.c: top.y
+fan-in of top.y: top.a, top.b, top.c

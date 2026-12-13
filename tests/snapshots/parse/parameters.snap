@@ -1,0 +1,47 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "typed parameters, a type parameter and a localparam using them"
+input_file: tests/fixtures/parse/parameters.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList
+      ParamDecl `parameter int unsigned WIDTH = 8`
+        DataType `int unsigned`
+        ParamAssign `WIDTH = 8`
+          Name `WIDTH`
+          LiteralExpr `8`
+      ParamDecl `parameter logic [3:0] MODE = 4'h2`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        ParamAssign `MODE = 4'h2`
+          Name `MODE`
+          LiteralExpr `4'h2`
+      ParamDecl `parameter type T = logic [WIDTH-1:0]`
+        ParamAssign `T = logic [WIDTH-1:0]`
+          Name `T`
+          DataType `logic [WIDTH-1:0]`
+            PackedDim `[WIDTH-1:0]`
+              BinaryExpr `WIDTH-1`
+                NameExpr `WIDTH`
+                LiteralExpr `1`
+              LiteralExpr `0`
+    PortList `()`
+    ParamDecl `localparam int DEPTH = 2 ** WIDTH;`
+      DataType `int`
+      ParamAssign `DEPTH = 2 ** WIDTH`
+        Name `DEPTH`
+        BinaryExpr `2 ** WIDTH`
+          LiteralExpr `2`
+          NameExpr `WIDTH`
+    DataDecl `T data;`
+      DataType `T`
+        TypeName `T`
+      Declarator `data`
+        Name `data`

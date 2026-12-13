@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "GREEN auto-increments to 2, which BLUE also claims: an error; ok_t and the assigns still elaborate"
+input_file: tests/fixtures/elab/error_enum_duplicate_value.sv
+---
+== diagnostics ==
+E-ENUM-DUP 8:48 enum value of 'BLUE' duplicates 'GREEN'
+== output ==
+top (module top)
+  port output y: logic[1:0]
+  port output z: logic[1:0]
+  var y: logic[1:0] width 2
+  var z: logic[1:0] width 2
+-- specializations --
+top: 1

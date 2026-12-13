@@ -1,0 +1,41 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: forward typedef followed by the full definition
+input_file: tests/fixtures/parse/typedef_forward.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl `typedef struct node_t;`
+    Name `node_t`
+  TypedefDecl `typedef struct packed { logic [3:0] v; } node_t;`
+    DataType `struct packed { logic [3:0] v; }`
+      StructType `struct packed { logic [3:0] v; }`
+        StructMember `logic [3:0] v;`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Declarator `v`
+            Name `v`
+    Name `node_t`
+  ModuleDecl
+    Name `m`
+    PortList `(input node_t n, output logic [3:0] v)`
+      AnsiPort `input node_t n`
+        DataType `node_t`
+          TypeName `node_t`
+        Name `n`
+      AnsiPort `output logic [3:0] v`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `v`
+    ContinuousAssign `assign v = n.v;`
+      AssignItem `v = n.v`
+        NameExpr `v`
+        MemberExpr `n.v`
+          NameExpr `n`
+          Name `v`

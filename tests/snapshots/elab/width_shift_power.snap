@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "shift amount and exponent are self-determined: S + S wraps to 0 at 2 bits, and does not widen"
+input_file: tests/fixtures/elab/width_shift_power.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam S = 2'b10
+  localparam SHL = 8'd1
+  localparam POW = 8'd1
+  localparam SHL_W = 4
+  localparam POW_W = 4
+  port input a: logic[7:0]
+  port input s: logic[1:0]
+  port output y_shl: logic[7:0]
+  port output y_pow: logic[7:0]
+  net a: logic[7:0] width 8
+  net s: logic[1:0] width 2
+  var y_shl: logic[7:0] width 8
+  var y_pow: logic[7:0] width 8
+-- specializations --
+top: 1

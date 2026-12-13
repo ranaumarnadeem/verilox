@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: missing include file names the file and the search path
+input_file: tests/fixtures/preprocess/error_include_not_found.sv
+---
+== diagnostics ==
+E-INCLUDE-NOT-FOUND 6:1 cannot find include file 'does_not_exist.svh' (searched: preprocess)
+== output ==
+module m;
+endmodule

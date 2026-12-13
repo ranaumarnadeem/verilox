@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "$clog2 of 0, 1, powers of two, -1 (read as unsigned) and a 65-bit value; $bits of types"
+input_file: tests/fixtures/elab/const_eval_system_functions.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam C0 = 0
+  localparam C1 = 0
+  localparam C8 = 3
+  localparam C9 = 4
+  localparam CNEG = 32
+  localparam CBIG = 64
+  localparam B_INT = 32
+  localparam B_PACK = 15
+  localparam B_S = 7
+  localparam B_ARR = 12
+-- specializations --
+top: 1

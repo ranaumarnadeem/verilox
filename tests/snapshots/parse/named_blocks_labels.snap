@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: named blocks with end labels and statement labels
+input_file: tests/fixtures/parse/named_blocks_labels.sv
+---
+== diagnostics ==
+N-NONSYNTH 10:3 initial block is kept but ignored by analysis
+N-NONSYNTH 10:11 fork-join block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    AlwaysConstruct
+      SeqBlock
+        Name `comb_blk`
+        DataDecl `logic t;`
+          DataType `logic`
+          Declarator `t`
+            Name `t`
+        AssignStmt `t = a;`
+          NameExpr `t`
+          NameExpr `a`
+        LabeledStmt `set_y: y = t;`
+          Name `set_y`
+          AssignStmt `y = t;`
+            NameExpr `y`
+            NameExpr `t`
+        EndLabel `: comb_blk`
+    InitialConstruct `initial fork : f_blk join : f_blk`
+      ParBlock `fork : f_blk join : f_blk`
+        Name `f_blk`
+        EndLabel `: f_blk`

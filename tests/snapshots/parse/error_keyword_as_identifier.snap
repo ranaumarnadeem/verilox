@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a keyword used as a signal name is an error; cell is a configuration keyword
+input_file: tests/fixtures/parse/error_keyword_as_identifier.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 7:9 expected identifier, found 'cell'
+== output ==
+SourceFile `module m; logic cell; logic ok_name; endmodule`
+  ModuleDecl `module m; logic cell; logic ok_name; endmodule`
+    Name `m`
+    DataDecl `logic cell;`
+      DataType `logic`
+      Declarator `cell`
+        Error `cell`
+    DataDecl `logic ok_name;`
+      DataType `logic`
+      Declarator `ok_name`
+        Name `ok_name`

@@ -1,0 +1,52 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "inside with single values, ranges and unpacked arrays"
+input_file: tests/fixtures/parse/inside_operator.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic y0, y1)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic y0`
+        DataType `logic`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+    ParamDecl `localparam logic [7:0] SET [3] = '{8'd1, 8'd2, 8'd3};`
+      DataType `logic [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      ParamAssign `SET [3] = '{8'd1, 8'd2, 8'd3}`
+        Name `SET`
+        UnpackedDim `[3]`
+          LiteralExpr `3`
+        AssignPatternExpr `'{8'd1, 8'd2, 8'd3}`
+          LiteralExpr `8'd1`
+          LiteralExpr `8'd2`
+          LiteralExpr `8'd3`
+    ContinuousAssign `assign y0 = a inside {8'd0, [8'd10:8'd20], 8'hFF};`
+      AssignItem `y0 = a inside {8'd0, [8'd10:8'd20], 8'hFF}`
+        NameExpr `y0`
+        InsideExpr `a inside {8'd0, [8'd10:8'd20], 8'hFF}`
+          NameExpr `a`
+          LiteralExpr `8'd0`
+          RangeExpr `[8'd10:8'd20]`
+            LiteralExpr `8'd10`
+            LiteralExpr `8'd20`
+          LiteralExpr `8'hFF`
+    ContinuousAssign `assign y1 = a inside {SET};`
+      AssignItem `y1 = a inside {SET}`
+        NameExpr `y1`
+        InsideExpr `a inside {SET}`
+          NameExpr `a`
+          NameExpr `SET`

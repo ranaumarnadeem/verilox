@@ -7,9 +7,20 @@ use std::path::{Path, PathBuf};
 
 pub mod catalogue;
 pub mod invariants;
+pub mod pipeline;
 
 /// Fixtures whose phase is above this are validated but not run.
-pub const CURRENT_PHASE: u8 = 0;
+pub const CURRENT_PHASE: u8 = 3;
+
+/// Stages whose fixtures run; fixtures of other stages are validated only.
+pub const ACTIVE_STAGES: &[Stage] = &[
+    Stage::Preprocess,
+    Stage::Lex,
+    Stage::Parse,
+    Stage::Elab,
+    Stage::Dataflow,
+    Stage::Codegen,
+];
 
 /// Hard upper bound on fixture length. Fixtures should test one feature.
 pub const MAX_FIXTURE_LINES: usize = 80;
@@ -111,6 +122,9 @@ pub struct Directives {
     pub defines: Vec<Define>,
     /// Include directories relative to the fixture (`@include`, repeatable).
     pub include_dirs: Vec<String>,
+    /// Cell library files relative to the fixture, used like `-v`
+    /// (`@library`, repeatable).
+    pub library_files: Vec<String>,
     /// Phase in which the fixture becomes active (`@phase`).
     pub phase: u8,
     /// Run in strict mode (`@strict`).
@@ -197,6 +211,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
     let mut diags = Vec::new();
     let mut defines = Vec::new();
     let mut include_dirs = Vec::new();
+    let mut library_files = Vec::new();
 
     for (idx, raw) in source.lines().enumerate() {
         let line_no = idx + 1;
@@ -277,6 +292,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
                 defines.push(def);
             }
             "include" => include_dirs.push(need_value(value)?),
+            "library" => library_files.push(need_value(value)?),
             "phase" => {
                 let v = need_value(value)?;
                 let p: u8 = v
@@ -356,6 +372,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
         top,
         defines,
         include_dirs,
+        library_files,
         phase,
         strict,
         blackbox,
@@ -387,10 +404,10 @@ impl Fixture {
         })
     }
 
-    /// Whether the fixture runs: its phase is at most [`CURRENT_PHASE`].
-    #[allow(clippy::absurd_extreme_comparisons)] // fires while CURRENT_PHASE is 0
+    /// Whether the fixture runs: its stage is in [`ACTIVE_STAGES`] and its
+    /// phase is at most [`CURRENT_PHASE`].
     pub fn is_active(&self) -> bool {
-        self.directives.phase <= CURRENT_PHASE
+        self.directives.phase <= CURRENT_PHASE && ACTIVE_STAGES.contains(&self.directives.stage)
     }
 
     /// Include directories resolved against the fixture's directory.
@@ -400,6 +417,16 @@ impl Fixture {
             .include_dirs
             .iter()
             .map(|d| base.join(d))
+            .collect()
+    }
+
+    /// Cell library files resolved against the fixture's directory.
+    pub fn library_paths(&self) -> Vec<PathBuf> {
+        let base = self.path.parent().unwrap_or(Path::new("."));
+        self.directives
+            .library_files
+            .iter()
+            .map(|f| base.join(f))
             .collect()
     }
 }
@@ -492,7 +519,7 @@ pub fn discover(stage: Stage) -> (Vec<Fixture>, Vec<String>) {
 pub struct RunSummary {
     /// Fixtures executed and snapshot-checked.
     pub ran: usize,
-    /// Fixtures skipped because their phase is above [`CURRENT_PHASE`].
+    /// Fixtures skipped because they are not active.
     pub skipped: usize,
 }
 
@@ -583,6 +610,8 @@ mod tests {
 // @define: WIDTH=8
 // @define: FAST
 // @include: inc
+// @library: lib/cells.v
+// @library: lib/extra.v
 // @phase: 3
 // @strict
 // @blackbox
@@ -609,6 +638,7 @@ module top; endmodule
             ]
         );
         assert_eq!(d.include_dirs, vec!["inc"]);
+        assert_eq!(d.library_files, vec!["lib/cells.v", "lib/extra.v"]);
         assert_eq!(d.phase, 3);
         assert!(d.strict);
         assert!(d.blackbox);
@@ -657,6 +687,10 @@ module top; endmodule
                 "no value",
             ),
             ("// @test: elab\n// @desc: x\n// @blackbox: y\n", "no value"),
+            (
+                "// @test: elab\n// @desc: x\n// @library\n",
+                "needs a value",
+            ),
             (
                 "// @test: parse\n// @desc: x\n// @lrm: 11.x\n",
                 "malformed @lrm",

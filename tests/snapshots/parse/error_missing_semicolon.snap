@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: recovery after a missing semicolon; module b must still appear in the tree
+input_file: tests/fixtures/parse/error_missing_semicolon.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 7:15 expected ';', found 'endmodule'
+== output ==
+SourceFile
+  ModuleDecl
+    Name `a`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = x`
+      AssignItem `y = x`
+        NameExpr `y`
+        NameExpr `x`
+  ModuleDecl
+    Name `b`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = ~x;`
+      AssignItem `y = ~x`
+        NameExpr `y`
+        UnaryExpr `~x`
+          NameExpr `x`

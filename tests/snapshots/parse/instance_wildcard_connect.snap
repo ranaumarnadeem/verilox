@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ".* connection with an explicit override"
+input_file: tests/fixtures/parse/instance_wildcard_connect.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `leaf`
+    PortList `(input logic clk, a, output logic y)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `a`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    AlwaysConstruct `always_ff @(posedge clk) y <= a;`
+      TimingStmt `@(posedge clk) y <= a;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `y <= a;`
+          NameExpr `y`
+          NameExpr `a`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, a, b, output logic y)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `a`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    Instantiation `leaf u0 (.*, .a(b));`
+      TypeName `leaf`
+      HierInstance `u0 (.*, .a(b))`
+        Name `u0`
+        ArgList `(.*, .a(b))`
+          WildcardArg `.*`
+          NamedArg `.a(b)`
+            Name `a`
+            NameExpr `b`

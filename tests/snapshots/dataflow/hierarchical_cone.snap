@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "fan-in cone of y crosses instance u0 and is {a, b}"
+input_file: tests/fixtures/dataflow/hierarchical_cone.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u0.a
+top.b
+  comb input
+  read by top.y
+top.y
+  comb assign @12:10 <- (top.n & top.b)
+top.n
+  comb connection @11:18 <- top.u0.y
+  read by top.y
+top.u0.a
+  comb connection @11:11 <- top.a
+  read by top.u0.y
+top.u0.y
+  comb assign @6:10 <- ~top.u0.a
+  read by top.n
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-in of top.y: top.a, top.b

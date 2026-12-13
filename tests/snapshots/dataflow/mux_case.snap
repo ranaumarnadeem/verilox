@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: case inside always_comb becomes a mux on sel with a default of 0
+input_file: tests/fixtures/dataflow/mux_case.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.sel
+  comb input
+  read by top.y
+top.a
+  comb input
+  read by top.y
+top.b
+  comb input
+  read by top.y
+top.c
+  comb input
+  read by top.y
+top.y
+  comb always_comb @6:3 <- ((top.sel == 2'b0) ? top.a : ((top.sel == 2'b1) ? top.b : ((top.sel == 2'b10) ? top.c : 8'd0)))
+-- cones --
+fan-out of top.sel: top.y
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-out of top.c: top.y
+fan-in of top.y: top.sel, top.a, top.b, top.c

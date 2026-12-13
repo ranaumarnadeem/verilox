@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "pad has one tristate driver: d when oe is high, 'z otherwise"
+input_file: tests/fixtures/dataflow/tristate_driver.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.oe
+  comb input
+  read by top.pad
+top.d
+  comb input
+  read by top.pad
+top.pad
+  comb assign @6:10 <- (top.oe ? top.d : 1'bz)
+-- tristate --
+top.pad <- (top.oe ? top.d : 1'bz)
+-- cones --
+fan-out of top.oe: top.pad
+fan-out of top.d: top.pad
+fan-in of top.pad: top.oe, top.d

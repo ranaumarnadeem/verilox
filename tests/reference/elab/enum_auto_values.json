@@ -1,0 +1,55 @@
+{
+  "fixture": "elab/enum_auto_values",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "V_DONE": "13",
+        "V_IDLE": "0",
+        "V_RUN": "5",
+        "V_STOP": "12",
+        "V_WAIT": "6"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "is_done"
+        },
+        {
+          "direction": "In",
+          "name": "raw"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "is_done",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "raw",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "s",
+          "signed": false,
+          "type": "top.state_t",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

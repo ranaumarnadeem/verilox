@@ -1,0 +1,60 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "always_ff with async reset, always_comb, always_latch and always @*"
+input_file: tests/fixtures/parse/always_variants.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, rst_n, en, d, output logic q, c, l)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `rst_n`
+        Name `rst_n`
+      AnsiPort `en`
+        Name `en`
+      AnsiPort `d`
+        Name `d`
+      AnsiPort `output logic q`
+        DataType `logic`
+        Name `q`
+      AnsiPort `c`
+        Name `c`
+      AnsiPort `l`
+        Name `l`
+    AlwaysConstruct
+      TimingStmt
+        EventControl `@(posedge clk or negedge rst_n)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+          EventExpr `negedge rst_n`
+            NameExpr `rst_n`
+        IfStmt `if (!rst_n) q <= 1'b0; else q <= d;`
+          UnaryExpr `!rst_n`
+            NameExpr `rst_n`
+          AssignStmt `q <= 1'b0;`
+            NameExpr `q`
+            LiteralExpr `1'b0`
+          AssignStmt `q <= d;`
+            NameExpr `q`
+            NameExpr `d`
+    AlwaysConstruct `always_comb c = d & en;`
+      AssignStmt `c = d & en;`
+        NameExpr `c`
+        BinaryExpr `d & en`
+          NameExpr `d`
+          NameExpr `en`
+    AlwaysConstruct `always_latch if (en) l = d;`
+      IfStmt `if (en) l = d;`
+        NameExpr `en`
+        AssignStmt `l = d;`
+          NameExpr `l`
+          NameExpr `d`
+    AlwaysConstruct `always @* begin end`
+      TimingStmt `@* begin end`
+        EventControl `@*`
+        SeqBlock `begin end`

@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: never_read is driven from a and b but has no load
+input_file: tests/fixtures/dataflow/unused_signal.sv
+---
+== diagnostics ==
+N-UNUSED 7:9 'top.never_read' is driven but never read
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.never_read
+top.b
+  comb input
+  read by top.y, top.never_read
+top.y
+  comb assign @9:10 <- (top.a & top.b)
+top.never_read
+  comb assign @8:10 <- (top.a | top.b)
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.b: top.y
+fan-in of top.y: top.a, top.b

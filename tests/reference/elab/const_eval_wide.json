@@ -1,0 +1,39 @@
+{
+  "fixture": "elab/const_eval_wide",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "ALL1": "200'hffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "CARRY": "201'h100000000000000000000000000000000000000000000000000",
+        "ONE": "200'h1",
+        "PROD": "200'h400000000000000000000000000000000000000000000000",
+        "QUOT": "200'h2000000000000",
+        "TOP": "200'h80000000000000000000000000000000000000000000000000",
+        "WRAP": "200'h0"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[199:0]",
+          "width": 200
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`undefineall removes every user macro"
+input_file: tests/fixtures/preprocess/undefineall.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+endmodule

@@ -9,6 +9,7 @@ belong here; they go in `corpus/`.
 ```
 tests/fixtures/<stage>/<name>.{v,sv}   one fixture per file
 tests/fixtures/<stage>/inc/            support files (headers), not fixtures
+tests/fixtures/<stage>/lib/            cell libraries for @library, not fixtures
 tests/snapshots/<stage>/<name>.snap    expected output, written by insta
 ```
 
@@ -32,6 +33,7 @@ lines in the header are free text. The header ends at the first line of code.
 | `@top: <module>` | for `elab`, `dataflow` | no | Top module; `auto` tests top detection |
 | `@define: NAME[=VALUE]` | no | yes | Same as `+define+NAME=VALUE` |
 | `@include: <dir>` | no | yes | Include dir, relative to the fixture |
+| `@library: <file>` | no | yes | Verilog file of cell definitions, relative to the fixture, used like `-v`: its modules resolve instances but are never tops |
 | `@phase: <n>` | no | no | Phase in which the fixture becomes active. Defaults to the stage's first phase |
 | `@strict` | no | no | Run in strict mode (verification constructs become errors) |
 | `@blackbox` | no | no | Treat undefined modules as black-box cells (`--blackbox-unknown`), for gate-level netlists |
@@ -57,10 +59,36 @@ Render functions produce:
 
 ```
 == diagnostics ==
-<CODE> <line>:<col> <message>
+<CODE> [<file>:]<line>:<col> <message>
+  note: <location> <message>
 == output ==
 <stage-specific dump>
 ```
+
+`<file>` appears when the diagnostic is in another file, such as an included
+header; paths are relative to `tests/fixtures`. Notes carry context such as
+the macro expansion a diagnostic comes from.
+
+Stage dumps:
+
+- `preprocess`: the expanded source, then `-- expansions --` (use site,
+  definition, tokens produced; nested expansions indented) and
+  `-- directives --` (directives with lasting effect and the first token
+  they apply to)
+- `lex`: one token per line, `<line>:<col> <kind> "<text>"`, without
+  whitespace and newlines
+- `parse`: the syntax tree, one node per line with its text
+- `elab`: each instance depth first (parameters, ports, modports, generate
+  scopes, signals with width and signedness), then the instance count of
+  each specialization
+- `dataflow`: per signal its drivers (`<range> <kind> <origin> @<line>:<col>
+  <- <value>`, values in terms of signals before the driver acts, `hold`
+  where it keeps its value) and readers, then `-- registers --`,
+  `-- latches --`, `-- memories --`, `-- constants --`, `-- tristate --`
+  and `-- cones --` (fan-in of top outputs, fan-out of top inputs)
+- `codegen`: `roundtrip_*` state that the reprint equals the source (the
+  round-trip invariant compares the bytes); `emit_*` show the normalized
+  output, or with `@top` the elaborated output
 
 Workflow:
 
@@ -87,13 +115,15 @@ becomes the source of truth and this table is generated from it.
 | `E-INCLUDE-NOT-FOUND` | preprocess | Include file not found on the search path |
 | `E-UNTERMINATED-CONDITIONAL` | preprocess | `` `ifdef`` without `` `endif`` |
 | `E-STRAY-DIRECTIVE` | preprocess | `` `else``/`` `elsif``/`` `endif`` without `` `ifdef`` |
+| `E-BAD-DIRECTIVE` | preprocess | Malformed compiler directive |
 | `N-PRAGMA-UNKNOWN` | preprocess | Unknown `` `pragma`` ignored |
 | `E-BAD-DIGIT` | lex | Digit not valid for the literal's base |
-| `E-BAD-LITERAL-SIZE` | lex | Literal size of zero |
+| `E-BAD-LITERAL-SIZE` | lex | Literal size of zero, or wider than 2^24 - 1 bits |
 | `E-UNTERMINATED-STRING` | lex | Newline or end of file inside a string |
 | `E-UNTERMINATED-COMMENT` | lex | Block comment without `*/` |
 | `E-UNEXPECTED-CHAR` | lex | Character that cannot start a token |
 | `E-EXPECTED-TOKEN` | parse | Parser expected a specific token |
+| `E-NESTING-DEPTH` | parse | Nesting deeper than the parser supports |
 | `W-VERIF-SKIP` | parse | Verification construct skipped |
 | `E-VERIF-SKIP` | parse | Same, in strict mode |
 | `N-NONSYNTH` | parse | Non-synthesizable construct kept but ignored by analysis |
@@ -104,6 +134,8 @@ becomes the source of truth and this table is generated from it.
 | `E-PARAM-UNKNOWN` | elab | Override of a parameter that does not exist |
 | `E-PORT-UNKNOWN` | elab | Connection to a port that does not exist |
 | `E-ENUM-DUP` | elab | Duplicate enum value |
+| `E-WIDTH-LIMIT` | elab | Dimension or packed type wider than 2^24 - 1 bits |
+| `E-ELAB-LIMIT` | elab | Instance array, generate loop or design over the supported size |
 | `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |
 | `W-DEFPARAM` | elab | defparam used |
 | `W-WIDTH-TRUNC` | elab | Assignment truncates the value |

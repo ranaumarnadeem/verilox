@@ -1,0 +1,77 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "Yosys-style gate-level netlist: standard cells, escaped hierarchical net names"
+input_file: tests/fixtures/parse/gate_level_netlist.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `top`
+    NonAnsiPortList `(clk, a, b, y)`
+      NonAnsiPort `clk`
+        NameExpr `clk`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `b`
+        NameExpr `b`
+      NonAnsiPort `y`
+        NameExpr `y`
+    PortDecl `input clk;`
+      Declarator `clk`
+        Name `clk`
+    PortDecl `input a;`
+      Declarator `a`
+        Name `a`
+    PortDecl `input b;`
+      Declarator `b`
+        Name `b`
+    PortDecl `output y;`
+      Declarator `y`
+        Name `y`
+    NetDecl `wire _0_;`
+      Declarator `_0_`
+        Name `_0_`
+    NetDecl `wire \u_core.n1 ;`
+      Declarator `\u_core.n1`
+        Name `\u_core.n1`
+    Instantiation `sky130_fd_sc_hd__nand2_1 _1_ (.A(a), .B(b), .Y(_0_));`
+      TypeName `sky130_fd_sc_hd__nand2_1`
+      HierInstance `_1_ (.A(a), .B(b), .Y(_0_))`
+        Name `_1_`
+        ArgList `(.A(a), .B(b), .Y(_0_))`
+          NamedArg `.A(a)`
+            Name `A`
+            NameExpr `a`
+          NamedArg `.B(b)`
+            Name `B`
+            NameExpr `b`
+          NamedArg `.Y(_0_)`
+            Name `Y`
+            NameExpr `_0_`
+    Instantiation `sky130_fd_sc_hd__inv_1 _2_ (.A(_0_), .Y(\u_core.n1 ));`
+      TypeName `sky130_fd_sc_hd__inv_1`
+      HierInstance `_2_ (.A(_0_), .Y(\u_core.n1 ))`
+        Name `_2_`
+        ArgList `(.A(_0_), .Y(\u_core.n1 ))`
+          NamedArg `.A(_0_)`
+            Name `A`
+            NameExpr `_0_`
+          NamedArg `.Y(\u_core.n1 )`
+            Name `Y`
+            NameExpr `\u_core.n1`
+    Instantiation
+      TypeName `sky130_fd_sc_hd__dfxtp_1`
+      HierInstance `_3_ (.CLK(clk), .D(\u_core.n1 ), .Q(y))`
+        Name `_3_`
+        ArgList `(.CLK(clk), .D(\u_core.n1 ), .Q(y))`
+          NamedArg `.CLK(clk)`
+            Name `CLK`
+            NameExpr `clk`
+          NamedArg `.D(\u_core.n1 )`
+            Name `D`
+            NameExpr `\u_core.n1`
+          NamedArg `.Q(y)`
+            Name `Q`
+            NameExpr `y`

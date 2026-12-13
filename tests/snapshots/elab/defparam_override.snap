@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: defparam sets u0.W to 8 with a warning; u1 keeps the default W = 4
+input_file: tests/fixtures/elab/defparam_override.v
+---
+== diagnostics ==
+W-DEFPARAM 14:12 defparam of 'u0.W' is deprecated; override the parameter in the instantiation
+== output ==
+top (module top)
+  port output y0: logic[7:0]
+  port output y1: logic[3:0]
+  net y0: logic[7:0] width 8
+  net y1: logic[3:0] width 4
+top.u0 (module leaf)
+  param W = 8
+  port output y: logic[7:0]
+  net y: logic[7:0] width 8
+top.u1 (module leaf)
+  param W = 4
+  port output y: logic[3:0]
+  net y: logic[3:0] width 4
+-- specializations --
+top: 1
+leaf W=8: 1
+leaf W=4: 1

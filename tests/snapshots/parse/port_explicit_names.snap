@@ -1,0 +1,37 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: non-ANSI header with explicit port expressions .name(expr)
+input_file: tests/fixtures/parse/port_explicit_names.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(.lo(bus[3:0]), .hi(bus[7:4]), .bit0(flag))`
+      NonAnsiPort `.lo(bus[3:0])`
+        Name `lo`
+        SelectExpr `bus[3:0]`
+          NameExpr `bus`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      NonAnsiPort `.hi(bus[7:4])`
+        Name `hi`
+        SelectExpr `bus[7:4]`
+          NameExpr `bus`
+          LiteralExpr `7`
+          LiteralExpr `4`
+      NonAnsiPort `.bit0(flag)`
+        Name `bit0`
+        NameExpr `flag`
+    PortDecl `input [7:0] bus;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `bus`
+        Name `bus`
+    PortDecl `input flag;`
+      Declarator `flag`
+        Name `flag`

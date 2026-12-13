@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: non-ASCII text in comments and strings is preserved byte for byte
+input_file: tests/fixtures/lex/utf8_in_comments.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: non-ASCII text in comments and strings is preserved byte for byte"
+3:1 LineComment "// @lrm: 5.4"
+4:1 LineComment "// تبصرہ: یہ ایک تبصرہ ہے"
+5:1 KwModule "module"
+5:8 Ident "m"
+5:9 Semi ";"
+5:11 BlockComment "/* コメント */"
+6:3 KwLocalparam "localparam"
+6:14 KwString "string"
+6:21 Ident "S"
+6:23 Eq "="
+6:25 StringLiteral "\"café\""
+6:31 Semi ";"
+7:1 KwEndmodule "endmodule"

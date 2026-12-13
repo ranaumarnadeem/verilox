@@ -1,0 +1,38 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "B = A * 2 and C = B + 1 are recomputed from the overridden value, not the default"
+input_file: tests/fixtures/elab/param_dependent_chain.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port output y0: logic[4:0]
+  port output y1: logic[10:0]
+  port output y2: logic[3:0]
+  var y0: logic[4:0] width 5
+  var y1: logic[10:0] width 11
+  var y2: logic[3:0] width 4
+top.u_a (module leaf)
+  param A = 5
+  param B = 10
+  localparam C = 11
+  port output y: logic[10:0]
+  var y: logic[10:0] width 11
+top.u_ab (module leaf)
+  param A = 5
+  param B = 3
+  localparam C = 4
+  port output y: logic[3:0]
+  var y: logic[3:0] width 4
+top.u_default (module leaf)
+  param A = 2
+  param B = 4
+  localparam C = 5
+  port output y: logic[4:0]
+  var y: logic[4:0] width 5
+-- specializations --
+top: 1
+leaf A=5 B=10: 1
+leaf A=5 B=3: 1
+leaf A=2 B=4: 1

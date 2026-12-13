@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: driving an input modport signal is an error
+input_file: tests/fixtures/elab/error_modport_direction.sv
+---
+== diagnostics ==
+E-MODPORT-DIR 13:10 'valid' is an input of modport 'dst' and cannot be driven
+== output ==
+top (module top)
+top.bus (interface bus_if)
+  modport dst: input valid
+  var valid: logic width 1
+top.u (module sink)
+  port interface b
+-- specializations --
+top: 1
+bus_if: 1
+sink: 1

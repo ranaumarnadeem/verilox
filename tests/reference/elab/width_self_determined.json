@@ -1,0 +1,69 @@
+{
+  "fixture": "elab/width_self_determined",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "8'd255",
+        "B": "8'd1",
+        "CAT": "9'd0",
+        "CTX": "9'd256"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "sum_cat"
+        },
+        {
+          "direction": "Out",
+          "name": "sum_ctx"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "sum_cat",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        },
+        {
+          "kind": "var",
+          "name": "sum_ctx",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

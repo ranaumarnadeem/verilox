@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: instance of an undefined module is an error unless unknown modules are black-boxed
+input_file: tests/fixtures/elab/error_unknown_module.sv
+---
+== diagnostics ==
+E-UNKNOWN-MODULE 8:3 unknown module 'missing_cell'
+== output ==
+top (module top)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1

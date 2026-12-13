@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an include inside sub/ finds its sibling relative to the including file
+input_file: tests/fixtures/preprocess/include_relative_to_file.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (output logic [(4 * 2)-1:0] y);
+  assign y = '0;
+endmodule
+-- expansions --
+6:25 `INNER_W defined preprocess/inc/sub/inner.svh:2:9: ( * 2 )
+  preprocess/inc/sub/inner.svh:2:18 `LEAF_W defined preprocess/inc/sub/leaf.svh:1:9: 4
+-- directives --
+5:1 include preprocess/inc/sub/inner.svh; applies from 'module' at 6:1
+preprocess/inc/sub/inner.svh:1:1 include preprocess/inc/sub/leaf.svh; applies from 'module' at 6:1

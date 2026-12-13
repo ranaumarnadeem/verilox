@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`include with a macro that expands to the file name"
+input_file: tests/fixtures/preprocess/include_macro_filename.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (output logic [32-1:0] y);
+  assign y = '0;
+endmodule
+-- expansions --
+6:10 `HDR defined 5:9
+7:25 `BUS_W defined preprocess/inc/defs.svh:3:9: 32
+-- directives --
+6:1 include preprocess/inc/defs.svh; applies from 'module' at 7:1

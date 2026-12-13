@@ -1,0 +1,77 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: function result through return and through assignment to the function name
+input_file: tests/fixtures/parse/function_return_forms.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [3:0] a, output logic [3:0] y, z)`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [3:0] y`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    FunctionDecl
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Name `inc_ret`
+      TfPortList `(logic [3:0] v)`
+        TfPort `logic [3:0] v`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Name `v`
+      ReturnStmt `return v + 1;`
+        BinaryExpr `v + 1`
+          NameExpr `v`
+          LiteralExpr `1`
+    FunctionDecl
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Name `inc_name`
+      TfPortList `(logic [3:0] v)`
+        TfPort `logic [3:0] v`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Name `v`
+      AssignStmt `inc_name = v + 1;`
+        NameExpr `inc_name`
+        BinaryExpr `v + 1`
+          NameExpr `v`
+          LiteralExpr `1`
+    ContinuousAssign `assign y = inc_ret(a);`
+      AssignItem `y = inc_ret(a)`
+        NameExpr `y`
+        CallExpr `inc_ret(a)`
+          NameExpr `inc_ret`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`
+    ContinuousAssign `assign z = inc_name(a);`
+      AssignItem `z = inc_name(a)`
+        NameExpr `z`
+        CallExpr `inc_name(a)`
+          NameExpr `inc_name`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`

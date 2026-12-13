@@ -1,0 +1,9 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "CST printer reproduces the input byte for byte, comments and odd spacing included"
+input_file: tests/fixtures/codegen/roundtrip_comments.sv
+---
+== diagnostics ==
+(none)
+== output ==
+reprint identical to the source (309 bytes)

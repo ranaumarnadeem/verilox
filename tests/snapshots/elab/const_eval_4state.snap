@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "x and z in constant expressions: arithmetic goes all x, logic ops keep known bits, === compares x"
+input_file: tests/fixtures/elab/const_eval_4state.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam A = 4'b10x1
+  localparam SUM = 4'bxxxx
+  localparam AND0 = 4'b0
+  localparam OR1 = 4'b1011
+  localparam ZAND = 4'bx0x1
+  localparam EQ = 1'bx
+  localparam CEQ = 1'b1
+  localparam SEL = 4'b1xx0
+  port output y: logic[3:0]
+  var y: logic[3:0] width 4
+-- specializations --
+top: 1

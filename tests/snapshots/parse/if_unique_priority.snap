@@ -1,0 +1,65 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "unique if, unique0 if and priority if with else-if chains"
+input_file: tests/fixtures/parse/if_unique_priority.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [1:0] s, input logic a, output logic y, z, w)`
+      AnsiPort `input logic [1:0] s`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+      AnsiPort `w`
+        Name `w`
+    AlwaysConstruct
+      SeqBlock
+        IfStmt
+          BinaryExpr `s == 0`
+            NameExpr `s`
+            LiteralExpr `0`
+          AssignStmt `y = a;`
+            NameExpr `y`
+            NameExpr `a`
+          IfStmt `if (s == 1) y = ~a; else y = 1'b0;`
+            BinaryExpr `s == 1`
+              NameExpr `s`
+              LiteralExpr `1`
+            AssignStmt `y = ~a;`
+              NameExpr `y`
+              UnaryExpr `~a`
+                NameExpr `a`
+            AssignStmt `y = 1'b0;`
+              NameExpr `y`
+              LiteralExpr `1'b0`
+        IfStmt `unique0 if (s[0]) z = a;`
+          SelectExpr `s[0]`
+            NameExpr `s`
+            LiteralExpr `0`
+          AssignStmt `z = a;`
+            NameExpr `z`
+            NameExpr `a`
+        IfStmt `priority if (s[1]) w = a; else w = 1'b0;`
+          SelectExpr `s[1]`
+            NameExpr `s`
+            LiteralExpr `1`
+          AssignStmt `w = a;`
+            NameExpr `w`
+            NameExpr `a`
+          AssignStmt `w = 1'b0;`
+            NameExpr `w`
+            LiteralExpr `1'b0`

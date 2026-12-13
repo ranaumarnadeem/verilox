@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an undeclared name in a port connection creates an implicit 1-bit wire
+input_file: tests/fixtures/elab/implicit_net.v
+---
+== diagnostics ==
+N-IMPLICIT-NET 11:24 implicit net 'mid' declared
+== output ==
+top (module top)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  net y: logic width 1
+  net mid: logic width 1 implicit
+top.u0 (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  net y: logic width 1
+top.u1 (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  net y: logic width 1
+-- specializations --
+top: 1
+leaf: 2

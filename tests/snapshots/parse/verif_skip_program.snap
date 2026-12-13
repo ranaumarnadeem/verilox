@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "program block is skipped as a whole, the module after it parses"
+input_file: tests/fixtures/parse/verif_skip_program.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 6:1 skipped program declaration
+== output ==
+SourceFile
+  VerifSkip
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

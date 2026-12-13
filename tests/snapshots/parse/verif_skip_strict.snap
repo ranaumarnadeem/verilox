@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: in strict mode a verification construct is an error instead of a warning
+input_file: tests/fixtures/parse/verif_skip_strict.sv
+---
+== diagnostics ==
+E-VERIF-SKIP 7:1 class declaration is not allowed in strict mode
+== output ==
+SourceFile `class txn; rand bit [7:0] data; endclass module m; endmodule`
+  VerifSkip `class txn; rand bit [7:0] data; endclass`
+  ModuleDecl `module m; endmodule`
+    Name `m`

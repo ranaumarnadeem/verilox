@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "object-like macros, a macro referencing another macro, and `undef"
+input_file: tests/fixtures/preprocess/define_object.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic [8-1:0] a, output logic [(8 * 2)-1:0] y);
+  assign y = {a, a};
+endmodule
+-- expansions --
+6:24 `WIDTH defined 4:9: 8
+6:53 `DEPTH defined 5:9: ( * 2 )
+  5:16 `WIDTH defined 4:9: 8

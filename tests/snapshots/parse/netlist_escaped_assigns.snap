@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: assigns and selects on escaped bus and hierarchical-looking names
+input_file: tests/fixtures/parse/netlist_escaped_assigns.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `top`
+    NonAnsiPortList `(a, y)`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `y`
+        NameExpr `y`
+    PortDecl `input [3:0] a;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `a`
+        Name `a`
+    PortDecl `output [3:0] y;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `y`
+        Name `y`
+    NetDecl `wire [3:0] \core.bus ;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `\core.bus`
+        Name `\core.bus`
+    NetDecl `wire \core.flag ;`
+      Declarator `\core.flag`
+        Name `\core.flag`
+    ContinuousAssign `assign \core.bus = a;`
+      AssignItem `\core.bus = a`
+        NameExpr `\core.bus`
+        NameExpr `a`
+    ContinuousAssign `assign \core.flag = \core.bus [0];`
+      AssignItem `\core.flag = \core.bus [0]`
+        NameExpr `\core.flag`
+        SelectExpr `\core.bus [0]`
+          NameExpr `\core.bus`
+          LiteralExpr `0`
+    ContinuousAssign `assign y = { \core.bus [3:1], \core.flag };`
+      AssignItem `y = { \core.bus [3:1], \core.flag }`
+        NameExpr `y`
+        ConcatExpr `{ \core.bus [3:1], \core.flag }`
+          SelectExpr `\core.bus [3:1]`
+            NameExpr `\core.bus`
+            LiteralExpr `3`
+            LiteralExpr `1`
+          NameExpr `\core.flag`

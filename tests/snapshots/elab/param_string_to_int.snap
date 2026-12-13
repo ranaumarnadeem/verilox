@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a string literal in an integral parameter becomes its character codes: \"no\" is 16'h6E6F = 28271, \"ab\" is 24930"
+input_file: tests/fixtures/elab/param_string_to_int.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param W = 64
+  localparam USE = 28271
+  localparam TWO = 16'd24930
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top W=64: 1

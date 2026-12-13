@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`endif without a matching `ifdef"
+input_file: tests/fixtures/preprocess/error_stray_endif.sv
+---
+== diagnostics ==
+E-STRAY-DIRECTIVE 8:1 `endif without a matching `ifdef
+== output ==
+module m;
+endmodule

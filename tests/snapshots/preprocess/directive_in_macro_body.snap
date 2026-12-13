@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`ifdef inside a multi-line macro body is evaluated at expansion"
+input_file: tests/fixtures/preprocess/directive_in_macro_body.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic [63:0] data;
+endmodule
+-- expansions --
+12:3 `DECL defined 5:9: logic [ 63 : 0 ] data ;

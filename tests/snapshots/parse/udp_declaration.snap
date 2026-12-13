@@ -1,0 +1,48 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: combinational and sequential user-defined primitives
+input_file: tests/fixtures/parse/udp_declaration.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  PrimitiveDecl
+    Name `mux2`
+    UdpPortList `(y, s, a, b)`
+    PortDecl `output y;`
+      Declarator `y`
+        Name `y`
+    PortDecl `input s, a, b;`
+      Declarator `s`
+        Name `s`
+      Declarator `a`
+        Name `a`
+      Declarator `b`
+        Name `b`
+    UdpTable `table 0 0 ? : 0; 0 1 ? : 1; 1 ? 0 : 0; 1 ? 1 : 1; endtable`
+      UdpEntry `0 0 ? : 0;`
+      UdpEntry `0 1 ? : 1;`
+      UdpEntry `1 ? 0 : 0;`
+      UdpEntry `1 ? 1 : 1;`
+  PrimitiveDecl
+    Name `dff_p`
+    UdpPortList `(q, clk, d)`
+    PortDecl `output q;`
+      Declarator `q`
+        Name `q`
+    DataDecl `reg q;`
+      DataType `reg`
+      Declarator `q`
+        Name `q`
+    PortDecl `input clk, d;`
+      Declarator `clk`
+        Name `clk`
+      Declarator `d`
+        Name `d`
+    UdpTable
+      UdpEntry `(01) 0 : ? : 0;`
+      UdpEntry `(01) 1 : ? : 1;`
+      UdpEntry `(0?) ? : ? : -;`
+      UdpEntry `(?0) ? : ? : -;`
+      UdpEntry `? (??) : ? : -;`

@@ -1,0 +1,94 @@
+{
+  "fixture": "elab/param_real_string",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y0"
+        },
+        {
+          "direction": "Out",
+          "name": "y1"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y0",
+          "signed": false,
+          "type": "logic[5:0]",
+          "width": 6
+        },
+        {
+          "kind": "var",
+          "name": "y1",
+          "signed": false,
+          "type": "logic[9:0]",
+          "width": 10
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "NAME": "\"leaf\"",
+        "SCALE": "1.5",
+        "W": "6"
+      },
+      "path": "top.u_def",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[5:0]",
+          "width": 6
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "NAME": "\"fast\"",
+        "SCALE": "2.5",
+        "W": "10"
+      },
+      "path": "top.u_fast",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[9:0]",
+          "width": 10
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "generate loop unrolls to g[0].even, g[1].odd, g[2].even"
+input_file: tests/fixtures/elab/generate_unroll.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param N = 3
+  port input a: logic[2:0]
+  port output y: logic[2:0]
+  scope g[0]
+  scope g[0].even
+  scope g[1]
+  scope g[1].odd
+  scope g[2]
+  scope g[2].even
+  net a: logic[2:0] width 3
+  var y: logic[2:0] width 3
+-- specializations --
+top N=3: 1

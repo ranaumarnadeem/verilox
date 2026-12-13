@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`` token pasting and `\" stringification"
+input_file: tests/fixtures/preprocess/token_paste_stringify.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic data_0;
+  logic data_1;
+  localparam string NAME = "hello";
+endmodule
+-- expansions --
+7:9 `SIG defined 4:9: data_0
+8:9 `SIG defined 4:9: data_1
+9:28 `STR defined 5:9: "hello"

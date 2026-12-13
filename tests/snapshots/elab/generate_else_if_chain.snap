@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an else-if chain is one construct: MODE 1 picks block b with no scope in between; MODE 3 the unnamed final else, genblk1"
+input_file: tests/fixtures/elab/generate_else_if_chain.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y1: logic[3:0]
+  port output y3: logic[3:0]
+  net a: logic[3:0] width 4
+  var y1: logic[3:0] width 4
+  var y3: logic[3:0] width 4
+top.u1 (module sel)
+  param MODE = 1
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  scope b
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var b.t: logic[3:0] width 4
+top.u3 (module sel)
+  param MODE = 3
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  scope genblk1
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var genblk1.u: logic[3:0] width 4
+-- specializations --
+top: 1
+sel MODE=1: 1
+sel MODE=3: 1

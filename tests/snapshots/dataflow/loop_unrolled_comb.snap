@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "for loop in always_comb unrolls to parity = d[0] ^ d[1] ^ d[2] ^ d[3]"
+input_file: tests/fixtures/dataflow/loop_unrolled_comb.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.d
+  comb input
+  read by top.parity
+top.parity
+  comb always_comb @6:3 <- ((((1'b0 ^ top.d[0]) ^ top.d[1]) ^ top.d[2]) ^ top.d[3])
+-- cones --
+fan-out of top.d: top.parity
+fan-in of top.parity: top.d

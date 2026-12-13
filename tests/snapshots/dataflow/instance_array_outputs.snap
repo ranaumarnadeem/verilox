@@ -1,0 +1,64 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an instance array splits a connection as wide as all instances together, so each instance drives its own slice and nothing has two drivers"
+input_file: tests/fixtures/dataflow/instance_array_outputs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.d
+  comb input
+  read by top.p[0].d, top.p[1].d, top.p[2].d
+top.s
+  comb input
+  read by top.t[2].d, top.t[1].d, top.t[0].d
+top.q
+  [5:4] comb connection @10:25 <- top.p[0].q
+  [3:2] comb connection @10:25 <- top.p[1].q
+  [1:0] comb connection @10:25 <- top.p[2].q
+top.r
+  [1:0] comb connection @11:25 <- top.t[0].q
+  [3:2] comb connection @11:25 <- top.t[1].q
+  [5:4] comb connection @11:25 <- top.t[2].q
+top.p[0].d
+  comb connection @10:18 <- top.d[5:4]
+  read by top.p[0].q
+top.p[0].q
+  comb assign @6:10 <- top.p[0].d
+  read by top.q
+top.p[1].d
+  comb connection @10:18 <- top.d[3:2]
+  read by top.p[1].q
+top.p[1].q
+  comb assign @6:10 <- top.p[1].d
+  read by top.q
+top.p[2].d
+  comb connection @10:18 <- top.d[1:0]
+  read by top.p[2].q
+top.p[2].q
+  comb assign @6:10 <- top.p[2].d
+  read by top.q
+top.t[0].d
+  comb connection @11:18 <- top.s
+  read by top.t[0].q
+top.t[0].q
+  comb assign @6:10 <- top.t[0].d
+  read by top.r
+top.t[1].d
+  comb connection @11:18 <- top.s
+  read by top.t[1].q
+top.t[1].q
+  comb assign @6:10 <- top.t[1].d
+  read by top.r
+top.t[2].d
+  comb connection @11:18 <- top.s
+  read by top.t[2].q
+top.t[2].q
+  comb assign @6:10 <- top.t[2].d
+  read by top.r
+-- cones --
+fan-out of top.d: top.q
+fan-out of top.s: top.r
+fan-in of top.q: top.d
+fan-in of top.r: top.s

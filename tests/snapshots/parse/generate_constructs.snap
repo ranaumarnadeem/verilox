@@ -1,0 +1,89 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "generate for with genvar, nested if-generate, case-generate, named blocks"
+input_file: tests/fixtures/parse/generate_constructs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter int N = 4, parameter bit USE_REG = 1)`
+      ParamDecl `parameter int N = 4`
+        DataType `int`
+        ParamAssign `N = 4`
+          Name `N`
+          LiteralExpr `4`
+      ParamDecl `parameter bit USE_REG = 1`
+        DataType `bit`
+        ParamAssign `USE_REG = 1`
+          Name `USE_REG`
+          LiteralExpr `1`
+    PortList
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `input logic [N-1:0] d`
+        DataType `logic [N-1:0]`
+          PackedDim `[N-1:0]`
+            BinaryExpr `N-1`
+              NameExpr `N`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `d`
+      AnsiPort `output logic [N-1:0] q`
+        DataType `logic [N-1:0]`
+          PackedDim `[N-1:0]`
+            BinaryExpr `N-1`
+              NameExpr `N`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `q`
+    LoopGenerate
+      GenvarInit `genvar i = 0`
+        Name `i`
+        LiteralExpr `0`
+      BinaryExpr `i < N`
+        NameExpr `i`
+        NameExpr `N`
+      IncDecExpr `i++`
+        NameExpr `i`
+      GenerateBlock
+        Name `g_bit`
+        IfGenerate
+          NameExpr `USE_REG`
+          GenerateBlock `begin : g_reg always_ff @(posedge clk) q[i] <= d[i]; end`
+            Name `g_reg`
+            AlwaysConstruct `always_ff @(posedge clk) q[i] <= d[i];`
+              TimingStmt `@(posedge clk) q[i] <= d[i];`
+                EventControl `@(posedge clk)`
+                  EventExpr `posedge clk`
+                    NameExpr `clk`
+                AssignStmt `q[i] <= d[i];`
+                  SelectExpr `q[i]`
+                    NameExpr `q`
+                    NameExpr `i`
+                  SelectExpr `d[i]`
+                    NameExpr `d`
+                    NameExpr `i`
+          GenerateBlock `begin : g_wire assign q[i] = d[i]; end`
+            Name `g_wire`
+            ContinuousAssign `assign q[i] = d[i];`
+              AssignItem `q[i] = d[i]`
+                SelectExpr `q[i]`
+                  NameExpr `q`
+                  NameExpr `i`
+                SelectExpr `d[i]`
+                  NameExpr `d`
+                  NameExpr `i`
+    GenerateRegion
+      CaseGenerate
+        NameExpr `N`
+        CaseGenerateItem `1: begin : g_one end`
+          LiteralExpr `1`
+          GenerateBlock `begin : g_one end`
+            Name `g_one`
+        CaseGenerateItem `default: begin : g_many end`
+          GenerateBlock `begin : g_many end`
+            Name `g_many`

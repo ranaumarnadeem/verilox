@@ -1,0 +1,49 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "case inside with values, ranges and wildcards"
+input_file: tests/fixtures/parse/case_inside.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [1:0] y)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [1:0] y`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `y`
+    AlwaysConstruct
+      CaseStmt
+        NameExpr `a`
+        CaseItem `8'd0, 8'd1: y = 2'd0;`
+          LiteralExpr `8'd0`
+          LiteralExpr `8'd1`
+          AssignStmt `y = 2'd0;`
+            NameExpr `y`
+            LiteralExpr `2'd0`
+        CaseItem `[8'd2:8'd15]: y = 2'd1;`
+          RangeExpr `[8'd2:8'd15]`
+            LiteralExpr `8'd2`
+            LiteralExpr `8'd15`
+          AssignStmt `y = 2'd1;`
+            NameExpr `y`
+            LiteralExpr `2'd1`
+        CaseItem `8'b1???_????: y = 2'd2;`
+          LiteralExpr `8'b1???_????`
+          AssignStmt `y = 2'd2;`
+            NameExpr `y`
+            LiteralExpr `2'd2`
+        CaseItem `default: y = 2'd3;`
+          AssignStmt `y = 2'd3;`
+            NameExpr `y`
+            LiteralExpr `2'd3`

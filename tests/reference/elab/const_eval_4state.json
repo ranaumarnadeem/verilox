@@ -1,0 +1,40 @@
+{
+  "fixture": "elab/const_eval_4state",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "4'b10x1",
+        "AND0": "4'b0",
+        "CEQ": "1'b1",
+        "EQ": "1'bx",
+        "OR1": "4'b1011",
+        "SEL": "4'b1xx0",
+        "SUM": "4'bxxxx",
+        "ZAND": "4'bx0x1"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,66 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "wide connections are split across array instances, leftmost index gets leftmost bits; en is shared"
+input_file: tests/fixtures/elab/instance_array_slicing.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port input en: logic
+  port input d: logic[5:0]
+  port output y: logic[3:0]
+  port output q: logic[5:0]
+  net a: logic[3:0] width 4
+  net en: logic width 1
+  net d: logic[5:0] width 6
+  var y: logic[3:0] width 4
+  var q: logic[5:0] width 6
+top.p[0] (module pass2)
+  port input d: logic[1:0]
+  port output q: logic[1:0]
+  net d: logic[1:0] width 2
+  var q: logic[1:0] width 2
+top.p[1] (module pass2)
+  port input d: logic[1:0]
+  port output q: logic[1:0]
+  net d: logic[1:0] width 2
+  var q: logic[1:0] width 2
+top.p[2] (module pass2)
+  port input d: logic[1:0]
+  port output q: logic[1:0]
+  net d: logic[1:0] width 2
+  var q: logic[1:0] width 2
+top.u[0] (module and2)
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net a: logic width 1
+  net b: logic width 1
+  var y: logic width 1
+top.u[1] (module and2)
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net a: logic width 1
+  net b: logic width 1
+  var y: logic width 1
+top.u[2] (module and2)
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net a: logic width 1
+  net b: logic width 1
+  var y: logic width 1
+top.u[3] (module and2)
+  port input a: logic
+  port input b: logic
+  port output y: logic
+  net a: logic width 1
+  net b: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1
+pass2: 3
+and2: 4

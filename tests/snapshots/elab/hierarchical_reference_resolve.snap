@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "u.inner, g[1].r and top.u.inner resolve to 4-bit signals inside an instance and a generate scope"
+input_file: tests/fixtures/elab/hierarchical_reference_resolve.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  port output y_down: logic[3:0]
+  port output y_gen: logic[3:0]
+  port output y_abs: logic[3:0]
+  scope g[0]
+  scope g[1]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var y_down: logic[3:0] width 4
+  var y_gen: logic[3:0] width 4
+  var y_abs: logic[3:0] width 4
+  var g[0].r: logic[3:0] width 4
+  var g[1].r: logic[3:0] width 4
+top.u (module leaf)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var inner: logic[3:0] width 4
+-- specializations --
+top: 1
+leaf: 1

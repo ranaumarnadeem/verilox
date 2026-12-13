@@ -1,0 +1,95 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum with explicit values, packed struct and packed union, member access"
+input_file: tests/fixtures/parse/struct_enum_typedef.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl `typedef enum logic [1:0] {IDLE, BUSY = 2'd2, DONE} state_e;`
+    DataType `enum logic [1:0] {IDLE, BUSY = 2'd2, DONE}`
+      EnumType `enum logic [1:0] {IDLE, BUSY = 2'd2, DONE}`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Enumerator `IDLE`
+          Name `IDLE`
+        Enumerator `BUSY = 2'd2`
+          Name `BUSY`
+          LiteralExpr `2'd2`
+        Enumerator `DONE`
+          Name `DONE`
+    Name `state_e`
+  TypedefDecl
+    DataType
+      StructType
+        StructMember `logic valid;`
+          DataType `logic`
+          Declarator `valid`
+            Name `valid`
+        StructMember `logic [7:0] data;`
+          DataType `logic [7:0]`
+            PackedDim `[7:0]`
+              LiteralExpr `7`
+              LiteralExpr `0`
+          Declarator `data`
+            Name `data`
+        StructMember `state_e state;`
+          DataType `state_e`
+            TypeName `state_e`
+          Declarator `state`
+            Name `state`
+    Name `pkt_t`
+  TypedefDecl `typedef union packed { logic [10:0] raw; pkt_t pkt; } pkt_u;`
+    DataType `union packed { logic [10:0] raw; pkt_t pkt; }`
+      StructType `union packed { logic [10:0] raw; pkt_t pkt; }`
+        StructMember `logic [10:0] raw;`
+          DataType `logic [10:0]`
+            PackedDim `[10:0]`
+              LiteralExpr `10`
+              LiteralExpr `0`
+          Declarator `raw`
+            Name `raw`
+        StructMember `pkt_t pkt;`
+          DataType `pkt_t`
+            TypeName `pkt_t`
+          Declarator `pkt`
+            Name `pkt`
+    Name `pkt_u`
+  ModuleDecl
+    Name `m`
+    PortList `(input pkt_t in, output logic [7:0] data)`
+      AnsiPort `input pkt_t in`
+        DataType `pkt_t`
+          TypeName `pkt_t`
+        Name `in`
+      AnsiPort `output logic [7:0] data`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `data`
+    DataDecl `pkt_u u;`
+      DataType `pkt_u`
+        TypeName `pkt_u`
+      Declarator `u`
+        Name `u`
+    ContinuousAssign `assign u.pkt = in;`
+      AssignItem `u.pkt = in`
+        MemberExpr `u.pkt`
+          NameExpr `u`
+          Name `pkt`
+        NameExpr `in`
+    ContinuousAssign `assign data = in.valid ? in.data : 8'h00;`
+      AssignItem `data = in.valid ? in.data : 8'h00`
+        NameExpr `data`
+        ConditionalExpr `in.valid ? in.data : 8'h00`
+          MemberExpr `in.valid`
+            NameExpr `in`
+            Name `valid`
+          MemberExpr `in.data`
+            NameExpr `in`
+            Name `data`
+          LiteralExpr `8'h00`

@@ -1,0 +1,58 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "typedef, localparam and function in the compilation-unit scope"
+input_file: tests/fixtures/parse/unit_scope_decls.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl `typedef logic [7:0] byte_t;`
+    DataType `logic [7:0]`
+      PackedDim `[7:0]`
+        LiteralExpr `7`
+        LiteralExpr `0`
+    Name `byte_t`
+  ParamDecl `localparam int UNIT_W = 8;`
+    DataType `int`
+    ParamAssign `UNIT_W = 8`
+      Name `UNIT_W`
+      LiteralExpr `8`
+  FunctionDecl
+    DataType `byte_t`
+      TypeName `byte_t`
+    Name `swap`
+    TfPortList `(byte_t x)`
+      TfPort `byte_t x`
+        DataType `byte_t`
+          TypeName `byte_t`
+        Name `x`
+    ReturnStmt `return {x[3:0], x[7:4]};`
+      ConcatExpr `{x[3:0], x[7:4]}`
+        SelectExpr `x[3:0]`
+          NameExpr `x`
+          LiteralExpr `3`
+          LiteralExpr `0`
+        SelectExpr `x[7:4]`
+          NameExpr `x`
+          LiteralExpr `7`
+          LiteralExpr `4`
+  ModuleDecl
+    Name `m`
+    PortList `(input byte_t a, output byte_t y)`
+      AnsiPort `input byte_t a`
+        DataType `byte_t`
+          TypeName `byte_t`
+        Name `a`
+      AnsiPort `output byte_t y`
+        DataType `byte_t`
+          TypeName `byte_t`
+        Name `y`
+    ContinuousAssign `assign y = swap(a);`
+      AssignItem `y = swap(a)`
+        NameExpr `y`
+        CallExpr `swap(a)`
+          NameExpr `swap`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`

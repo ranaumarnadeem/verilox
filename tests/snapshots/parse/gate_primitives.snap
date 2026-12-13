@@ -1,0 +1,80 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "built-in gate primitives with and without instance names, delays, strengths"
+input_file: tests/fixtures/parse/gate_primitives.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(a, b, en, y0, y1, y2, y3, y4)`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `b`
+        NameExpr `b`
+      NonAnsiPort `en`
+        NameExpr `en`
+      NonAnsiPort `y0`
+        NameExpr `y0`
+      NonAnsiPort `y1`
+        NameExpr `y1`
+      NonAnsiPort `y2`
+        NameExpr `y2`
+      NonAnsiPort `y3`
+        NameExpr `y3`
+      NonAnsiPort `y4`
+        NameExpr `y4`
+    PortDecl `input a, b, en;`
+      Declarator `a`
+        Name `a`
+      Declarator `b`
+        Name `b`
+      Declarator `en`
+        Name `en`
+    PortDecl `output y0, y1, y2, y3, y4;`
+      Declarator `y0`
+        Name `y0`
+      Declarator `y1`
+        Name `y1`
+      Declarator `y2`
+        Name `y2`
+      Declarator `y3`
+        Name `y3`
+      Declarator `y4`
+        Name `y4`
+    GateInstantiation `and g0 (y0, a, b);`
+      GateInstance `g0 (y0, a, b)`
+        Name `g0`
+        NameExpr `y0`
+        NameExpr `a`
+        NameExpr `b`
+    GateInstantiation `nand #2 (y1, a, b);`
+      DelayControl `#2`
+        LiteralExpr `2`
+      GateInstance `(y1, a, b)`
+        NameExpr `y1`
+        NameExpr `a`
+        NameExpr `b`
+    GateInstantiation `xor (strong0, strong1) g2 (y2, a, b);`
+      Strength `(strong0, strong1)`
+      GateInstance `g2 (y2, a, b)`
+        Name `g2`
+        NameExpr `y2`
+        NameExpr `a`
+        NameExpr `b`
+    GateInstantiation `bufif0 g3 (y3, a, en);`
+      GateInstance `g3 (y3, a, en)`
+        Name `g3`
+        NameExpr `y3`
+        NameExpr `a`
+        NameExpr `en`
+    GateInstantiation `not #(1, 2) g4 (y4, a);`
+      DelayControl `#(1, 2)`
+        LiteralExpr `1`
+        LiteralExpr `2`
+      GateInstance `g4 (y4, a)`
+        Name `g4`
+        NameExpr `y4`
+        NameExpr `a`

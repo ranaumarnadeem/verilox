@@ -1,0 +1,60 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "package with parameter, typedef and function; header import and scoped call"
+input_file: tests/fixtures/parse/package_import.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  PackageDecl
+    Name `cfg_pkg`
+    ParamDecl `parameter int W = 16;`
+      DataType `int`
+      ParamAssign `W = 16`
+        Name `W`
+        LiteralExpr `16`
+    TypedefDecl `typedef logic [W-1:0] word_t;`
+      DataType `logic [W-1:0]`
+        PackedDim `[W-1:0]`
+          BinaryExpr `W-1`
+            NameExpr `W`
+            LiteralExpr `1`
+          LiteralExpr `0`
+      Name `word_t`
+    FunctionDecl
+      DataType `word_t`
+        TypeName `word_t`
+      Name `inc`
+      TfPortList `(word_t x)`
+        TfPort `word_t x`
+          DataType `word_t`
+            TypeName `word_t`
+          Name `x`
+      ReturnStmt `return x + 1'b1;`
+        BinaryExpr `x + 1'b1`
+          NameExpr `x`
+          LiteralExpr `1'b1`
+  ModuleDecl
+    Name `m`
+    ImportDecl `import cfg_pkg::*;`
+      ImportItem `cfg_pkg::*`
+        Name `cfg_pkg`
+    PortList `(input word_t a, output word_t y)`
+      AnsiPort `input word_t a`
+        DataType `word_t`
+          TypeName `word_t`
+        Name `a`
+      AnsiPort `output word_t y`
+        DataType `word_t`
+          TypeName `word_t`
+        Name `y`
+    ContinuousAssign `assign y = cfg_pkg::inc(a);`
+      AssignItem `y = cfg_pkg::inc(a)`
+        NameExpr `y`
+        CallExpr `cfg_pkg::inc(a)`
+          NameExpr `cfg_pkg::inc`
+            ScopedName `cfg_pkg::inc`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`

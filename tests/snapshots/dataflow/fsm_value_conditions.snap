@@ -1,0 +1,43 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "transition conditions that compare multi-bit or signed values are kept as written, not reduced to the truth of their operands"
+input_file: tests/fixtures/dataflow/fsm_value_conditions.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.state
+top.x
+  comb input
+  read by top.state
+top.c
+  comb input
+  read by top.state
+top.s
+  comb input
+  read by top.state
+top.state
+  register always_ff @11:3 <- (top.rst ? 2'b0 : ((top.state == 2'b0) ? (((top.x | 4'b1) == 4'b1) ? 2'b1 : hold) : ((top.state == 2'b1) ? ((((top.x | 4'b10) & top.c) != 4'b0) ? 2'b10 : hold) : ((top.state == 2'b10) ? ((top.s == 1) ? 2'b11 : hold) : 2'b0))))
+  read by top.state
+-- registers --
+top.state: clock posedge top.clk, sync reset when top.rst to 2'b0, next ((top.state == 2'b0) ? (((top.x | 4'b1) == 4'b1) ? 2'b1 : hold) : ((top.state == 2'b1) ? ((((top.x | 4'b10) & top.c) != 4'b0) ? 2'b10 : hold) : ((top.state == 2'b10) ? ((top.s == 1) ? 2'b11 : hold) : 2'b0)))
+-- state machines --
+top.state: states 2'b0, 2'b1, 2'b10, 2'b11, reset 2'b0
+  2'b1, 2'b10, 2'b11 -> 2'b0 when top.rst
+  2'b0 -> 2'b1 when !top.rst && ((top.x | 4'b1) == 4'b1)
+  2'b1 -> 2'b10 when !top.rst && (((top.x | 4'b10) & top.c) != 4'b0)
+  2'b10 -> 2'b11 when !top.rst && (top.s == 1)
+  2'b11 -> 2'b0 when !top.rst
+-- cones --
+fan-out of top.clk: top.state
+fan-out of top.rst: top.state
+fan-out of top.x: top.state
+fan-out of top.c: top.state
+fan-out of top.s: top.state
+fan-in of top.state: top.rst, top.x, top.c, top.s, top.state

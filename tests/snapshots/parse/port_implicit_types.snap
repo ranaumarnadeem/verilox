@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "implicit net ports and explicit reg, signed and var ports"
+input_file: tests/fixtures/parse/port_implicit_types.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input a`
+        Name `a`
+      AnsiPort `input signed [7:0] s`
+        DataType `signed [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `output reg [3:0] q`
+        DataType `reg [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `q`
+      AnsiPort `output var logic v`
+        DataType `logic`
+        Name `v`
+      AnsiPort `inout tri t`
+        Name `t`

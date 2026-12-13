@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: unnamed generate blocks in if and loop constructs
+input_file: tests/fixtures/parse/generate_unnamed_blocks.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter bit EN = 1)`
+      ParamDecl `parameter bit EN = 1`
+        DataType `bit`
+        ParamAssign `EN = 1`
+          Name `EN`
+          LiteralExpr `1`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    IfGenerate
+      NameExpr `EN`
+      GenerateBlock `begin assign y = a; end`
+        ContinuousAssign `assign y = a;`
+          AssignItem `y = a`
+            NameExpr `y`
+            NameExpr `a`
+      GenerateBlock `begin assign y = 1'b0; end`
+        ContinuousAssign `assign y = 1'b0;`
+          AssignItem `y = 1'b0`
+            NameExpr `y`
+            LiteralExpr `1'b0`
+    LoopGenerate `for (genvar i = 0; i < 2; i++) begin logic t; end`
+      GenvarInit `genvar i = 0`
+        Name `i`
+        LiteralExpr `0`
+      BinaryExpr `i < 2`
+        NameExpr `i`
+        LiteralExpr `2`
+      IncDecExpr `i++`
+        NameExpr `i`
+      GenerateBlock `begin logic t; end`
+        DataDecl `logic t;`
+          DataType `logic`
+          Declarator `t`
+            Name `t`

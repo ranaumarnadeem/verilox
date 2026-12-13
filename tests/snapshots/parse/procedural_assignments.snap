@@ -1,0 +1,54 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "blocking and nonblocking assignments, intra-assignment delay and event control"
+input_file: tests/fixtures/parse/procedural_assignments.sv
+---
+== diagnostics ==
+N-NONSYNTH 8:30 delay control is kept but ignored by analysis
+N-NONSYNTH 9:3 initial block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, a, output logic b, c, d)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `a`
+        Name `a`
+      AnsiPort `output logic b`
+        DataType `logic`
+        Name `b`
+      AnsiPort `c`
+        Name `c`
+      AnsiPort `d`
+        Name `d`
+    AlwaysConstruct `always_comb b = a;`
+      AssignStmt `b = a;`
+        NameExpr `b`
+        NameExpr `a`
+    AlwaysConstruct `always_ff @(posedge clk) c <= a;`
+      TimingStmt `@(posedge clk) c <= a;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `c <= a;`
+          NameExpr `c`
+          NameExpr `a`
+    AlwaysConstruct `always @(posedge clk) d <= #1 a;`
+      TimingStmt `@(posedge clk) d <= #1 a;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `d <= #1 a;`
+          NameExpr `d`
+          DelayControl `#1`
+            LiteralExpr `1`
+          NameExpr `a`
+    InitialConstruct `initial d = @(posedge clk) a;`
+      AssignStmt `d = @(posedge clk) a;`
+        NameExpr `d`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        NameExpr `a`

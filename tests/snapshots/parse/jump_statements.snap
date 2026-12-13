@@ -1,0 +1,85 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "return, break and continue in functions and loops"
+input_file: tests/fixtures/parse/jump_statements.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [3:0] y)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [3:0] y`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `y`
+    FunctionDecl
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Name `first_one`
+      TfPortList `(logic [7:0] v)`
+        TfPort `logic [7:0] v`
+          DataType `logic [7:0]`
+            PackedDim `[7:0]`
+              LiteralExpr `7`
+              LiteralExpr `0`
+          Name `v`
+      ForStmt
+        ForInit `int i = 0`
+          DataType `int`
+          Name `i`
+          LiteralExpr `0`
+        BinaryExpr `i < 8`
+          NameExpr `i`
+          LiteralExpr `8`
+        IncDecExpr `i++`
+          NameExpr `i`
+        SeqBlock `begin if (!v[i]) continue; return i[3:0]; end`
+          IfStmt `if (!v[i]) continue;`
+            UnaryExpr `!v[i]`
+              SelectExpr `v[i]`
+                NameExpr `v`
+                NameExpr `i`
+            ContinueStmt `continue;`
+          ReturnStmt `return i[3:0];`
+            SelectExpr `i[3:0]`
+              NameExpr `i`
+              LiteralExpr `3`
+              LiteralExpr `0`
+      ReturnStmt `return 4'hF;`
+        LiteralExpr `4'hF`
+    AlwaysConstruct
+      SeqBlock
+        AssignStmt `y = first_one(a);`
+          NameExpr `y`
+          CallExpr `first_one(a)`
+            NameExpr `first_one`
+            ArgList `(a)`
+              OrderedArg `a`
+                NameExpr `a`
+        ForStmt `for (int j = 0; j < 4; j++) if (a[j]) break;`
+          ForInit `int j = 0`
+            DataType `int`
+            Name `j`
+            LiteralExpr `0`
+          BinaryExpr `j < 4`
+            NameExpr `j`
+            LiteralExpr `4`
+          IncDecExpr `j++`
+            NameExpr `j`
+          IfStmt `if (a[j]) break;`
+            SelectExpr `a[j]`
+              NameExpr `a`
+              NameExpr `j`
+            BreakStmt `break;`

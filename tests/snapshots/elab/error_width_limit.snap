@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a dimension or packed type wider than 2^24 - 1 bits is an error and is dropped, so nothing that wide is built"
+input_file: tests/fixtures/elab/error_width_limit.sv
+---
+== diagnostics ==
+E-WIDTH-LIMIT 8:9 dimension [16777215:0] has 16777216 elements, more than 16777215
+E-WIDTH-LIMIT 9:3 packed type is wider than 16777215 bits
+E-WIDTH-LIMIT 10:11 packed type is wider than 16777215 bits
+== output ==
+top (module top)
+  port output y: logic
+  var y: logic width 1
+  var wide: logic width 1
+  var square: logic width 1
+  var record: top.wide_t width 1
+  var fine: logic[7:0] width 8
+-- specializations --
+top: 1

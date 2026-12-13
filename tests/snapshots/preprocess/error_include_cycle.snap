@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "mutually recursive includes without guards are detected, not looped forever"
+input_file: tests/fixtures/preprocess/error_include_cycle.sv
+---
+== diagnostics ==
+E-INCLUDE-CYCLE preprocess/inc/cycle_b.svh:1:1 recursive `include of 'cycle_a.svh' (preprocess/inc/cycle_a.svh -> preprocess/inc/cycle_b.svh -> preprocess/inc/cycle_a.svh)
+== output ==
+module m;
+endmodule
+-- directives --
+7:1 include preprocess/inc/cycle_a.svh; applies from 'module' at 8:1
+preprocess/inc/cycle_a.svh:1:1 include preprocess/inc/cycle_b.svh; applies from 'module' at 8:1

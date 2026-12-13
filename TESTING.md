@@ -20,14 +20,15 @@ behavior that the LRM does not define (recovery, skipping, analysis output).
 | L5 | Invariants | properties that always hold, whatever the output | rules (see 3) | `tests/invariants.rs` | every push |
 | L6 | Property tests | arithmetic and lexer laws on random input | reference models | `proptest` in crates | every push |
 | L7 | Differential | elaboration matches an independent tool | slang JSON references | `tests/reference/`, `scripts/slang_reference.py` | every push |
-| L8 | Equivalence | emitted Verilog means the same as the input | Yosys EQY | `scripts/equiv.sh` | nightly |
+| L8 | Equivalence | emitted Verilog means the same as the input | Yosys `equiv_*` passes | `scripts/equiv.sh` | nightly |
 | L9 | Corpus | real designs parse and elaborate with zero errors | zero diagnostics | `tests/corpus.rs` | every push (small), nightly (large) |
 | L10 | Fuzzing | no panics, hangs or exponential blowups | crash-free | `fuzz/` | manual, before releases |
 | L11 | Benchmarks | performance vs Pyverilog and vs ourselves | recorded baselines | `bench/` | per release |
 
 A snapshot (L4) only proves the output **did not change**. Correctness comes
 from reviewing the first snapshot by hand and from the independent oracles:
-slang (L2, L7), Yosys (L8), Verilator and Pyverilog (differential scripts).
+slang (L2, L7; pyslang 12.2.0), Yosys (L8), Verilator and Pyverilog
+(differential scripts).
 
 ## 2. Running
 
@@ -51,6 +52,7 @@ Checked on every active fixture of the stage. Implemented and unit-tested in
 | determinism | all | two runs produce identical output |
 | diagnostics match header | all | every `@diag` code produced, no unexpected `E-`/`W-` codes |
 | spans in bounds | lex, parse, all diagnostics | every span inside its file, on UTF-8 boundaries |
+| preprocessor round-trip | preprocess | the stream's tokens that are not expanded text reproduce the file byte for byte |
 | lexer round-trip | lex | concatenating all tokens and trivia reproduces the file byte for byte |
 | CST round-trip | parse, codegen `roundtrip_*` | printing the CST reproduces the file byte for byte, also for files with errors |
 | parallel = serial | all | running all fixtures on many threads matches a serial run |
@@ -69,7 +71,7 @@ CI regenerates them and fails if they are stale.
 
 | Design | Parse | Elaborate | Analysis | Notes |
 |---|---|---|---|---|
-| PicoRV32 | zero errors, CST round-trip | `picorv32` | dataflow vs Pyverilog (normalized copy, see `bench/BASELINE.md`), emit + EQY | Verilog-2005, every push |
+| PicoRV32 | zero errors, CST round-trip | `picorv32` | dataflow vs Pyverilog (normalized copy, `scripts/compare_pyverilog_dataflow.py`), emit + equivalence | Verilog-2005, every push |
 | PicoRV32 netlist (Yosys) | zero errors | with `--blackbox-unknown` | cones | `bench/make_netlist.sh`, generated in CI |
 | Ibex | all `rtl/*.sv` | `ibex_top`, widths vs Verilator | dataflow | SystemVerilog, every push |
 | sv-tests | pass rate tracked | | | nightly |
@@ -228,6 +230,9 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PP-35 | `preprocess/macro_expansion_sourcemap` | VLX-DIAG, 22.5.1 | 1 | expanded tokens map back to definition and use site |
 | PP-36 | `preprocess/error_unterminated_macro_args` | 22.5.1 | 1 | EOF inside macro arguments; E-MACRO-ARGS |
 | PP-37 | `preprocess/directive_in_macro_body` | 22.5.1, 22.6 | 1 | `ifdef inside a multi-line macro body is evaluated on expansion |
+| PP-38 | `preprocess/error_bad_directive` | 22.7, 22.8 | 1 | malformed `default_nettype and `timescale; E-BAD-DIRECTIVE |
+| PP-39 | `preprocess/error_macro_recursion_in_string` | 22.5.1 | 1 | macro used inside its own `" string; E-MACRO-RECURSION once |
+| PP-40 | `preprocess/error_macro_recursion_through_args` | 22.5.1 | 1 | recursion through an argument list that runs past the body; E-MACRO-RECURSION once |
 
 ### 8.2 Lex
 
@@ -346,6 +351,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-123 | `parse/error_multiple_independent` | VLX-RECOVERY | 1 | three errors in three modules, each reported once; E-EXPECTED-TOKEN |
 | PA-124 | `parse/error_in_macro_expansion` | VLX-DIAG, 22.5.1 | 1 | error inside expanded text points at use and definition; E-EXPECTED-TOKEN |
 | PA-125 | `parse/error_keyword_as_identifier` | VLX-RECOVERY, 5.6.2 | 1 | keyword used as a name; E-EXPECTED-TOKEN |
+| PA-126 | `parse/method_call_on_member` | 6.19.5, 12.7.1 | 1 | method calls on members, two-variable for-init |
+| PA-127 | `parse/error_nesting_depth` | VLX-RECOVERY, 11.3 | 1 | nesting past the parser limit; E-NESTING-DEPTH |
 
 ### 8.4 Elaboration
 
@@ -379,6 +386,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-031 | `elab/generate_nested_loops` | 27.4 | 2 | nested loops name scopes g[i].h[j] |
 | EL-032 | `elab/generate_unnamed_genblk` | 27.6 | 2 | unnamed blocks named genblkN |
 | EL-033 | `elab/generate_bound_from_override` | 27.4, 23.10.2 | 2 | loop bound from an overridden parameter |
+| EL-034 | `elab/generate_else_if_chain` | 27.5, 27.6 | 2 | else-if chain opens one scope; unnamed final else is genblkN |
+| EL-035 | `elab/generate_scope_localparam` | 27.4, 6.20.4 | 2 | localparam per generate block sets widths, not instance params |
 | EL-040 | `elab/width_self_determined` | 11.6.1 | 2 | concatenation operands are self-determined |
 | EL-041 | `elab/width_shift_power` | 11.6.1 | 2 | shift amount and exponent are self-determined |
 | EL-042 | `elab/width_comparison` | 11.6.1, 11.8.1 | 2 | comparison operands sized to the max, result 1 bit |
@@ -393,6 +402,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-053 | `elab/const_eval_wide` | VLX-CONST | 2 | 200-bit parameter arithmetic |
 | EL-054 | `elab/enum_auto_values` | 6.19 | 2 | explicit then auto-incremented enum values |
 | EL-055 | `elab/error_enum_duplicate_value` | 6.19 | 2 | duplicate enum value; E-ENUM-DUP |
+| EL-056 | `elab/assignment_pattern_params` | 10.9.1, 10.9.2 | 2 | struct, array and replication patterns in parameters |
+| EL-057 | `elab/param_string_to_int` | 5.9, 6.20.2 | 2 | string literal in an integral parameter |
 | EL-060 | `elab/port_dot_star_resolution` | 23.3.2.4 | 2 | .* binds same-named signals |
 | EL-061 | `elab/error_port_unknown` | 23.3.2.2 | 2 | connection to a missing port; E-PORT-UNKNOWN |
 | EL-062 | `elab/unconnected_input` | 23.3.2, VLX-LINT | 2 | unconnected input; N-UNCONNECTED |
@@ -406,6 +417,11 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-070 | `elab/netlist_cell_library` | VLX-NETLIST | 2 | cell definitions from a -v library file (needs @library) |
 | EL-071 | `elab/interface_in_generate` | 25.3, 27.4 | 2 | interface instances inside generate loops |
 | EL-072 | `elab/error_interface_member_unknown` | 25.5 | 2 | access to a missing interface member; E-UNDECLARED |
+| EL-073 | `elab/error_width_limit` | 7.4.1 | 2 | dimension or packed type over 2^24 - 1 bits; E-WIDTH-LIMIT |
+| EL-074 | `elab/error_literal_too_wide` | 5.7.1 | 2 | sized literal over 2^24 - 1 bits; E-BAD-LITERAL-SIZE |
+| EL-075 | `elab/replication_zero` | 11.4.12.1 | 2 | zero replication inside a concatenation adds no bits |
+| EL-076 | `elab/error_elab_limit` | 23.3.3 | 2 | instance array over 65536 elements; E-ELAB-LIMIT |
+| EL-077 | `elab/instance_array_2d` | 23.3.3 | 2 | two-dimensional instance array, one instance per index pair |
 
 ### 8.5 Dataflow
 
@@ -439,6 +455,13 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-28 | `dataflow/always_latch_no_warning` | VLX-DATAFLOW, 9.2.2.3 | 3 | intentional latch, no warning |
 | DF-29 | `dataflow/tristate_driver` | VLX-DATAFLOW | 3 | 'z driver recognized as tristate |
 | DF-30 | `dataflow/constant_driver` | VLX-DATAFLOW | 3 | tie-off constants reported |
+| DF-31 | `dataflow/fsm_two_process` | VLX-DATAFLOW, 6.19, 12.5 | 3 | enum state machine with a next-state process |
+| DF-32 | `dataflow/fsm_one_process` | VLX-DATAFLOW, 12.5 | 3 | state machine in one clocked case, no reset |
+| DF-33 | `dataflow/instance_array_outputs` | VLX-DATAFLOW, 23.3.3.5 | 3 | instance array connections split per instance |
+| DF-34 | `dataflow/fsm_value_conditions` | VLX-DATAFLOW, 11.4.5, 11.8.2 | 3 | FSM conditions on multi-bit and signed values kept |
+| DF-35 | `dataflow/fsm_wide_label` | VLX-DATAFLOW, 12.5, 11.8.2 | 3 | case label wider than the state never matches |
+| DF-36 | `dataflow/fsm_constant_load` | VLX-DATAFLOW, 9.2.2.4 | 3 | constant loaded under one signal is a transition |
+| DF-37 | `dataflow/instance_array_2d` | VLX-DATAFLOW, 23.3.3.5 | 3 | connection split over a two-dimensional instance array |
 
 ### 8.6 Codegen
 

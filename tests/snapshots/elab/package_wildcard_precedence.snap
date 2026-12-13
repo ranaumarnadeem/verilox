@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "local W = 8 wins over wildcard-imported p::W = 4; D still comes from the import"
+input_file: tests/fixtures/elab/package_wildcard_precedence.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam W = 8
+  localparam PW = 4
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  port output z: logic[2:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var z: logic[2:0] width 3
+  var r: logic[7:0] width 8
+  var d: logic[2:0] width 3
+-- specializations --
+top: 1

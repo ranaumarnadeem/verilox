@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an unknown `pragma is ignored with a note"
+input_file: tests/fixtures/preprocess/pragma_directive.sv
+---
+== diagnostics ==
+N-PRAGMA-UNKNOWN 5:9 unknown pragma 'verilox_unknown_pragma' ignored
+== output ==
+module m;
+endmodule
+-- directives --
+5:1 pragma verilox_unknown_pragma; applies from 'module' at 6:1

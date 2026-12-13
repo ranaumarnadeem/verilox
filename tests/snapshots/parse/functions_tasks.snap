@@ -1,0 +1,82 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "automatic function with a loop and return, automatic task with output argument"
+input_file: tests/fixtures/parse/functions_tasks.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [3:0] n)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [3:0] n`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `n`
+    FunctionDecl
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Name `popcount`
+      TfPortList `(input logic [7:0] v)`
+        TfPort `input logic [7:0] v`
+          DataType `logic [7:0]`
+            PackedDim `[7:0]`
+              LiteralExpr `7`
+              LiteralExpr `0`
+          Name `v`
+      DataDecl `logic [3:0] c = '0;`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Declarator `c = '0`
+          Name `c`
+          LiteralExpr `'0`
+      ForStmt `for (int i = 0; i < 8; i++) c += v[i];`
+        ForInit `int i = 0`
+          DataType `int`
+          Name `i`
+          LiteralExpr `0`
+        BinaryExpr `i < 8`
+          NameExpr `i`
+          LiteralExpr `8`
+        IncDecExpr `i++`
+          NameExpr `i`
+        AssignStmt `c += v[i];`
+          NameExpr `c`
+          SelectExpr `v[i]`
+            NameExpr `v`
+            NameExpr `i`
+      ReturnStmt `return c;`
+        NameExpr `c`
+    TaskDecl `task automatic clear(output logic [3:0] x); x = '0; endtask`
+      Name `clear`
+      TfPortList `(output logic [3:0] x)`
+        TfPort `output logic [3:0] x`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Name `x`
+      AssignStmt `x = '0;`
+        NameExpr `x`
+        LiteralExpr `'0`
+    AlwaysConstruct `always_comb n = popcount(a);`
+      AssignStmt `n = popcount(a);`
+        NameExpr `n`
+        CallExpr `popcount(a)`
+          NameExpr `popcount`
+          ArgList `(a)`
+            OrderedArg `a`
+              NameExpr `a`

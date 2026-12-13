@@ -1,0 +1,181 @@
+{
+  "fixture": "elab/port_dot_star_resolution",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "sum"
+        },
+        {
+          "direction": "Out",
+          "name": "sum2"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "cin",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "sum",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        },
+        {
+          "kind": "var",
+          "name": "sum2",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        }
+      ]
+    },
+    {
+      "definition": "adder",
+      "kind": "module",
+      "params": {},
+      "path": "top.u0",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "In",
+          "name": "cin"
+        },
+        {
+          "direction": "Out",
+          "name": "sum"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "cin",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "sum",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        }
+      ]
+    },
+    {
+      "definition": "adder",
+      "kind": "module",
+      "params": {},
+      "path": "top.u1",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "In",
+          "name": "cin"
+        },
+        {
+          "direction": "Out",
+          "name": "sum"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "cin",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "sum",
+          "signed": false,
+          "type": "logic[8:0]",
+          "width": 9
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

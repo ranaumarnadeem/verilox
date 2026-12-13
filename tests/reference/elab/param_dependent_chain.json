@@ -1,0 +1,131 @@
+{
+  "fixture": "elab/param_dependent_chain",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y0"
+        },
+        {
+          "direction": "Out",
+          "name": "y1"
+        },
+        {
+          "direction": "Out",
+          "name": "y2"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y0",
+          "signed": false,
+          "type": "logic[4:0]",
+          "width": 5
+        },
+        {
+          "kind": "var",
+          "name": "y1",
+          "signed": false,
+          "type": "logic[10:0]",
+          "width": 11
+        },
+        {
+          "kind": "var",
+          "name": "y2",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "A": "5",
+        "B": "10",
+        "C": "11"
+      },
+      "path": "top.u_a",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[10:0]",
+          "width": 11
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "A": "5",
+        "B": "3",
+        "C": "4"
+      },
+      "path": "top.u_ab",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "A": "2",
+        "B": "4",
+        "C": "5"
+      },
+      "path": "top.u_default",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[4:0]",
+          "width": 5
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,9 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "attribute instances on a module, a port, a declaration, an operator and a statement reprint byte for byte"
+input_file: tests/fixtures/codegen/roundtrip_attributes.sv
+---
+== diagnostics ==
+(none)
+== output ==
+reprint identical to the source (497 bytes)

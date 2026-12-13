@@ -1,0 +1,9 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "CST printer reproduces CRLF line endings, tabs (a trailing one included) and a form feed byte for byte"
+input_file: tests/fixtures/codegen/roundtrip_crlf_tabs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+reprint identical to the source (245 bytes)

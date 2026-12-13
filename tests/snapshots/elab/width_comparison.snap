@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "compare operands are sized to the larger operand, not the context; the result is 1-bit unsigned"
+input_file: tests/fixtures/elab/width_comparison.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam F = 4'b1111
+  localparam ONE = 4'b1
+  localparam EQ_MAX = 8'd1
+  localparam EQ_CTX = 8'd1
+  localparam EQ_W = 1
+  localparam GT = 8'sd1
+  port input a: logic[3:0]
+  port input b: logic[4:0]
+  port output lt: logic
+  port output eq_wide: logic[7:0]
+  net a: logic[3:0] width 4
+  net b: logic[4:0] width 5
+  var lt: logic width 1
+  var eq_wide: logic[7:0] width 8
+-- specializations --
+top: 1

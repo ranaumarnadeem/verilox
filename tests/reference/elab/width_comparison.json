@@ -1,0 +1,71 @@
+{
+  "fixture": "elab/width_comparison",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "EQ_CTX": "8'd1",
+        "EQ_MAX": "8'd1",
+        "EQ_W": "1",
+        "F": "4'b1111",
+        "GT": "8'sd1",
+        "ONE": "4'b1"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "eq_wide"
+        },
+        {
+          "direction": "Out",
+          "name": "lt"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[4:0]",
+          "width": 5
+        },
+        {
+          "kind": "var",
+          "name": "eq_wide",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "lt",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

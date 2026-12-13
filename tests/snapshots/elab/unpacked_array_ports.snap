@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "unpacked array ports connect by position, not index: v[0] gets a[2], so s = {a[2], a[1], a[0]}"
+input_file: tests/fixtures/elab/unpacked_array_ports.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]$[2:0]
+  port output s: logic[11:0]
+  port output b: logic[3:0]$[1:3]
+  net a: logic[3:0]$[2:0] width 4 unpacked [3]
+  var s: logic[11:0] width 12
+  var b: logic[3:0]$[1:3] width 4 unpacked [3]
+top.u (module pack3)
+  port input v: logic[3:0]$[0:2]
+  port output s: logic[11:0]
+  port output o: logic[3:0]$[0:2]
+  net v: logic[3:0]$[0:2] width 4 unpacked [3]
+  var s: logic[11:0] width 12
+  var o: logic[3:0]$[0:2] width 4 unpacked [3]
+-- specializations --
+top: 1
+pack3: 1

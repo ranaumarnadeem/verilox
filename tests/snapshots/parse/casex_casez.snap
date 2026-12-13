@@ -1,0 +1,60 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "casex and casez with x, z and ? in items"
+input_file: tests/fixtures/parse/casex_casez.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [3:0] a, output logic [1:0] y, z)`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [1:0] y`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    AlwaysConstruct
+      SeqBlock
+        CaseStmt
+          NameExpr `a`
+          CaseItem `4'b1xxx: y = 2'd3;`
+            LiteralExpr `4'b1xxx`
+            AssignStmt `y = 2'd3;`
+              NameExpr `y`
+              LiteralExpr `2'd3`
+          CaseItem `4'b01x?: y = 2'd2;`
+            LiteralExpr `4'b01x?`
+            AssignStmt `y = 2'd2;`
+              NameExpr `y`
+              LiteralExpr `2'd2`
+          CaseItem `default: y = 2'd0;`
+            AssignStmt `y = 2'd0;`
+              NameExpr `y`
+              LiteralExpr `2'd0`
+        CaseStmt
+          NameExpr `a`
+          CaseItem `4'b1zzz: z = 2'd3;`
+            LiteralExpr `4'b1zzz`
+            AssignStmt `z = 2'd3;`
+              NameExpr `z`
+              LiteralExpr `2'd3`
+          CaseItem `4'b01??: z = 2'd2;`
+            LiteralExpr `4'b01??`
+            AssignStmt `z = 2'd2;`
+              NameExpr `z`
+              LiteralExpr `2'd2`
+          CaseItem `default: z = 2'd0;`
+            AssignStmt `z = 2'd0;`
+              NameExpr `z`
+              LiteralExpr `2'd0`

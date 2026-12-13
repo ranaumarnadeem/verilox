@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: dotted hierarchical names in expressions
+input_file: tests/fixtures/parse/hierarchical_references.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl `module leaf; logic sig; endmodule`
+    Name `leaf`
+    DataDecl `logic sig;`
+      DataType `logic`
+      Declarator `sig`
+        Name `sig`
+  ModuleDecl
+    Name `m`
+    PortList `(output logic y)`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    Instantiation `leaf u0 ();`
+      TypeName `leaf`
+      HierInstance `u0 ()`
+        Name `u0`
+        ArgList `()`
+    ContinuousAssign `assign y = u0.sig;`
+      AssignItem `y = u0.sig`
+        NameExpr `y`
+        MemberExpr `u0.sig`
+          NameExpr `u0`
+          Name `sig`
+    ContinuousAssign `assign m.u0.sig = 1'b1;`
+      AssignItem `m.u0.sig = 1'b1`
+        MemberExpr `m.u0.sig`
+          MemberExpr `m.u0`
+            NameExpr `m`
+            Name `u0`
+          Name `sig`
+        LiteralExpr `1'b1`

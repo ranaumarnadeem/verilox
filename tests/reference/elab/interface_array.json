@@ -4,9 +4,7 @@
     {
       "definition": "top",
       "kind": "module",
-      "params": {
-        "i": "1"
-      },
+      "params": {},
       "path": "top",
       "ports": [
         {
@@ -28,14 +26,20 @@
           "name": "in",
           "signed": false,
           "type": "logic[3:0]$[0:1]",
-          "width": 0
+          "unpacked": [
+            2
+          ],
+          "width": 4
         },
         {
           "kind": "var",
           "name": "out",
           "signed": false,
           "type": "logic[3:0]$[0:1]",
-          "width": 0
+          "unpacked": [
+            2
+          ],
+          "width": 4
         }
       ]
     },

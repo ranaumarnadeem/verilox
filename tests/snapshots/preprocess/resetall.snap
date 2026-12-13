@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`resetall restores `default_nettype wire for the following module"
+input_file: tests/fixtures/preprocess/resetall.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module a (input wire x, output wire y);
+  assign y = x;
+endmodule
+module b (input x, output y);
+  assign y = x;
+endmodule
+-- directives --
+4:1 default_nettype none; applies from 'module' at 5:1
+8:1 resetall; applies from 'module' at 9:1

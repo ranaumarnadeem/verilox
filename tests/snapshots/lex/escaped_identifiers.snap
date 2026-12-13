@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: escaped identifiers end at whitespace and may contain any printable character
+input_file: tests/fixtures/lex/escaped_identifiers.v
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: escaped identifiers end at whitespace and may contain any printable character"
+3:1 LineComment "// @lrm: 5.6.1"
+4:1 KwModule "module"
+4:8 EscapedIdent "\\top$level"
+4:19 LParen "("
+4:20 KwInput "input"
+4:26 EscapedIdent "\\a[0]"
+4:32 Comma ","
+4:34 KwOutput "output"
+4:41 EscapedIdent "\\y.out"
+4:48 RParen ")"
+4:49 Semi ";"
+5:3 KwAssign "assign"
+5:10 EscapedIdent "\\y.out"
+5:17 Eq "="
+5:19 EscapedIdent "\\a[0]"
+5:25 Semi ";"
+6:1 KwEndmodule "endmodule"

@@ -1,0 +1,64 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "three errors in three modules are each reported once, without cascades"
+input_file: tests/fixtures/parse/error_multiple_independent.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 7:15 expected ';', found 'endmodule'
+E-EXPECTED-TOKEN 11:16 expected ')', found ';'
+E-EXPECTED-TOKEN 15:10 expected expression, found '='
+== output ==
+SourceFile
+  ModuleDecl
+    Name `a`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = x`
+      AssignItem `y = x`
+        NameExpr `y`
+        NameExpr `x`
+  ModuleDecl
+    Name `b`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = (x;`
+      AssignItem `y = (x`
+        NameExpr `y`
+        ParenExpr `(x`
+          NameExpr `x`
+  ModuleDecl
+    Name `c`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign = x;`
+      AssignItem `= x`
+        Error
+        NameExpr `x`
+  ModuleDecl
+    Name `ok`
+    PortList `(input logic x, output logic y)`
+      AnsiPort `input logic x`
+        DataType `logic`
+        Name `x`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = x;`
+      AssignItem `y = x`
+        NameExpr `y`
+        NameExpr `x`

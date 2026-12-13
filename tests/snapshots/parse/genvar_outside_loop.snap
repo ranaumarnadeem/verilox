@@ -1,0 +1,56 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "genvar declared before the loop, Verilog-2005 style"
+input_file: tests/fixtures/parse/genvar_outside_loop.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(a, y)`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `y`
+        NameExpr `y`
+    PortDecl `input [3:0] a;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `a`
+        Name `a`
+    PortDecl `output [3:0] y;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `y`
+        Name `y`
+    GenvarDecl `genvar i;`
+      Name `i`
+    GenerateRegion
+      LoopGenerate
+        GenvarInit `i = 0`
+          Name `i`
+          LiteralExpr `0`
+        BinaryExpr `i < 4`
+          NameExpr `i`
+          LiteralExpr `4`
+        AssignExpr `i = i + 1`
+          NameExpr `i`
+          BinaryExpr `i + 1`
+            NameExpr `i`
+            LiteralExpr `1`
+        GenerateBlock `begin : g assign y[i] = ~a[i]; end`
+          Name `g`
+          ContinuousAssign `assign y[i] = ~a[i];`
+            AssignItem `y[i] = ~a[i]`
+              SelectExpr `y[i]`
+                NameExpr `y`
+                NameExpr `i`
+              UnaryExpr `~a[i]`
+                SelectExpr `a[i]`
+                  NameExpr `a`
+                  NameExpr `i`

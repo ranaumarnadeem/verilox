@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: function-like macros with a default argument and nested parentheses
+input_file: tests/fixtures/preprocess/define_function_args.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic [1-1:0] q;
+  logic [16-1:0] data;
+  localparam int P = (((3)) > (5) ? ((3)) : (5));
+endmodule
+-- expansions --
+7:3 `REG defined 4:9: logic [ 1 - 1 : 0 ] q ;
+8:3 `REG defined 4:9: logic [ 16 - 1 : 0 ] data ;
+9:22 `MAX defined 5:9: ( ( ( 3 ) ) > ( 5 ) ? ( ( 3 ) ) : ( 5 ) )

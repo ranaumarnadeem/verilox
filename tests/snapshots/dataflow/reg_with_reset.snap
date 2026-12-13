@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "register q: clock clk posedge, async reset rst_n active low to 0, enable en, next d"
+input_file: tests/fixtures/dataflow/reg_with_reset.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.q, event control
+top.en
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.q
+top.q
+  register always_ff @6:3 <- (!top.rst_n ? 4'b0 : (top.en ? top.d : hold))
+-- registers --
+top.q: clock posedge top.clk, async reset when !top.rst_n to 4'b0, enable top.en, next top.d
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.rst_n: top.q
+fan-out of top.en: top.q
+fan-out of top.d: top.q
+fan-in of top.q: top.rst_n, top.en, top.d

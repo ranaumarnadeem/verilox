@@ -1,0 +1,11 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: use of an undefined macro is an error with the macro name in the message
+input_file: tests/fixtures/preprocess/error_undefined_macro.sv
+---
+== diagnostics ==
+E-MACRO-UNDEFINED 7:10 undefined macro 'NOT_DEFINED'
+== output ==
+module m;
+  logic [-1:0] x;
+endmodule

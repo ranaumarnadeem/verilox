@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: end of file inside macro arguments is reported at the macro use
+input_file: tests/fixtures/preprocess/error_unterminated_macro_args.sv
+---
+== diagnostics ==
+E-MACRO-ARGS 8:22 end of input inside the arguments of macro 'F'
+== output ==
+module m;
+  localparam int P =

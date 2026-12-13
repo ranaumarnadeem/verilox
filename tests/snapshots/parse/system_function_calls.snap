@@ -1,0 +1,78 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: constant system functions in parameters and expressions
+input_file: tests/fixtures/parse/system_function_calls.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl `typedef struct packed { logic [2:0] a; logic [4:0] b; } s_t;`
+    DataType `struct packed { logic [2:0] a; logic [4:0] b; }`
+      StructType `struct packed { logic [2:0] a; logic [4:0] b; }`
+        StructMember `logic [2:0] a;`
+          DataType `logic [2:0]`
+            PackedDim `[2:0]`
+              LiteralExpr `2`
+              LiteralExpr `0`
+          Declarator `a`
+            Name `a`
+        StructMember `logic [4:0] b;`
+          DataType `logic [4:0]`
+            PackedDim `[4:0]`
+              LiteralExpr `4`
+              LiteralExpr `0`
+          Declarator `b`
+            Name `b`
+    Name `s_t`
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter int N = 100)`
+      ParamDecl `parameter int N = 100`
+        DataType `int`
+        ParamAssign `N = 100`
+          Name `N`
+          LiteralExpr `100`
+    PortList `(input logic [7:0] x, output logic signed [8:0] y)`
+      AnsiPort `input logic [7:0] x`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `x`
+      AnsiPort `output logic signed [8:0] y`
+        DataType `logic signed [8:0]`
+          PackedDim `[8:0]`
+            LiteralExpr `8`
+            LiteralExpr `0`
+        Name `y`
+    ParamDecl `localparam int W = $clog2(N);`
+      DataType `int`
+      ParamAssign `W = $clog2(N)`
+        Name `W`
+        SystemCallExpr `$clog2(N)`
+          ArgList `(N)`
+            OrderedArg `N`
+              NameExpr `N`
+    ParamDecl `localparam int B = $bits(s_t);`
+      DataType `int`
+      ParamAssign `B = $bits(s_t)`
+        Name `B`
+        SystemCallExpr `$bits(s_t)`
+          ArgList `(s_t)`
+            OrderedArg `s_t`
+              NameExpr `s_t`
+    ContinuousAssign `assign y = $signed({1'b0, x}) + $bits(x);`
+      AssignItem `y = $signed({1'b0, x}) + $bits(x)`
+        NameExpr `y`
+        BinaryExpr `$signed({1'b0, x}) + $bits(x)`
+          SystemCallExpr `$signed({1'b0, x})`
+            ArgList `({1'b0, x})`
+              OrderedArg `{1'b0, x}`
+                ConcatExpr `{1'b0, x}`
+                  LiteralExpr `1'b0`
+                  NameExpr `x`
+          SystemCallExpr `$bits(x)`
+            ArgList `(x)`
+              OrderedArg `x`
+                NameExpr `x`

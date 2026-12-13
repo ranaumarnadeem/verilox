@@ -1,0 +1,43 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum state register with a separate next-state process; states named by their enum constants, staying is not a transition"
+input_file: tests/fixtures/dataflow/fsm_two_process.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.state, event control
+top.start
+  comb input
+  read by top.next
+top.done
+  comb input
+  read by top.next
+top.busy
+  comb assign @24:10 <- (top.state != 2'b0)
+top.state
+  register always_ff @11:3 <- (!top.rst_n ? 2'b0 : top.next)
+  read by top.busy, top.next
+top.next
+  comb always_comb @14:3 <- ((top.state == 2'b0) ? (top.start ? 2'b1 : top.state) : ((top.state == 2'b1) ? (top.done ? 2'b10 : (!top.start ? 2'b0 : top.state)) : 2'b0))
+  read by top.state
+-- registers --
+top.state: clock posedge top.clk, async reset when !top.rst_n to 2'b0, next top.next
+-- state machines --
+top.state: states IDLE, RUN, WAIT, reset IDLE
+  IDLE -> RUN when top.start
+  RUN -> WAIT when top.done
+  RUN -> IDLE when !top.done && !top.start
+  WAIT -> IDLE
+-- cones --
+fan-out of top.clk: top.state
+fan-out of top.rst_n: top.state
+fan-out of top.start: top.state
+fan-out of top.done: top.state
+fan-in of top.busy: top.state

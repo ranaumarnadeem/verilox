@@ -1,0 +1,128 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "named and positional parameter/port connections, implicit .name, instance arrays"
+input_file: tests/fixtures/parse/instances.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `leaf`
+    ParamPortList `#(parameter int W = 1)`
+      ParamDecl `parameter int W = 1`
+        DataType `int`
+        ParamAssign `W = 1`
+          Name `W`
+          LiteralExpr `1`
+    PortList `(input logic [W-1:0] a, output logic [W-1:0] y)`
+      AnsiPort `input logic [W-1:0] a`
+        DataType `logic [W-1:0]`
+          PackedDim `[W-1:0]`
+            BinaryExpr `W-1`
+              NameExpr `W`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [W-1:0] y`
+        DataType `logic [W-1:0]`
+          PackedDim `[W-1:0]`
+            BinaryExpr `W-1`
+              NameExpr `W`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `y`
+    ContinuousAssign `assign y = ~a;`
+      AssignItem `y = ~a`
+        NameExpr `y`
+        UnaryExpr `~a`
+          NameExpr `a`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [3:0] a, output logic [3:0] y0, y1, y2, y3)`
+      AnsiPort `input logic [3:0] a`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [3:0] y0`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+      AnsiPort `y2`
+        Name `y2`
+      AnsiPort `y3`
+        Name `y3`
+    DataDecl `logic [3:0] y;`
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `y`
+        Name `y`
+    Instantiation `leaf #(.W(4)) u_named (.a(a), .y(y0));`
+      TypeName `leaf`
+      ParamValueAssign `#(.W(4))`
+        ArgList `(.W(4))`
+          NamedArg `.W(4)`
+            Name `W`
+            LiteralExpr `4`
+      HierInstance `u_named (.a(a), .y(y0))`
+        Name `u_named`
+        ArgList `(.a(a), .y(y0))`
+          NamedArg `.a(a)`
+            Name `a`
+            NameExpr `a`
+          NamedArg `.y(y0)`
+            Name `y`
+            NameExpr `y0`
+    Instantiation `leaf #(4) u_pos (a, y1);`
+      TypeName `leaf`
+      ParamValueAssign `#(4)`
+        ArgList `(4)`
+          OrderedArg `4`
+            LiteralExpr `4`
+      HierInstance `u_pos (a, y1)`
+        Name `u_pos`
+        ArgList `(a, y1)`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg `y1`
+            NameExpr `y1`
+    Instantiation `leaf #(.W(4)) u_dot (.a, .y);`
+      TypeName `leaf`
+      ParamValueAssign `#(.W(4))`
+        ArgList `(.W(4))`
+          NamedArg `.W(4)`
+            Name `W`
+            LiteralExpr `4`
+      HierInstance `u_dot (.a, .y)`
+        Name `u_dot`
+        ArgList `(.a, .y)`
+          NamedArg `.a`
+            Name `a`
+          NamedArg `.y`
+            Name `y`
+    Instantiation `leaf u_arr [3:0] (.a(a), .y(y3));`
+      TypeName `leaf`
+      HierInstance `u_arr [3:0] (.a(a), .y(y3))`
+        Name `u_arr`
+        UnpackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+        ArgList `(.a(a), .y(y3))`
+          NamedArg `.a(a)`
+            Name `a`
+            NameExpr `a`
+          NamedArg `.y(y3)`
+            Name `y`
+            NameExpr `y3`
+    ContinuousAssign `assign y2 = y;`
+      AssignItem `y2 = y`
+        NameExpr `y2`
+        NameExpr `y`

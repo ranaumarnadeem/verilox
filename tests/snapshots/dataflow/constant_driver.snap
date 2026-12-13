@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "tie_lo, tie_hi and tie_id are reported as tied to constants; y is driven by a and is not"
+input_file: tests/fixtures/dataflow/constant_driver.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.y
+  comb assign @6:10 <- top.a
+top.tie_lo
+  comb assign @7:10 <- 1'b0
+top.tie_hi
+  comb assign @8:10 <- 1'b1
+top.tie_id
+  comb assign @9:10 <- 8'd165
+-- constants --
+top.tie_lo = 1'b0
+top.tie_hi = 1'b1
+top.tie_id = 8'd165
+-- cones --
+fan-out of top.a: top.y
+fan-in of top.y: top.a
+fan-in of top.tie_lo: (none)
+fan-in of top.tie_hi: (none)
+fan-in of top.tie_id: (none)

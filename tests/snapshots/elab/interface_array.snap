@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "array of interface instances, one per generate iteration"
+input_file: tests/fixtures/elab/interface_array.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input in: logic[3:0]$[0:1]
+  port output out: logic[3:0]$[0:1]
+  scope g[0]
+  scope g[1]
+  net in: logic[3:0]$[0:1] width 4 unpacked [2]
+  var out: logic[3:0]$[0:1] width 4 unpacked [2]
+top.ch[0] (interface ch_if)
+  var d: logic[3:0] width 4
+top.ch[1] (interface ch_if)
+  var d: logic[3:0] width 4
+-- specializations --
+top: 1
+ch_if: 2

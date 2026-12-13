@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: initial and final blocks are kept with a note
+input_file: tests/fixtures/parse/initial_final_blocks.sv
+---
+== diagnostics ==
+N-NONSYNTH 7:3 initial block is kept but ignored by analysis
+N-NONSYNTH 8:3 final block is kept but ignored by analysis
+N-NONSYNTH 8:9 simulation system tasks are kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `logic x;`
+      DataType `logic`
+      Declarator `x`
+        Name `x`
+    InitialConstruct `initial x = 1'b0;`
+      AssignStmt `x = 1'b0;`
+        NameExpr `x`
+        LiteralExpr `1'b0`
+    FinalConstruct `final $display("x=%b", x);`
+      ExprStmt `$display("x=%b", x);`
+        SystemCallExpr `$display("x=%b", x)`
+          ArgList `("x=%b", x)`
+            OrderedArg `"x=%b"`
+              LiteralExpr `"x=%b"`
+            OrderedArg `x`
+              NameExpr `x`

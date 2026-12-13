@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: 4-bit a on an 8-bit input is zero-extended and 8-bit y on a 4-bit net is truncated; both warn
+input_file: tests/fixtures/elab/port_width_mismatch.sv
+---
+== diagnostics ==
+W-PORT-WIDTH 12:15 port 'a' of 'u_bad' is 8 bits wide but is connected to 4 bits
+W-PORT-WIDTH 12:22 port 'y' of 'u_bad' is 8 bits wide but is connected to 4 bits
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  port output y_ok: logic[7:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var y_ok: logic[7:0] width 8
+top.u_bad (module leaf)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+top.u_ok (module leaf)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1
+leaf: 2

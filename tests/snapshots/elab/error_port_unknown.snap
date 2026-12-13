@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "connecting .en, which leaf does not have, is an error; u_ok and u_bad's other ports still bind"
+input_file: tests/fixtures/elab/error_port_unknown.sv
+---
+== diagnostics ==
+E-PORT-UNKNOWN 13:30 port 'en' does not exist in 'leaf'
+== output ==
+top (module top)
+  port input a: logic
+  port output y0: logic
+  port output y1: logic
+  net a: logic width 1
+  var y0: logic width 1
+  var y1: logic width 1
+top.u_bad (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+top.u_ok (module leaf)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1
+leaf: 2

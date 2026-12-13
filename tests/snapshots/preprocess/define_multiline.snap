@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: backslash line continuation joins a multi-line macro body
+input_file: tests/fixtures/preprocess/define_multiline.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic clk, a, output logic b);
+  always_ff @(posedge clk)
+    b <= a;
+endmodule
+-- expansions --
+8:3 `FLOP defined 4:9: always_ff @ ( posedge clk ) b <= a ;

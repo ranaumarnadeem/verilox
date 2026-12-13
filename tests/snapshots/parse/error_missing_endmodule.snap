@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: end of file inside a module is reported once at end of file
+input_file: tests/fixtures/parse/error_missing_endmodule.sv
+---
+== diagnostics ==
+E-EXPECTED-TOKEN 8:1 expected 'endmodule', found end of file
+== output ==
+SourceFile `module m (input logic a, output logic y); assign y = a;`
+  ModuleDecl `module m (input logic a, output logic y); assign y = a;`
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

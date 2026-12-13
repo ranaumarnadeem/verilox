@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "nested `ifdef/`elsif/`else with a define passed on the command line"
+input_file: tests/fixtures/preprocess/ifdef_nesting.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  localparam string T = "fpga";
+endmodule
+-- expansions --
+17:25 `TARGET defined 9:13: "fpga"

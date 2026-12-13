@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: empty actual arguments take the default or expand to nothing
+input_file: tests/fixtures/preprocess/macro_empty_args.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic a;
+  bit [3:0] b;
+  logic x;
+endmodule
+-- expansions --
+6:3 `DECL defined 4:9: logic a ;
+7:3 `DECL defined 4:9: bit [ 3 : 0 ] b ;
+8:3 `DECL defined 4:9: logic x ;

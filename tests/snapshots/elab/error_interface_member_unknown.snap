@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "b.ready is not in modport dst, so it is undeclared through the port; b.valid and b.data still resolve"
+input_file: tests/fixtures/elab/error_interface_member_unknown.sv
+---
+== diagnostics ==
+E-UNDECLARED 16:14 'ready' is not in modport 'dst' of 'bus_if'
+== output ==
+top (module top)
+  port output q: logic[7:0]
+  port output r: logic
+  var q: logic[7:0] width 8
+  var r: logic width 1
+top.bus (interface bus_if)
+  modport src: output valid, output data, input ready
+  modport dst: input valid, input data
+  var valid: logic width 1
+  var ready: logic width 1
+  var data: logic[7:0] width 8
+top.u (module sink)
+  port interface b
+  port output q: logic[7:0]
+  port output r: logic
+  var q: logic[7:0] width 8
+  var r: logic width 1
+-- specializations --
+top: 1
+bus_if: 1
+sink: 1

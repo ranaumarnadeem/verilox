@@ -1,0 +1,43 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "covergroup inside a module is skipped, surrounding RTL kept"
+input_file: tests/fixtures/parse/verif_skip_covergroup.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 8:3 skipped covergroup declaration
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, input logic [1:0] s, output logic [1:0] q)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `input logic [1:0] s`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `s`
+      AnsiPort `output logic [1:0] q`
+        DataType `logic [1:0]`
+          PackedDim `[1:0]`
+            LiteralExpr `1`
+            LiteralExpr `0`
+        Name `q`
+    AlwaysConstruct `always_ff @(posedge clk) q <= s;`
+      TimingStmt `@(posedge clk) q <= s;`
+        EventControl `@(posedge clk)`
+          EventExpr `posedge clk`
+            NameExpr `clk`
+        AssignStmt `q <= s;`
+          NameExpr `q`
+          NameExpr `s`
+    VerifSkip `covergroup cg @(posedge clk); coverpoint s; endgroup`
+    DataDecl `cg cg_inst = new();`
+      DataType `cg`
+        TypeName `cg`
+      Declarator `cg_inst = new()`
+        Name `cg_inst`
+        NewExpr `new()`
+          ArgList `()`

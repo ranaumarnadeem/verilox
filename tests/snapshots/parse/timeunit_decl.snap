@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: timeunit and timeprecision declarations inside a module
+input_file: tests/fixtures/parse/timeunit_decl.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile `module m; timeunit 1ns; timeprecision 1ps; endmodule`
+  ModuleDecl `module m; timeunit 1ns; timeprecision 1ps; endmodule`
+    Name `m`
+    TimeunitDecl `timeunit 1ns;`
+    TimeunitDecl `timeprecision 1ps;`

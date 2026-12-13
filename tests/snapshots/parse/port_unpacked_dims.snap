@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ports with packed and unpacked dimensions
+input_file: tests/fixtures/parse/port_unpacked_dims.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [7:0] mem [4]`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `mem`
+        UnpackedDim `[4]`
+          LiteralExpr `4`
+      AnsiPort `input logic [3:0][7:0] packed2d`
+        DataType `logic [3:0][7:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `packed2d`
+      AnsiPort `output logic [7:0] out [0:3][2]`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `out`
+        UnpackedDim `[0:3]`
+          LiteralExpr `0`
+          LiteralExpr `3`
+        UnpackedDim `[2]`
+          LiteralExpr `2`

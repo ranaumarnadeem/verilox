@@ -1,0 +1,47 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "increment, decrement and compound assignment operators"
+input_file: tests/fixtures/parse/increment_assignment_ops.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [7:0] y)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [7:0] y`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y`
+    AlwaysConstruct
+      SeqBlock `begin y = a; y++; y--; ++y; y += 2; y <<= 1; y >>>= 1; end`
+        AssignStmt `y = a;`
+          NameExpr `y`
+          NameExpr `a`
+        ExprStmt `y++;`
+          IncDecExpr `y++`
+            NameExpr `y`
+        ExprStmt `y--;`
+          IncDecExpr `y--`
+            NameExpr `y`
+        ExprStmt `++y;`
+          IncDecExpr `++y`
+            NameExpr `y`
+        AssignStmt `y += 2;`
+          NameExpr `y`
+          LiteralExpr `2`
+        AssignStmt `y <<= 1;`
+          NameExpr `y`
+          LiteralExpr `1`
+        AssignStmt `y >>>= 1;`
+          NameExpr `y`
+          LiteralExpr `1`

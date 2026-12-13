@@ -1,0 +1,96 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "for, while, do-while, repeat, forever and foreach"
+input_file: tests/fixtures/parse/loop_statements.sv
+---
+== diagnostics ==
+N-NONSYNTH 11:3 initial block is kept but ignored by analysis
+N-NONSYNTH 16:13 delay control is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, output logic [3:0] n)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `output logic [3:0] n`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `n`
+    DataDecl `logic [7:0] arr [4];`
+      DataType `logic [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `arr [4]`
+        Name `arr`
+        UnpackedDim `[4]`
+          LiteralExpr `4`
+    AlwaysConstruct
+      SeqBlock
+        AssignStmt `n = 0;`
+          NameExpr `n`
+          LiteralExpr `0`
+        ForStmt `for (int i = 0; i < 8; i++) n += a[i];`
+          ForInit `int i = 0`
+            DataType `int`
+            Name `i`
+            LiteralExpr `0`
+          BinaryExpr `i < 8`
+            NameExpr `i`
+            LiteralExpr `8`
+          IncDecExpr `i++`
+            NameExpr `i`
+          AssignStmt `n += a[i];`
+            NameExpr `n`
+            SelectExpr `a[i]`
+              NameExpr `a`
+              NameExpr `i`
+        ForeachStmt `foreach (arr[k]) arr[k] = a;`
+          ForeachVars `arr[k]`
+            NameExpr `arr`
+            Name `k`
+          AssignStmt `arr[k] = a;`
+            SelectExpr `arr[k]`
+              NameExpr `arr`
+              NameExpr `k`
+            NameExpr `a`
+    InitialConstruct
+      SeqBlock
+        DataDecl `int j = 0;`
+          DataType `int`
+          Declarator `j = 0`
+            Name `j`
+            LiteralExpr `0`
+        WhileStmt `while (j < 3) j++;`
+          BinaryExpr `j < 3`
+            NameExpr `j`
+            LiteralExpr `3`
+          ExprStmt `j++;`
+            IncDecExpr `j++`
+              NameExpr `j`
+        DoWhileStmt `do j--; while (j > 0);`
+          ExprStmt `j--;`
+            IncDecExpr `j--`
+              NameExpr `j`
+          BinaryExpr `j > 0`
+            NameExpr `j`
+            LiteralExpr `0`
+        RepeatStmt `repeat (2) j++;`
+          LiteralExpr `2`
+          ExprStmt `j++;`
+            IncDecExpr `j++`
+              NameExpr `j`
+        ForeverStmt `forever #10 j++;`
+          TimingStmt `#10 j++;`
+            DelayControl `#10`
+              LiteralExpr `10`
+            ExprStmt `j++;`
+              IncDecExpr `j++`
+                NameExpr `j`

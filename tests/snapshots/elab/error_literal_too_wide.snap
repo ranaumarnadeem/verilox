@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a sized literal wider than 2^24 - 1 bits is an error and its value is unknown, so nothing that wide is built"
+input_file: tests/fixtures/elab/error_literal_too_wide.sv
+---
+== diagnostics ==
+E-BAD-LITERAL-SIZE 8:18 literal 20000000'h1 is wider than 16777215 bits
+E-BAD-LITERAL-SIZE 9:18 literal 99999999999999999999999'h1 is wider than 16777215 bits
+== output ==
+top (module top)
+  localparam P = 32'dx
+  localparam Q = 32'dx
+  port output y: logic
+  var y: logic width 1
+-- specializations --
+top: 1

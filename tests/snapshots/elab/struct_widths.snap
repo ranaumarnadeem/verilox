@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: $bits of a packed struct containing an enum is 9
+input_file: tests/fixtures/elab/struct_widths.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input s: s_t
+  port output raw: logic[8:0]
+  port output k: logic[2:0]
+  net s: s_t width 9
+  var raw: logic[8:0] width 9
+  var k: logic[2:0] width 3
+-- specializations --
+top: 1

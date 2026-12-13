@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a macro whose body ends inside another macro's argument list and uses itself there is recursion, reported once, not expanded level after level"
+input_file: tests/fixtures/preprocess/error_macro_recursion_through_args.sv
+---
+== diagnostics ==
+E-MACRO-RECURSION 7:19 macro 'REC' expands to itself
+  note: 9:3 in expansion of macro 'REC'
+== output ==
+module m;
+  wire w;
+  wire ok;
+endmodule
+-- expansions --
+9:3 `REC defined 7:9: w
+  7:13 `DECL defined 6:9: wire ;

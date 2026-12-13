@@ -1,0 +1,42 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ANSI header with a parameter port list and all port directions
+input_file: tests/fixtures/parse/module_ansi_ports.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter int W = 8)`
+      ParamDecl `parameter int W = 8`
+        DataType `int`
+        ParamAssign `W = 8`
+          Name `W`
+          LiteralExpr `8`
+    PortList
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `input logic rst_n`
+        DataType `logic`
+        Name `rst_n`
+      AnsiPort `input logic [W-1:0] d`
+        DataType `logic [W-1:0]`
+          PackedDim `[W-1:0]`
+            BinaryExpr `W-1`
+              NameExpr `W`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `d`
+      AnsiPort `output logic [W-1:0] q`
+        DataType `logic [W-1:0]`
+          PackedDim `[W-1:0]`
+            BinaryExpr `W-1`
+              NameExpr `W`
+              LiteralExpr `1`
+            LiteralExpr `0`
+        Name `q`
+      AnsiPort `inout wire pad`
+        Name `pad`

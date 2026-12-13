@@ -1,0 +1,47 @@
+{
+  "fixture": "elab/unbased_unsized_fill",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "ONES": "12'd4095",
+        "ONE_B": "12'd1",
+        "SELF": "1",
+        "SUM": "12'd4095"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "n"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "n",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[11:0]",
+          "width": 12
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -1,0 +1,71 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "type, size, sign and typedef casts"
+input_file: tests/fixtures/parse/casts.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl `typedef logic [3:0] nib_t;`
+    DataType `logic [3:0]`
+      PackedDim `[3:0]`
+        LiteralExpr `3`
+        LiteralExpr `0`
+    Name `nib_t`
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [7:0] x`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `x`
+      AnsiPort `output logic [15:0] y`
+        DataType `logic [15:0]`
+          PackedDim `[15:0]`
+            LiteralExpr `15`
+            LiteralExpr `0`
+        Name `y`
+      AnsiPort `output int i`
+        DataType `int`
+        Name `i`
+      AnsiPort `output nib_t n`
+        DataType `nib_t`
+          TypeName `nib_t`
+        Name `n`
+      AnsiPort `output logic [7:0] u`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `u`
+    ContinuousAssign `assign i = int'(x);`
+      AssignItem `i = int'(x)`
+        NameExpr `i`
+        CastExpr `int'(x)`
+          DataType `int`
+          NameExpr `x`
+    ContinuousAssign `assign y = 16'(x);`
+      AssignItem `y = 16'(x)`
+        NameExpr `y`
+        CastExpr `16'(x)`
+          LiteralExpr `16`
+          NameExpr `x`
+    ContinuousAssign `assign n = nib_t'(x >> 4);`
+      AssignItem `n = nib_t'(x >> 4)`
+        NameExpr `n`
+        CastExpr `nib_t'(x >> 4)`
+          NameExpr `nib_t`
+          BinaryExpr `x >> 4`
+            NameExpr `x`
+            LiteralExpr `4`
+    ContinuousAssign `assign u = unsigned'(signed'(x));`
+      AssignItem `u = unsigned'(signed'(x))`
+        NameExpr `u`
+        CastExpr `unsigned'(signed'(x))`
+          DataType `unsigned`
+          CastExpr `signed'(x)`
+            DataType `signed`
+            NameExpr `x`

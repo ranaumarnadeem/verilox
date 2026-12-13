@@ -77,6 +77,22 @@ fn include_dirs_exist() {
 }
 
 #[test]
+fn library_files_exist() {
+    for stage in Stage::ALL {
+        for fx in discover(stage).0 {
+            for file in fx.library_paths() {
+                assert!(
+                    file.is_file(),
+                    "{}: @library '{}' does not exist",
+                    fx.path.display(),
+                    file.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn elab_and_dataflow_fixtures_name_a_top() {
     for stage in [Stage::Elab, Stage::Dataflow] {
         for fx in discover(stage).0 {

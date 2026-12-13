@@ -1,0 +1,194 @@
+{
+  "fixture": "elab/param_type_override",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "In",
+          "name": "c"
+        },
+        {
+          "direction": "Out",
+          "name": "x"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "z"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "pkt_t",
+          "width": 16
+        },
+        {
+          "kind": "net",
+          "name": "c",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        },
+        {
+          "kind": "var",
+          "name": "x",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "pkt_t",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "z",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        }
+      ]
+    },
+    {
+      "definition": "stage",
+      "kind": "module",
+      "params": {
+        "T": "type logic[7:0]",
+        "W": "8"
+      },
+      "path": "top.u_def",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "stage.T",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "stage.T",
+          "width": 8
+        }
+      ]
+    },
+    {
+      "definition": "stage",
+      "kind": "module",
+      "params": {
+        "T": "type int",
+        "W": "32"
+      },
+      "path": "top.u_int",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": true,
+          "type": "stage.T",
+          "width": 32
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": true,
+          "type": "stage.T",
+          "width": 32
+        }
+      ]
+    },
+    {
+      "definition": "stage",
+      "kind": "module",
+      "params": {
+        "T": "type pkt_t",
+        "W": "16"
+      },
+      "path": "top.u_pkt",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "stage.T",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "stage.T",
+          "width": 16
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

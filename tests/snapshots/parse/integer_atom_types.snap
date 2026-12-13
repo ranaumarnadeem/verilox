@@ -1,0 +1,46 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: integer atom types with explicit signing
+input_file: tests/fixtures/parse/integer_atom_types.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `byte b;`
+      DataType `byte`
+      Declarator `b`
+        Name `b`
+    DataDecl `shortint unsigned su;`
+      DataType `shortint unsigned`
+      Declarator `su`
+        Name `su`
+    DataDecl `int i;`
+      DataType `int`
+      Declarator `i`
+        Name `i`
+    DataDecl `longint l;`
+      DataType `longint`
+      Declarator `l`
+        Name `l`
+    DataDecl `integer g;`
+      DataType `integer`
+      Declarator `g`
+        Name `g`
+    DataDecl `time t;`
+      DataType `time`
+      Declarator `t`
+        Name `t`
+    DataDecl `int signed is;`
+      DataType `int signed`
+      Declarator `is`
+        Name `is`
+    DataDecl `bit signed [3:0] bs;`
+      DataType `bit signed [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `bs`
+        Name `bs`

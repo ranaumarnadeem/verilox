@@ -1,0 +1,48 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: generate region containing nested named loops
+input_file: tests/fixtures/parse/generate_region_nested.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter int R = 2, C = 3)`
+      ParamDecl `parameter int R = 2, C = 3`
+        DataType `int`
+        ParamAssign `R = 2`
+          Name `R`
+          LiteralExpr `2`
+        ParamAssign `C = 3`
+          Name `C`
+          LiteralExpr `3`
+    PortList `()`
+    GenerateRegion
+      LoopGenerate
+        GenvarInit `genvar r = 0`
+          Name `r`
+          LiteralExpr `0`
+        BinaryExpr `r < R`
+          NameExpr `r`
+          NameExpr `R`
+        IncDecExpr `r++`
+          NameExpr `r`
+        GenerateBlock
+          Name `row`
+          LoopGenerate `for (genvar c = 0; c < C; c++) begin : col logic bit_q; end`
+            GenvarInit `genvar c = 0`
+              Name `c`
+              LiteralExpr `0`
+            BinaryExpr `c < C`
+              NameExpr `c`
+              NameExpr `C`
+            IncDecExpr `c++`
+              NameExpr `c`
+            GenerateBlock `begin : col logic bit_q; end`
+              Name `col`
+              DataDecl `logic bit_q;`
+                DataType `logic`
+                Declarator `bit_q`
+                  Name `bit_q`

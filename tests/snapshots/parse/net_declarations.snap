@@ -1,0 +1,57 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "net kinds, strengths, delays and net declaration assignments"
+input_file: tests/fixtures/parse/net_declarations.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, b)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+    NetDecl `wire w0;`
+      Declarator `w0`
+        Name `w0`
+    NetDecl `tri [3:0] t0;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `t0`
+        Name `t0`
+    NetDecl `wand wa;`
+      Declarator `wa`
+        Name `wa`
+    NetDecl `wor wo;`
+      Declarator `wo`
+        Name `wo`
+    NetDecl `uwire uw = a;`
+      Declarator `uw = a`
+        Name `uw`
+        NameExpr `a`
+    NetDecl `supply0 gnd;`
+      Declarator `gnd`
+        Name `gnd`
+    NetDecl `supply1 vdd;`
+      Declarator `vdd`
+        Name `vdd`
+    NetDecl `wire #2 dly;`
+      DelayControl `#2`
+        LiteralExpr `2`
+      Declarator `dly`
+        Name `dly`
+    NetDecl `wire (strong0, weak1) st = b;`
+      Strength `(strong0, weak1)`
+      Declarator `st = b`
+        Name `st`
+        NameExpr `b`
+    NetDecl `trireg (small) tr;`
+      Strength `(small)`
+      Declarator `tr`
+        Name `tr`

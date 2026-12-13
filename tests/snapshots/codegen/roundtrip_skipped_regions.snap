@@ -1,0 +1,10 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a skipped property and assertion, odd spacing and comments included, reprint verbatim between kept RTL"
+input_file: tests/fixtures/codegen/roundtrip_skipped_regions.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 9:3 skipped property declaration
+W-VERIF-SKIP 12:3 skipped concurrent assertion
+== output ==
+reprint identical to the source (505 bytes)

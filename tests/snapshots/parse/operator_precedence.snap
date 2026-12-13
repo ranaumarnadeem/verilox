@@ -1,0 +1,105 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "precedence and associativity: arithmetic, shifts, bitwise, logical, nested ?:, **"
+input_file: tests/fixtures/parse/operator_precedence.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `c`
+        Name `c`
+      AnsiPort `input logic s`
+        DataType `logic`
+        Name `s`
+      AnsiPort `output logic [7:0] y0`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y0`
+      AnsiPort `y1`
+        Name `y1`
+      AnsiPort `y2`
+        Name `y2`
+      AnsiPort `y4`
+        Name `y4`
+      AnsiPort `y5`
+        Name `y5`
+      AnsiPort `output logic y3`
+        DataType `logic`
+        Name `y3`
+    ContinuousAssign `assign y0 = a + b * c;`
+      AssignItem `y0 = a + b * c`
+        NameExpr `y0`
+        BinaryExpr `a + b * c`
+          NameExpr `a`
+          BinaryExpr `b * c`
+            NameExpr `b`
+            NameExpr `c`
+    ContinuousAssign `assign y1 = a << 2 | b & c;`
+      AssignItem `y1 = a << 2 | b & c`
+        NameExpr `y1`
+        BinaryExpr `a << 2 | b & c`
+          BinaryExpr `a << 2`
+            NameExpr `a`
+            LiteralExpr `2`
+          BinaryExpr `b & c`
+            NameExpr `b`
+            NameExpr `c`
+    ContinuousAssign `assign y2 = s ? a : s ? b : c;`
+      AssignItem `y2 = s ? a : s ? b : c`
+        NameExpr `y2`
+        ConditionalExpr `s ? a : s ? b : c`
+          NameExpr `s`
+          NameExpr `a`
+          ConditionalExpr `s ? b : c`
+            NameExpr `s`
+            NameExpr `b`
+            NameExpr `c`
+    ContinuousAssign `assign y3 = !a[0] || b[1] && ~^c;`
+      AssignItem `y3 = !a[0] || b[1] && ~^c`
+        NameExpr `y3`
+        BinaryExpr `!a[0] || b[1] && ~^c`
+          UnaryExpr `!a[0]`
+            SelectExpr `a[0]`
+              NameExpr `a`
+              LiteralExpr `0`
+          BinaryExpr `b[1] && ~^c`
+            SelectExpr `b[1]`
+              NameExpr `b`
+              LiteralExpr `1`
+            UnaryExpr `~^c`
+              NameExpr `c`
+    ContinuousAssign `assign y4 = 2 ** 3 ** 2;`
+      AssignItem `y4 = 2 ** 3 ** 2`
+        NameExpr `y4`
+        BinaryExpr `2 ** 3 ** 2`
+          BinaryExpr `2 ** 3`
+            LiteralExpr `2`
+            LiteralExpr `3`
+          LiteralExpr `2`
+    ContinuousAssign `assign y5 = {2{a[3:0]}} ^ -b;`
+      AssignItem `y5 = {2{a[3:0]}} ^ -b`
+        NameExpr `y5`
+        BinaryExpr `{2{a[3:0]}} ^ -b`
+          ReplicationExpr `{2{a[3:0]}}`
+            LiteralExpr `2`
+            ConcatExpr `{a[3:0]}`
+              SelectExpr `a[3:0]`
+                NameExpr `a`
+                LiteralExpr `3`
+                LiteralExpr `0`
+          UnaryExpr `-b`
+            NameExpr `b`

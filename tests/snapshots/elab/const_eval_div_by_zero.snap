@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "/ and % by zero give x; stored in 2-state int the x becomes 0, in 4-state integer it stays x"
+input_file: tests/fixtures/elab/const_eval_div_by_zero.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam Q = 8'dx
+  localparam R = 8'dx
+  localparam J = 32'sdx
+  localparam I = 0
+  port output y: logic[7:0]
+  var y: logic[7:0] width 8
+-- specializations --
+top: 1

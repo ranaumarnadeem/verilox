@@ -1,0 +1,52 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a two-dimensional instance array has one instance per index pair, named u[i][j]"
+input_file: tests/fixtures/elab/instance_array_2d.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[11:0]
+  port output y: logic[11:0]
+  net a: logic[11:0] width 12
+  var y: logic[11:0] width 12
+top.u[0][0] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+top.u[0][1] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+top.u[0][2] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+top.u[1][0] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+top.u[1][1] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+top.u[1][2] (module leaf)
+  param W = 2
+  port input i: logic[1:0]
+  port output o: logic[1:0]
+  net i: logic[1:0] width 2
+  var o: logic[1:0] width 2
+-- specializations --
+top: 1
+leaf W=2: 6

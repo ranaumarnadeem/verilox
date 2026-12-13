@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: bus.data is driven by u_tx through modport tx and loaded by u_rx through modport rx; fan-in of dst is src
+input_file: tests/fixtures/dataflow/interface_signal_flow.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.src
+  comb input
+  read by top.u_tx.src
+top.dst
+  comb connection @22:30 <- top.u_rx.dst
+top.bus.data
+  comb assign @12:10 <- top.u_tx.src
+  read by top.u_rx.dst
+top.u_rx.dst
+  comb assign @16:10 <- top.bus.data
+  read by top.dst
+top.u_tx.src
+  comb connection @21:30 <- top.src
+  read by top.bus.data
+-- cones --
+fan-out of top.src: top.dst
+fan-in of top.dst: top.src

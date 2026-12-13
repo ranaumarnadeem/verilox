@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "register q: clock clk posedge, synchronous reset srst active high to 0, next d; srst is not in the sensitivity list"
+input_file: tests/fixtures/dataflow/sync_reset_register.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.srst
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.q
+top.q
+  register always_ff @6:3 <- (top.srst ? 4'b0 : top.d)
+-- registers --
+top.q: clock posedge top.clk, sync reset when top.srst to 4'b0, next top.d
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.srst: top.q
+fan-out of top.d: top.q
+fan-in of top.q: top.srst, top.d

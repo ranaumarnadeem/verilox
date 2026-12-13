@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "CRLF line endings, tabs and a form feed are white space"
+input_file: tests/fixtures/lex/whitespace_crlf_tabs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: CRLF line endings, tabs and a form feed are white space"
+3:1 LineComment "// @lrm: 5.3"
+4:1 KwModule "module"
+4:8 Ident "m"
+4:10 LParen "("
+4:11 KwInput "input"
+4:17 KwLogic "logic"
+4:23 Ident "a"
+4:24 Comma ","
+4:26 KwOutput "output"
+4:33 KwLogic "logic"
+4:39 Ident "y"
+4:40 RParen ")"
+4:41 Semi ";"
+5:2 KwAssign "assign"
+5:9 Ident "y"
+5:11 Eq "="
+5:13 Ident "a"
+5:14 Semi ";"
+7:1 KwEndmodule "endmodule"

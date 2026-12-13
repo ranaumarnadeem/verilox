@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: redefining a macro warns and the last definition wins
+input_file: tests/fixtures/preprocess/define_redefine.sv
+---
+== diagnostics ==
+W-MACRO-REDEFINED 7:9 macro 'W' redefined
+  note: 6:9 previous definition
+== output ==
+module m (output logic [8-1:0] y);
+  assign y = '0;
+endmodule
+-- expansions --
+8:25 `W defined 7:9: 8

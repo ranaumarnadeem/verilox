@@ -1,0 +1,64 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: multi-dimensional packed and unpacked arrays and ranges in both orders
+input_file: tests/fixtures/parse/packed_unpacked_dims.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `logic [3:0][7:0] pk;`
+      DataType `logic [3:0][7:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `pk`
+        Name `pk`
+    DataDecl `logic [7:0] mem [0:255];`
+      DataType `logic [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `mem [0:255]`
+        Name `mem`
+        UnpackedDim `[0:255]`
+          LiteralExpr `0`
+          LiteralExpr `255`
+    DataDecl `logic [7:0] grid [2][4];`
+      DataType `logic [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `grid [2][4]`
+        Name `grid`
+        UnpackedDim `[2]`
+          LiteralExpr `2`
+        UnpackedDim `[4]`
+          LiteralExpr `4`
+    DataDecl `logic [0:3] rev;`
+      DataType `logic [0:3]`
+        PackedDim `[0:3]`
+          LiteralExpr `0`
+          LiteralExpr `3`
+      Declarator `rev`
+        Name `rev`
+    DataDecl `logic [1:0][3:0] cube [3][2:0];`
+      DataType `logic [1:0][3:0]`
+        PackedDim `[1:0]`
+          LiteralExpr `1`
+          LiteralExpr `0`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `cube [3][2:0]`
+        Name `cube`
+        UnpackedDim `[3]`
+          LiteralExpr `3`
+        UnpackedDim `[2:0]`
+          LiteralExpr `2`
+          LiteralExpr `0`

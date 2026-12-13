@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a 2 x 3 nested generate loop creates scopes g[0].h[0] to g[1].h[2], each with its own t"
+input_file: tests/fixtures/elab/generate_nested_loops.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[5:0]
+  port output y: logic[5:0]
+  scope g[0]
+  scope g[0].h[0]
+  scope g[0].h[1]
+  scope g[0].h[2]
+  scope g[1]
+  scope g[1].h[0]
+  scope g[1].h[1]
+  scope g[1].h[2]
+  net a: logic[5:0] width 6
+  var y: logic[5:0] width 6
+  var g[0].h[0].t: logic width 1
+  var g[0].h[1].t: logic width 1
+  var g[0].h[2].t: logic width 1
+  var g[1].h[0].t: logic width 1
+  var g[1].h[1].t: logic width 1
+  var g[1].h[2].t: logic width 1
+-- specializations --
+top: 1

@@ -1,0 +1,49 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: parameters and localparams declared in the module body
+input_file: tests/fixtures/parse/param_body_decls.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    NonAnsiPortList `(y)`
+      NonAnsiPort `y`
+        NameExpr `y`
+    ParamDecl `parameter [3:0] P = 4'd1, Q = 4'd2;`
+      DataType `[3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      ParamAssign `P = 4'd1`
+        Name `P`
+        LiteralExpr `4'd1`
+      ParamAssign `Q = 4'd2`
+        Name `Q`
+        LiteralExpr `4'd2`
+    ParamDecl `parameter integer N = 3;`
+      DataType `integer`
+      ParamAssign `N = 3`
+        Name `N`
+        LiteralExpr `3`
+    ParamDecl `localparam L = P + Q;`
+      ParamAssign `L = P + Q`
+        Name `L`
+        BinaryExpr `P + Q`
+          NameExpr `P`
+          NameExpr `Q`
+    PortDecl `output [L-1:0] y;`
+      DataType `[L-1:0]`
+        PackedDim `[L-1:0]`
+          BinaryExpr `L-1`
+            NameExpr `L`
+            LiteralExpr `1`
+          LiteralExpr `0`
+      Declarator `y`
+        Name `y`
+    ContinuousAssign `assign y = 0;`
+      AssignItem `y = 0`
+        NameExpr `y`
+        LiteralExpr `0`

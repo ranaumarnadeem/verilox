@@ -1,0 +1,65 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "positional, named, default and nested assignment patterns"
+input_file: tests/fixtures/parse/assignment_patterns.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  TypedefDecl
+    DataType `struct packed { logic [3:0] a; logic [3:0] b; }`
+      StructType `struct packed { logic [3:0] a; logic [3:0] b; }`
+        StructMember `logic [3:0] a;`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Declarator `a`
+            Name `a`
+        StructMember `logic [3:0] b;`
+          DataType `logic [3:0]`
+            PackedDim `[3:0]`
+              LiteralExpr `3`
+              LiteralExpr `0`
+          Declarator `b`
+            Name `b`
+    Name `pair_t`
+  ModuleDecl
+    Name `m`
+    PortList `(output pair_t p, q, output logic [7:0] arr [3])`
+      AnsiPort `output pair_t p`
+        DataType `pair_t`
+          TypeName `pair_t`
+        Name `p`
+      AnsiPort `q`
+        Name `q`
+      AnsiPort `output logic [7:0] arr [3]`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `arr`
+        UnpackedDim `[3]`
+          LiteralExpr `3`
+    ContinuousAssign `assign p = '{4'h1, 4'h2};`
+      AssignItem `p = '{4'h1, 4'h2}`
+        NameExpr `p`
+        AssignPatternExpr `'{4'h1, 4'h2}`
+          LiteralExpr `4'h1`
+          LiteralExpr `4'h2`
+    ContinuousAssign `assign q = '{b: 4'h3, default: '0};`
+      AssignItem `q = '{b: 4'h3, default: '0}`
+        NameExpr `q`
+        AssignPatternExpr `'{b: 4'h3, default: '0}`
+          PatternItem `b: 4'h3`
+            NameExpr `b`
+            LiteralExpr `4'h3`
+          PatternItem `default: '0`
+            LiteralExpr `'0`
+    ContinuousAssign `assign arr = '{default: 8'hFF};`
+      AssignItem `arr = '{default: 8'hFF}`
+        NameExpr `arr`
+        AssignPatternExpr `'{default: 8'hFF}`
+          PatternItem `default: 8'hFF`
+            LiteralExpr `8'hFF`

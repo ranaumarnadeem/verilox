@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "mem (16 x 8) is a memory: one write port (clk, we, waddr, wdata), one asynchronous read port (raddr, rdata)"
+input_file: tests/fixtures/dataflow/memory_inference.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.we
+  comb input
+  read by top.mem
+top.waddr
+  comb input
+  read by top.mem
+top.raddr
+  comb input
+  read by top.rdata
+top.wdata
+  comb input
+  read by top.mem
+top.rdata
+  comb assign @16:10 <- top.mem[top.raddr]
+top.mem
+  memory <- write(top.waddr, top.wdata, top.we)
+  read by top.rdata
+-- memories --
+top.mem: 16 x 8
+  write: clock posedge top.clk, enable top.we, address top.waddr, data top.wdata
+  read: address top.raddr to top.rdata, asynchronous
+-- cones --
+fan-out of top.clk: top.mem
+fan-out of top.we: top.mem
+fan-out of top.waddr: top.mem
+fan-out of top.raddr: top.rdata
+fan-out of top.wdata: top.mem
+fan-in of top.rdata: top.raddr, top.mem

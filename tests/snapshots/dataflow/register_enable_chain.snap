@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "nested ifs combine into one enable: register q loads d when en_outer && en_inner, else holds"
+input_file: tests/fixtures/dataflow/register_enable_chain.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.en_outer
+  comb input
+  read by top.q
+top.en_inner
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.q
+top.q
+  register always_ff @6:3 <- (top.en_outer ? (top.en_inner ? top.d : hold) : hold)
+-- registers --
+top.q: clock posedge top.clk, enable top.en_outer && top.en_inner, next top.d
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.en_outer: top.q
+fan-out of top.en_inner: top.q
+fan-out of top.d: top.q
+fan-in of top.q: top.en_outer, top.en_inner, top.d

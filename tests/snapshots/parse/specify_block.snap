@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: specify block with path delays is kept with a note
+input_file: tests/fixtures/parse/specify_block.v
+---
+== diagnostics ==
+N-NONSYNTH 9:3 specify block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `buf_cell`
+    NonAnsiPortList `(a, y)`
+      NonAnsiPort `a`
+        NameExpr `a`
+      NonAnsiPort `y`
+        NameExpr `y`
+    PortDecl `input a;`
+      Declarator `a`
+        Name `a`
+    PortDecl `output y;`
+      Declarator `y`
+        Name `y`
+    GateInstantiation `buf (y, a);`
+      GateInstance `(y, a)`
+        NameExpr `y`
+        NameExpr `a`
+    SpecifyBlock

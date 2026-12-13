@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a localparam in a generate loop belongs to each block: g[0].t is 2 bits, g[1].t 3 bits, and the instance lists only N"
+input_file: tests/fixtures/elab/generate_scope_localparam.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param N = 2
+  port input a: logic[5:0]
+  port output y: logic[5:0]
+  scope g[0]
+  scope g[1]
+  net a: logic[5:0] width 6
+  var y: logic[5:0] width 6
+  var g[0].t: logic[1:0] width 2
+  var g[1].t: logic[2:0] width 3
+-- specializations --
+top N=2: 1

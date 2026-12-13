@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "time literals with every unit, integer and real values"
+input_file: tests/fixtures/lex/time_literals.sv
+---
+== diagnostics ==
+(none)
+== output ==
+1:1 LineComment "// @test: lex"
+2:1 LineComment "// @desc: time literals with every unit, integer and real values"
+3:1 LineComment "// @lrm: 5.8"
+4:1 Directive "`timescale"
+4:12 TimeLiteral "1fs"
+4:15 Slash "/"
+4:16 TimeLiteral "1fs"
+5:1 KwModule "module"
+5:8 Ident "m"
+5:9 Semi ";"
+6:3 KwInitial "initial"
+6:11 KwBegin "begin"
+7:5 Hash "#"
+7:6 TimeLiteral "1s"
+7:8 Semi ";"
+7:10 Hash "#"
+7:11 TimeLiteral "10ms"
+7:15 Semi ";"
+7:17 Hash "#"
+7:18 TimeLiteral "2.5us"
+7:23 Semi ";"
+7:25 Hash "#"
+7:26 TimeLiteral "100ns"
+7:31 Semi ";"
+7:33 Hash "#"
+7:34 TimeLiteral "3ps"
+7:37 Semi ";"
+7:39 Hash "#"
+7:40 TimeLiteral "7fs"
+7:43 Semi ";"
+8:3 KwEnd "end"
+9:1 KwEndmodule "endmodule"
