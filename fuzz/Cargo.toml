@@ -1,0 +1,48 @@
+[package]
+name = "verilox-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+verilox-span = { path = "../crates/verilox-span" }
+verilox-syntax = { path = "../crates/verilox-syntax" }
+verilox-hir = { path = "../crates/verilox-hir" }
+verilox-elab = { path = "../crates/verilox-elab" }
+verilox-analysis = { path = "../crates/verilox-analysis" }
+verilox-codegen = { path = "../crates/verilox-codegen" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "lex"
+path = "fuzz_targets/lex.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preprocess"
+path = "fuzz_targets/preprocess.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "elab"
+path = "fuzz_targets/elab.rs"
+test = false
+doc = false
+bench = false
