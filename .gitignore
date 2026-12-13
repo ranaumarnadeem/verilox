@@ -36,6 +36,7 @@ venv/
 *.egg-info/
 /dist/
 /bindings/python/dist/
+/bindings/python/target/
 /bindings/python/**/*.so
 /bindings/python/**/*.pyd
 
