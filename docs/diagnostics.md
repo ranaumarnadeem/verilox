@@ -1,0 +1,914 @@
+# Diagnostics
+
+Every diagnostic has a stable code: `E-` for errors, `W-` for warnings and
+`N-` for notes. Messages are lowercase and name the construct. Each entry
+below shows a test fixture that produces the code and what verilox reports
+for it. Positions are `line:col` in the fixture.
+
+This file is generated from the fixtures and their snapshots by
+`crates/verilox-testkit/tests/diagnostics_doc.rs`.
+
+## `E-MACRO-UNDEFINED`
+
+Use of an undefined macro, error.
+
+Example, `tests/fixtures/preprocess/error_undefined_macro.sv`:
+
+```systemverilog
+module m;
+  logic [`NOT_DEFINED-1:0] x;
+endmodule
+```
+
+Reports:
+
+```text
+E-MACRO-UNDEFINED 7:10 undefined macro 'NOT_DEFINED'
+```
+
+## `E-MACRO-ARGS`
+
+Wrong number of macro arguments, or unterminated argument list, error.
+
+Example, `tests/fixtures/preprocess/error_macro_arg_count.sv`:
+
+```systemverilog
+`define ADD(a, b) ((a) + (b))
+module m;
+  localparam int P = `ADD(1, 2, 3);
+endmodule
+```
+
+Reports:
+
+```text
+E-MACRO-ARGS 8:22 macro 'ADD' takes 2 arguments, 3 given
+```
+
+## `E-MACRO-RECURSION`
+
+Macro expands to itself, error.
+
+Example, `tests/fixtures/preprocess/error_macro_recursion.sv`:
+
+```systemverilog
+`define LOOP `LOOP + 1
+module m;
+  localparam int P = `LOOP;
+endmodule
+```
+
+Reports:
+
+```text
+E-MACRO-RECURSION 6:14 macro 'LOOP' expands to itself
+  note: 8:22 in expansion of macro 'LOOP'
+```
+
+## `W-MACRO-REDEFINED`
+
+Macro redefined; last definition wins, warning.
+
+Example, `tests/fixtures/preprocess/define_redefine.sv`:
+
+```systemverilog
+`define W 4
+`define W 8
+module m (output logic [`W-1:0] y);
+  assign y = '0;
+endmodule
+```
+
+Reports:
+
+```text
+W-MACRO-REDEFINED 7:9 macro 'W' redefined
+  note: 6:9 previous definition
+```
+
+## `E-INCLUDE-CYCLE`
+
+Recursive `include without a guard, error.
+
+Example, `tests/fixtures/preprocess/error_include_cycle.sv`:
+
+```systemverilog
+`include "cycle_a.svh"
+module m;
+endmodule
+```
+
+Reports:
+
+```text
+E-INCLUDE-CYCLE preprocess/inc/cycle_b.svh:1:1 recursive `include of 'cycle_a.svh' (preprocess/inc/cycle_a.svh -> preprocess/inc/cycle_b.svh -> preprocess/inc/cycle_a.svh)
+```
+
+## `E-INCLUDE-NOT-FOUND`
+
+Include file not found on the search path, error.
+
+Example, `tests/fixtures/preprocess/error_include_not_found.sv`:
+
+```systemverilog
+`include "does_not_exist.svh"
+module m;
+endmodule
+```
+
+Reports:
+
+```text
+E-INCLUDE-NOT-FOUND 6:1 cannot find include file 'does_not_exist.svh' (searched: preprocess)
+```
+
+## `E-UNTERMINATED-CONDITIONAL`
+
+`ifdef without `endif, error.
+
+Example, `tests/fixtures/preprocess/error_unterminated_ifdef.sv`:
+
+```systemverilog
+module m;
+endmodule
+`ifdef SOMETHING
+module n;
+endmodule
+```
+
+Reports:
+
+```text
+E-UNTERMINATED-CONDITIONAL 8:1 `ifdef without a matching `endif
+```
+
+## `E-STRAY-DIRECTIVE`
+
+`else, `elsif or `endif without `ifdef, error.
+
+Example, `tests/fixtures/preprocess/error_stray_endif.sv`:
+
+```systemverilog
+module m;
+endmodule
+`endif
+```
+
+Reports:
+
+```text
+E-STRAY-DIRECTIVE 8:1 `endif without a matching `ifdef
+```
+
+## `E-BAD-DIRECTIVE`
+
+Malformed compiler directive, error.
+
+Example, `tests/fixtures/preprocess/error_bad_directive.sv`:
+
+```systemverilog
+`default_nettype bogus
+`timescale 1ns / 10ns
+module m (input logic a, output logic y);
+  assign y = a;
+endmodule
+```
+
+Reports:
+
+```text
+E-BAD-DIRECTIVE 6:1 `default_nettype expects a net type or none
+E-BAD-DIRECTIVE 7:1 `timescale precision is coarser than its unit
+```
+
+## `N-PRAGMA-UNKNOWN`
+
+Unknown `pragma ignored, note.
+
+Example, `tests/fixtures/preprocess/pragma_directive.sv`:
+
+```systemverilog
+`pragma verilox_unknown_pragma value
+module m;
+endmodule
+```
+
+Reports:
+
+```text
+N-PRAGMA-UNKNOWN 5:9 unknown pragma 'verilox_unknown_pragma' ignored
+```
+
+## `E-BAD-DIGIT`
+
+Digit not valid for the literal's base, error.
+
+Example, `tests/fixtures/lex/error_bad_digit.sv`:
+
+```systemverilog
+module m;
+  localparam logic [3:0] X = 4'b102;
+endmodule
+```
+
+Reports:
+
+```text
+E-BAD-DIGIT 7:35 digit '2' is not valid in a binary literal
+```
+
+## `E-BAD-LITERAL-SIZE`
+
+Literal size of zero, or wider than 2^24 - 1 bits, error.
+
+Example, `tests/fixtures/lex/error_zero_width_literal.sv`:
+
+```systemverilog
+module m;
+  localparam logic X = 0'h1;
+endmodule
+```
+
+Reports:
+
+```text
+E-BAD-LITERAL-SIZE 7:24 size of a sized literal must be greater than zero
+```
+
+## `E-UNTERMINATED-STRING`
+
+Newline or end of file inside a string, error.
+
+Example, `tests/fixtures/lex/error_unterminated_string.sv`:
+
+```systemverilog
+module m;
+  localparam string S = "no closing quote;
+endmodule
+```
+
+Reports:
+
+```text
+E-UNTERMINATED-STRING 7:25 unterminated string literal
+```
+
+## `E-UNTERMINATED-COMMENT`
+
+Block comment without */, error.
+
+Example, `tests/fixtures/lex/error_unterminated_comment.sv`:
+
+```systemverilog
+module m;
+endmodule
+/* never closed
+```
+
+Reports:
+
+```text
+E-UNTERMINATED-COMMENT 8:1 unterminated block comment
+```
+
+## `E-UNEXPECTED-CHAR`
+
+Character that cannot start a token, error.
+
+Example, `tests/fixtures/lex/error_unexpected_char.sv`:
+
+```systemverilog
+module m (input logic a, output logic y);
+  assign y = a § 1'b1;
+endmodule
+```
+
+Reports:
+
+```text
+E-UNEXPECTED-CHAR 7:16 unexpected character '§' (U+00A7)
+```
+
+## `E-EXPECTED-TOKEN`
+
+Parser expected a specific token, error.
+
+Example, `tests/fixtures/parse/error_bad_expression.sv`:
+
+```systemverilog
+module m (input logic a, b, output logic y, z);
+  assign y = a + ;
+  assign z = a & b;
+endmodule
+```
+
+Reports:
+
+```text
+E-EXPECTED-TOKEN 7:18 expected expression, found ';'
+```
+
+## `E-NESTING-DEPTH`
+
+Nesting deeper than the parser supports, error.
+
+Example, `tests/fixtures/parse/error_nesting_depth.sv`:
+
+```systemverilog
+module m (input logic a, output logic y, z);
+  assign y = ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))));
+  assign z = a;
+endmodule
+```
+
+Reports:
+
+```text
+E-NESTING-DEPTH 7:525 expression nested more than 512 levels deep
+```
+
+## `W-VERIF-SKIP`
+
+Verification construct skipped, warning.
+
+Example, `tests/fixtures/parse/verif_skip_assertions.sv`:
+
+```systemverilog
+module m (input logic clk, rst_n, req, output logic gnt);
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) gnt <= 1'b0;
+    else        gnt <= req;
+
+  property p_req_gnt;
+    @(posedge clk) disable iff (!rst_n) req |=> gnt;
+  endproperty
+  assert property (p_req_gnt);
+  cover property (@(posedge clk) req && gnt);
+endmodule
+```
+
+Reports:
+
+```text
+W-VERIF-SKIP 11:3 skipped property declaration
+W-VERIF-SKIP 14:3 skipped concurrent assertion
+W-VERIF-SKIP 15:3 skipped concurrent assertion
+```
+
+## `E-VERIF-SKIP`
+
+Verification construct skipped, in strict mode, error.
+
+Example, `tests/fixtures/parse/verif_skip_strict.sv`:
+
+```systemverilog
+class txn;
+  rand bit [7:0] data;
+endclass
+
+module m;
+endmodule
+```
+
+Reports:
+
+```text
+E-VERIF-SKIP 7:1 class declaration is not allowed in strict mode
+```
+
+## `N-NONSYNTH`
+
+Non-synthesizable construct kept but ignored by analysis, note.
+
+Example, `tests/fixtures/parse/cell_library_module.v`:
+
+```systemverilog
+`timescale 1ns/1ps
+`celldefine
+module lib_dff (CLK, D, Q);
+  input CLK, D;
+  output Q;
+  udp_dff i0 (Q, CLK, D);
+  specify
+    (posedge CLK => (Q +: D)) = (0.1, 0.1);
+  endspecify
+endmodule
+`endcelldefine
+
+primitive udp_dff (q, clk, d);
+  output q;
+  reg q;
+  input clk, d;
+  table
+    (01) 0 : ? : 0;
+    (01) 1 : ? : 1;
+    (0?) ? : ? : -;
+    ?   (??) : ? : -;
+  endtable
+endprimitive
+```
+
+Reports:
+
+```text
+N-NONSYNTH 11:3 specify block is kept but ignored by analysis
+```
+
+## `E-UNDECLARED`
+
+Undeclared identifier, error.
+
+Example, `tests/fixtures/elab/error_default_nettype_none.sv`:
+
+```systemverilog
+`default_nettype none
+module top (input wire a, output wire y);
+  assign t = a;
+  assign y = t;
+endmodule
+`default_nettype wire
+```
+
+Reports:
+
+```text
+E-UNDECLARED 9:10 undeclared identifier 't'
+E-UNDECLARED 10:14 undeclared identifier 't'
+```
+
+## `E-UNKNOWN-MODULE`
+
+Instance of an undefined module, error.
+
+Example, `tests/fixtures/elab/error_unknown_module.sv`:
+
+```systemverilog
+module top (input logic a, output logic y);
+  missing_cell u0 (.a(a), .y(y));
+endmodule
+```
+
+Reports:
+
+```text
+E-UNKNOWN-MODULE 8:3 unknown module 'missing_cell'
+```
+
+## `E-MODPORT-DIR`
+
+Signal driven against its modport direction, error.
+
+Example, `tests/fixtures/elab/error_modport_direction.sv`:
+
+```systemverilog
+interface bus_if;
+  logic valid;
+  modport dst (input valid);
+endinterface
+
+module sink (bus_if.dst b);
+  assign b.valid = 1'b0;
+endmodule
+
+module top;
+  bus_if bus ();
+  sink u (.b(bus));
+endmodule
+```
+
+Reports:
+
+```text
+E-MODPORT-DIR 13:10 'valid' is an input of modport 'dst' and cannot be driven
+```
+
+## `E-PARAM-LOCAL`
+
+Override of a localparam, error.
+
+Example, `tests/fixtures/elab/error_localparam_override.sv`:
+
+```systemverilog
+module leaf #(parameter int W = 4) (output logic [W-1:0] y);
+  localparam int D = W * 2;
+  assign y = '1;
+endmodule
+
+module top (output logic [7:0] y0, output logic [3:0] y1);
+  leaf #(.W(8))        u_ok  (.y(y0));
+  leaf #(.W(4), .D(3)) u_bad (.y(y1));
+endmodule
+```
+
+Reports:
+
+```text
+E-PARAM-LOCAL 14:17 cannot override localparam 'D' of 'leaf'
+```
+
+## `E-PARAM-UNKNOWN`
+
+Override of a parameter that does not exist, error.
+
+Example, `tests/fixtures/elab/error_param_unknown.sv`:
+
+```systemverilog
+module leaf #(parameter int W = 4) (output logic [W-1:0] y);
+  assign y = '1;
+endmodule
+
+module top (output logic [7:0] y0, output logic [5:0] y1);
+  leaf #(.W(8))            u_ok  (.y(y0));
+  leaf #(.W(6), .DEPTH(2)) u_bad (.y(y1));
+endmodule
+```
+
+Reports:
+
+```text
+E-PARAM-UNKNOWN 13:17 'leaf' has no parameter 'DEPTH'
+```
+
+## `E-PORT-UNKNOWN`
+
+Connection to a port that does not exist, error.
+
+Example, `tests/fixtures/elab/error_port_unknown.sv`:
+
+```systemverilog
+module leaf (input logic a, output logic y);
+  assign y = ~a;
+endmodule
+
+module top (input logic a, output logic y0, y1);
+  leaf u_ok  (.a(a), .y(y0));
+  leaf u_bad (.a(a), .y(y1), .en(1'b1));
+endmodule
+```
+
+Reports:
+
+```text
+E-PORT-UNKNOWN 13:30 port 'en' does not exist in 'leaf'
+```
+
+## `E-ENUM-DUP`
+
+Duplicate enum value, error.
+
+Example, `tests/fixtures/elab/error_enum_duplicate_value.sv`:
+
+```systemverilog
+module top (output logic [1:0] y, z);
+  typedef enum logic [1:0] {RED = 2'd1, GREEN, BLUE = 2'd2} bad_t;
+  typedef enum logic [1:0] {OFF, ON} ok_t;
+  assign y = BLUE;
+  assign z = ON;
+endmodule
+```
+
+Reports:
+
+```text
+E-ENUM-DUP 8:48 enum value of 'BLUE' duplicates 'GREEN'
+```
+
+## `E-WIDTH-LIMIT`
+
+Dimension or packed type wider than 2^24 - 1 bits, error.
+
+Example, `tests/fixtures/elab/error_width_limit.sv`:
+
+```systemverilog
+module top (output logic y);
+  logic [(1 << 24) - 1:0] wide;
+  logic [4095:0][4095:0] square;
+  typedef struct packed { logic [(1 << 23) - 1:0] a, b, c; } wide_t;
+  wide_t record;
+  logic [7:0] fine;
+  assign wide = '1;
+  assign y = fine[0];
+endmodule
+```
+
+Reports:
+
+```text
+E-WIDTH-LIMIT 8:9 dimension [16777215:0] has 16777216 elements, more than 16777215
+E-WIDTH-LIMIT 9:3 packed type is wider than 16777215 bits
+E-WIDTH-LIMIT 10:11 packed type is wider than 16777215 bits
+```
+
+## `E-ELAB-LIMIT`
+
+Instance array, generate loop or design over the supported size, error.
+
+Example, `tests/fixtures/elab/error_elab_limit.sv`:
+
+```systemverilog
+module leaf (input logic a, output logic y);
+  assign y = a;
+endmodule
+
+module top (input logic a, output logic y);
+  leaf u [0:199999] (.a(a), .y());
+  assign y = a;
+endmodule
+```
+
+Reports:
+
+```text
+E-ELAB-LIMIT 12:10 instance array [0:199999] has 200000 elements, more than 65536
+```
+
+## `E-RECURSIVE-INST`
+
+Unbounded recursive instantiation, error.
+
+Example, `tests/fixtures/elab/error_recursive_instantiation.sv`:
+
+```systemverilog
+module tree #(parameter int D = 2) (input logic a, output logic y);
+  if (D > 0) begin : g
+    tree #(.D(D - 1)) u (.a(a), .y(y));
+  end else begin : g_leaf
+    assign y = ~a;
+  end
+endmodule
+
+module self_inst (input logic a, output logic y);
+  self_inst u (.a(a), .y(y));
+endmodule
+
+module top (input logic a, output logic y0, y1);
+  tree #(.D(3)) u_ok  (.a(a), .y(y0));
+  self_inst     u_bad (.a(a), .y(y1));
+endmodule
+```
+
+Reports:
+
+```text
+E-RECURSIVE-INST 16:13 instantiation of 'self_inst' recurses without end
+```
+
+## `W-DEFPARAM`
+
+defparam used, warning.
+
+Example, `tests/fixtures/elab/defparam_override.v`:
+
+```systemverilog
+module leaf #(parameter W = 4) (output [W-1:0] y);
+  assign y = {W{1'b1}};
+endmodule
+
+module top (output [7:0] y0, output [3:0] y1);
+  leaf u0 (.y(y0));
+  leaf u1 (.y(y1));
+  defparam u0.W = 8;
+endmodule
+```
+
+Reports:
+
+```text
+W-DEFPARAM 14:12 defparam of 'u0.W' is deprecated; override the parameter in the instantiation
+```
+
+## `W-WIDTH-TRUNC`
+
+Assignment truncates the value, warning.
+
+Example, `tests/fixtures/elab/width_truncation.sv`:
+
+```systemverilog
+module top (input logic [15:0] a, output logic [7:0] y);
+  assign y = a;
+endmodule
+```
+
+Reports:
+
+```text
+W-WIDTH-TRUNC 8:10 assignment truncates 16-bit value to 8 bits
+```
+
+## `W-LITERAL-TRUNC`
+
+Literal value does not fit its size, warning.
+
+Example, `tests/fixtures/elab/literal_truncation.sv`:
+
+```systemverilog
+module top (output logic [7:0] y, z);
+  localparam logic [7:0] P = 8'd300;
+  localparam logic [7:0] Q = 8'd255;
+  assign y = P;
+  assign z = Q;
+endmodule
+```
+
+Reports:
+
+```text
+W-LITERAL-TRUNC 8:30 literal 8'd300 does not fit in 8 bits
+```
+
+## `W-PORT-WIDTH`
+
+Port connected with a different width, warning.
+
+Example, `tests/fixtures/elab/port_width_mismatch.sv`:
+
+```systemverilog
+module leaf (input logic [7:0] a, output logic [7:0] y);
+  assign y = ~a;
+endmodule
+
+module top (input logic [3:0] a, output logic [3:0] y, output logic [7:0] y_ok);
+  leaf u_bad (.a(a), .y(y));
+  leaf u_ok  (.a({4'h0, a}), .y(y_ok));
+endmodule
+```
+
+Reports:
+
+```text
+W-PORT-WIDTH 12:15 port 'a' of 'u_bad' is 8 bits wide but is connected to 4 bits
+W-PORT-WIDTH 12:22 port 'y' of 'u_bad' is 8 bits wide but is connected to 4 bits
+```
+
+## `N-IMPLICIT-NET`
+
+Implicit net created, note.
+
+Example, `tests/fixtures/elab/implicit_net.v`:
+
+```systemverilog
+module leaf (input a, output y);
+  assign y = a;
+endmodule
+
+module top (input a, output y);
+  leaf u0 (.a(a),   .y(mid));
+  leaf u1 (.a(mid), .y(y));
+endmodule
+```
+
+Reports:
+
+```text
+N-IMPLICIT-NET 11:24 implicit net 'mid' declared
+```
+
+## `N-BLACKBOX`
+
+Undefined module treated as a black-box cell, note.
+
+Example, `tests/fixtures/elab/netlist_blackbox.v`:
+
+```systemverilog
+module top (clk, a, b, y);
+  input clk;
+  input a;
+  input b;
+  output y;
+  wire _0_;
+  wire _1_;
+  sky130_fd_sc_hd__nand2_1 _2_ (.A(a), .B(b), .Y(_0_));
+  sky130_fd_sc_hd__inv_1   _3_ (.A(_0_), .Y(_1_));
+  sky130_fd_sc_hd__dfxtp_1 _4_ (.CLK(clk), .D(_1_), .Q(y));
+endmodule
+```
+
+Reports:
+
+```text
+N-BLACKBOX 14:28 undefined module 'sky130_fd_sc_hd__nand2_1' is treated as a black box
+N-BLACKBOX 15:28 undefined module 'sky130_fd_sc_hd__inv_1' is treated as a black box
+N-BLACKBOX 16:28 undefined module 'sky130_fd_sc_hd__dfxtp_1' is treated as a black box
+```
+
+## `N-UNCONNECTED`
+
+Input port left unconnected, note.
+
+Example, `tests/fixtures/elab/unconnected_input.sv`:
+
+```systemverilog
+module leaf (input logic a, input logic en, output logic y);
+  assign y = a & en;
+endmodule
+
+module top (input logic a, output logic y0, y1);
+  leaf u_empty   (.a(a), .en(), .y(y0));
+  leaf u_missing (.a(a), .y(y1));
+endmodule
+```
+
+Reports:
+
+```text
+N-UNCONNECTED 11:8 input 'en' of 'u_empty' is unconnected
+N-UNCONNECTED 12:8 input 'en' of 'u_missing' is unconnected
+```
+
+## `W-MULTI-DRIVER`
+
+Same bits driven by more than one driver, warning.
+
+Example, `tests/fixtures/dataflow/multiple_drivers.sv`:
+
+```systemverilog
+module top (input logic a, b, output wire y);
+  assign y = a;
+  assign y = b;
+endmodule
+```
+
+Reports:
+
+```text
+W-MULTI-DRIVER 9:10 'top.y' has more than one driver
+```
+
+## `W-LATCH-INFERRED`
+
+Latch inferred from incomplete assignment, warning.
+
+Example, `tests/fixtures/dataflow/latch_inferred.sv`:
+
+```systemverilog
+module top (input logic en, d, output logic q);
+  always_comb
+    if (en) q = d;
+endmodule
+```
+
+Reports:
+
+```text
+W-LATCH-INFERRED 8:3 latch inferred for 'top.q'
+```
+
+## `W-COMB-LOOP`
+
+Combinational loop, warning.
+
+Example, `tests/fixtures/dataflow/combinational_loop.sv`:
+
+```systemverilog
+module top (input logic a, output logic y);
+  logic loop_p, loop_q;
+  assign loop_p = a & loop_q;
+  assign loop_q = ~loop_p;
+  assign y = loop_q;
+endmodule
+```
+
+Reports:
+
+```text
+W-COMB-LOOP 9:10 combinational loop through 'top.loop_p', 'top.loop_q'
+```
+
+## `W-UNDRIVEN`
+
+Signal read but never driven, warning.
+
+Example, `tests/fixtures/dataflow/undriven_signal.sv`:
+
+```systemverilog
+module top (input logic a, output logic y);
+  logic never_driven;
+  assign y = a & never_driven;
+endmodule
+```
+
+Reports:
+
+```text
+W-UNDRIVEN 8:9 'top.never_driven' is read but never driven
+```
+
+## `N-UNUSED`
+
+Signal driven but never read, note.
+
+Example, `tests/fixtures/dataflow/unused_signal.sv`:
+
+```systemverilog
+module top (input logic a, b, output logic y);
+  logic never_read;
+  assign never_read = a | b;
+  assign y = a & b;
+endmodule
+```
+
+Reports:
+
+```text
+N-UNUSED 7:9 'top.never_read' is driven but never read
+```
