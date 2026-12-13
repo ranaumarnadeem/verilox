@@ -1,0 +1,488 @@
+use super::types::{data_type, is_type_keyword};
+use super::{is_name_kind, CompletedMarker, Nest, Parser};
+use crate::kind::SyntaxKind::{self, *};
+
+const UNARY_BP: u8 = 27;
+const COND_BP: u8 = 4;
+
+// LRM 11.3.2 (Table 11-2): ** and all binary operators are left-associative;
+// -> and <-> are right-associative.
+fn infix_bp(k: SyntaxKind) -> Option<(u8, u8)> {
+    Some(match k {
+        Arrow | DoubleArrow => (2, 1),
+        PipePipe => (5, 6),
+        AmpAmp => (7, 8),
+        Pipe => (9, 10),
+        Caret | TildeCaret | CaretTilde => (11, 12),
+        Amp => (13, 14),
+        EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion => (15, 16),
+        Lt | Le | Gt | Ge => (17, 18),
+        Shl | Shr | AShl | AShr => (19, 20),
+        Plus | Minus => (21, 22),
+        Star | Slash | Percent => (23, 24),
+        StarStar => (25, 26),
+        _ => return None,
+    })
+}
+
+fn is_unary(k: SyntaxKind) -> bool {
+    matches!(
+        k,
+        Plus | Minus
+            | Bang
+            | Tilde
+            | Amp
+            | TildeAmp
+            | Pipe
+            | TildePipe
+            | Caret
+            | TildeCaret
+            | CaretTilde
+            | PlusPlus
+            | MinusMinus
+    )
+}
+
+pub(crate) fn expr(p: &mut Parser) -> Option<CompletedMarker> {
+    expr_bp(p, 0)
+}
+
+/// Expression, or reports a missing one and leaves an empty error node in
+/// its place, so operand positions stay fixed.
+pub(crate) fn expect_expr(p: &mut Parser) {
+    if expr(p).is_none() {
+        missing_expr(p);
+    }
+}
+
+fn missing_expr(p: &mut Parser) {
+    p.error_expected("expression");
+    let m = p.start();
+    m.complete(p, Error);
+}
+
+pub(crate) fn attributes(p: &mut Parser) {
+    while p.at(AttrOpen) {
+        let m = p.start();
+        p.bump();
+        while !p.at(AttrClose) && !p.at(Eof) && !p.at(Semi) {
+            p.bump();
+        }
+        p.expect(AttrClose);
+        m.complete(p, Attribute);
+    }
+}
+
+fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
+    if !p.descend() {
+        return p.skip_nested(Nest::Expr);
+    }
+    let Some(mut lhs) = unary(p) else {
+        p.ascend();
+        return None;
+    };
+    loop {
+        let k = p.current();
+        if k == Question {
+            if COND_BP < min_bp {
+                break;
+            }
+            let m = lhs.precede(p);
+            p.bump();
+            attributes(p);
+            expect_expr(p);
+            p.expect(Colon);
+            if expr_bp(p, COND_BP).is_none() {
+                missing_expr(p);
+            }
+            lhs = m.complete(p, ConditionalExpr);
+            continue;
+        }
+        if matches!(k, KwInside | KwDist) {
+            if 17 < min_bp {
+                break;
+            }
+            let m = lhs.precede(p);
+            p.bump();
+            range_list(p);
+            lhs = m.complete(p, InsideExpr);
+            continue;
+        }
+        let Some((l, r)) = infix_bp(k) else {
+            break;
+        };
+        if l < min_bp {
+            break;
+        }
+        let m = lhs.precede(p);
+        p.bump();
+        attributes(p);
+        if expr_bp(p, r).is_none() {
+            missing_expr(p);
+        }
+        lhs = m.complete(p, BinaryExpr);
+    }
+    p.ascend();
+    Some(lhs)
+}
+
+fn unary(p: &mut Parser) -> Option<CompletedMarker> {
+    if is_unary(p.current()) {
+        let m = p.start();
+        p.bump();
+        attributes(p);
+        if expr_bp(p, UNARY_BP).is_none() {
+            missing_expr(p);
+        }
+        return Some(m.complete(p, UnaryExpr));
+    }
+    postfix(p)
+}
+
+/// `{ value, [lo:hi], ... }` after `inside` or `dist`.
+fn range_list(p: &mut Parser) {
+    if !p.expect(LBrace) {
+        return;
+    }
+    loop {
+        if p.at(LBracket) {
+            range(p);
+        } else {
+            expect_expr(p);
+        }
+        while p.at_any(&[ColonEq, ColonSlash]) {
+            p.bump();
+            expect_expr(p);
+        }
+        if !p.eat(Comma) {
+            break;
+        }
+    }
+    p.expect(RBrace);
+}
+
+/// `[lo:hi]` value range.
+pub(crate) fn range(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    expect_expr(p);
+    p.expect(Colon);
+    expect_expr(p);
+    p.expect(RBracket);
+    m.complete(p, RangeExpr);
+}
+
+pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
+    let mut lhs = primary(p)?;
+    let mut member = false;
+    loop {
+        let was_member = std::mem::take(&mut member);
+        match p.current() {
+            LBracket => {
+                let m = lhs.precede(p);
+                p.bump();
+                expect_expr(p);
+                if p.at_any(&[Colon, PlusColon, MinusColon]) {
+                    p.bump();
+                    expect_expr(p);
+                }
+                p.expect(RBracket);
+                lhs = m.complete(p, SelectExpr);
+            }
+            Dot if is_name_kind(p.nth(1)) => {
+                let m = lhs.precede(p);
+                p.bump();
+                super::name(p);
+                lhs = m.complete(p, MemberExpr);
+                member = true;
+            }
+            LParen if was_member => {
+                let m = lhs.precede(p);
+                arg_list(p);
+                lhs = m.complete(p, CallExpr);
+            }
+            Apostrophe if p.nth(1) == LParen => {
+                let m = lhs.precede(p);
+                p.bump();
+                p.bump();
+                expect_expr(p);
+                p.expect(RParen);
+                lhs = m.complete(p, CastExpr);
+            }
+            PlusPlus | MinusMinus => {
+                let m = lhs.precede(p);
+                p.bump();
+                lhs = m.complete(p, IncDecExpr);
+            }
+            _ => break,
+        }
+    }
+    Some(lhs)
+}
+
+fn literal(p: &mut Parser) -> CompletedMarker {
+    let m = p.start();
+    match p.current() {
+        IntLiteral => {
+            p.bump();
+            if p.at(IntegerBase) {
+                p.bump();
+                based_digits(p);
+            }
+        }
+        IntegerBase => {
+            p.bump();
+            based_digits(p);
+        }
+        _ => p.bump(),
+    }
+    m.complete(p, LiteralExpr)
+}
+
+/// Digits after a base. Digits that come from macro text were lexed without
+/// the base, so `0000_00FF` may arrive as a number and an identifier.
+fn based_digits(p: &mut Parser) {
+    if !p.at_any(&[BasedDigits, IntLiteral, Ident, RealLiteral]) {
+        p.error_expected("digits");
+        return;
+    }
+    p.bump();
+    while p.at_any(&[BasedDigits, IntLiteral, Ident]) && p.joined_to_previous() {
+        p.bump();
+    }
+}
+
+fn primary(p: &mut Parser) -> Option<CompletedMarker> {
+    let k = p.current();
+    Some(match k {
+        IntLiteral if p.nth(1) == Apostrophe => {
+            let m = p.start();
+            let size = p.start();
+            p.bump();
+            size.complete(p, LiteralExpr);
+            p.bump();
+            p.expect(LParen);
+            expect_expr(p);
+            p.expect(RParen);
+            m.complete(p, CastExpr)
+        }
+        IntLiteral | IntegerBase | UnbasedUnsized | RealLiteral | TimeLiteral | StringLiteral
+        | Dollar | KwNull | KwThis | KwSuper => literal(p),
+        Ident | EscapedIdent => name_ref(p),
+        SystemIdent => {
+            let m = p.start();
+            p.bump();
+            if p.at(LParen) {
+                arg_list(p);
+            }
+            m.complete(p, SystemCallExpr)
+        }
+        LParen => {
+            let m = p.start();
+            p.bump();
+            expect_expr(p);
+            if p.at(Colon) {
+                p.bump();
+                expect_expr(p);
+                p.expect(Colon);
+                expect_expr(p);
+                p.expect(RParen);
+                return Some(m.complete(p, MinTypMaxExpr));
+            }
+            p.expect(RParen);
+            m.complete(p, ParenExpr)
+        }
+        LBrace => concat(p),
+        ApostropheBrace => assignment_pattern(p),
+        KwNew => {
+            let m = p.start();
+            p.bump();
+            if p.at(LParen) {
+                arg_list(p);
+            }
+            m.complete(p, NewExpr)
+        }
+        _ if (is_type_keyword(k) || matches!(k, KwSigned | KwUnsigned | KwConst))
+            && p.nth(1) == Apostrophe =>
+        {
+            let m = p.start();
+            let ty = p.start();
+            p.bump();
+            ty.complete(p, DataType);
+            p.bump();
+            p.expect(LParen);
+            expect_expr(p);
+            p.expect(RParen);
+            m.complete(p, CastExpr)
+        }
+        _ => return None,
+    })
+}
+
+/// A name, scoped name or call: `a`, `pkg::a`, `f(x)`, `pkg::f(x)`.
+fn name_ref(p: &mut Parser) -> CompletedMarker {
+    let m = p.start();
+    if p.nth(1) == ColonColon {
+        let s = p.start();
+        p.bump();
+        while p.at(ColonColon) {
+            p.bump();
+            if is_name_kind(p.current()) {
+                p.bump();
+            } else {
+                p.error_expected("identifier");
+                break;
+            }
+        }
+        s.complete(p, ScopedName);
+    } else {
+        p.bump();
+    }
+    let done = m.complete(p, NameExpr);
+    if p.at(LParen) {
+        let c = done.precede(p);
+        arg_list(p);
+        return c.complete(p, CallExpr);
+    }
+    done
+}
+
+fn concat(p: &mut Parser) -> CompletedMarker {
+    let m = p.start();
+    p.bump();
+    if p.at_any(&[Shl, Shr]) {
+        p.bump();
+        if !p.at(LBrace) {
+            if is_type_keyword(p.current()) {
+                data_type(p);
+            } else {
+                expect_expr(p);
+            }
+        }
+        if p.expect(LBrace) {
+            loop {
+                expect_expr(p);
+                if !p.eat(Comma) {
+                    break;
+                }
+            }
+            p.expect(RBrace);
+        }
+        p.expect(RBrace);
+        return m.complete(p, StreamingExpr);
+    }
+    if p.eat(RBrace) {
+        return m.complete(p, ConcatExpr);
+    }
+    expect_expr(p);
+    if p.at(LBrace) {
+        // Nests a concatenation directly, without passing through `expr_bp`.
+        if p.descend() {
+            concat(p);
+            p.ascend();
+        } else {
+            p.skip_nested(Nest::Expr);
+        }
+        p.expect(RBrace);
+        return m.complete(p, ReplicationExpr);
+    }
+    while p.eat(Comma) {
+        expect_expr(p);
+    }
+    p.expect(RBrace);
+    m.complete(p, ConcatExpr)
+}
+
+fn assignment_pattern(p: &mut Parser) -> CompletedMarker {
+    let m = p.start();
+    p.bump();
+    if !p.at(RBrace) {
+        let mut first = true;
+        loop {
+            let item = p.start();
+            if p.at(KwDefault) {
+                p.bump();
+            } else if is_type_keyword(p.current()) {
+                data_type(p);
+            } else {
+                expect_expr(p);
+            }
+            if first && p.at(LBrace) {
+                item.abandon(p);
+                concat(p);
+                p.expect(RBrace);
+                return m.complete(p, AssignPatternExpr);
+            }
+            first = false;
+            pattern_rest(p, item);
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+    }
+    p.expect(RBrace);
+    m.complete(p, AssignPatternExpr)
+}
+
+fn pattern_rest(p: &mut Parser, item: super::Marker) {
+    if p.eat(Colon) {
+        expect_expr(p);
+        item.complete(p, PatternItem);
+    } else {
+        item.abandon(p);
+    }
+}
+
+/// `( args )` with ordered, named (`.a(x)`, `.a`) and wildcard (`.*`)
+/// arguments; an argument may be empty or a data type.
+pub(crate) fn arg_list(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    if !p.at(RParen) {
+        loop {
+            arg(p);
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+    }
+    p.expect(RParen);
+    m.complete(p, ArgList);
+}
+
+fn arg(p: &mut Parser) {
+    let m = p.start();
+    attributes(p);
+    match p.current() {
+        DotStar => {
+            p.bump();
+            m.complete(p, WildcardArg);
+        }
+        Dot => {
+            p.bump();
+            super::name(p);
+            if p.eat(LParen) {
+                if !p.at(RParen) {
+                    expr_or_type(p);
+                }
+                p.expect(RParen);
+            }
+            m.complete(p, NamedArg);
+        }
+        Comma | RParen => {
+            m.complete(p, OrderedArg);
+        }
+        _ => {
+            expr_or_type(p);
+            m.complete(p, OrderedArg);
+        }
+    }
+}
+
+pub(crate) fn expr_or_type(p: &mut Parser) {
+    if is_type_keyword(p.current()) && p.nth(1) != Apostrophe {
+        data_type(p);
+    } else {
+        expect_expr(p);
+    }
+}

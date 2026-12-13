@@ -14,3 +14,7 @@ workspace = true
 [dependencies]
 verilox-span.workspace = true
 verilox-diag.workspace = true
+rowan.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
