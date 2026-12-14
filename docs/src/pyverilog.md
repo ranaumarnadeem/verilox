@@ -26,3 +26,58 @@ Differences to expect:
 
 `scripts/compare_pyverilog_dataflow.py` runs both tools on the same file
 and reports, per destination signal, where their source sets differ.
+
+## From Python
+
+| Pyverilog | verilox |
+|---|---|
+| `parse(files)` | `verilox.compile(files)`; syntax errors are in `design.diagnostics` |
+| `VerilogDataflowAnalyzer(files, top).generate()` | `verilox.compile(files, top=[top]).dataflow()` |
+| `getTerms()` | `design.instances()`, then each instance's `signals` |
+| `getBinddict()` | `dataflow.drivers(path)` for each signal |
+| `VerilogControlflowAnalyzer` | `dataflow.state_machines()` |
+| `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit(elaborated=True)` |
+
+The Python package has no syntax-tree API. `compile` raises `OSError` only
+when a file cannot be read; everything wrong with the design is a
+diagnostic:
+
+```python
+import verilox
+
+design = verilox.compile(["top.sv"], top=["top"])
+for d in design.diagnostics:
+    print(f"{d.file}:{d.line}:{d.column}: {d.code} {d.message}")
+```
+
+The usual Pyverilog loop over terms and binds becomes a loop over signals
+and their drivers. A driver's value is the expression it assigns, with
+blocking temporaries substituted. Input ports have a driver of origin
+`input`, which Pyverilog's bind dictionary leaves out:
+
+```python
+dataflow = design.dataflow()
+for inst in design.instances():
+    for sig in inst.signals:
+        for drv in dataflow.drivers(sig.path):
+            if drv.origin != "input":
+                print(f"{sig.path} [{sig.width}] {drv.kind}: {drv.value}")
+```
+
+Cones, registers and state machines:
+
+```python
+print(dataflow.fan_in("top.state"))
+for reg in dataflow.registers():
+    print(reg.signal, reg.clock, reg.edge, reg.async_reset, reg.next)
+for fsm in dataflow.state_machines():
+    for t in fsm.transitions:
+        when = " && ".join(t.when) or "always"
+        print(f"{fsm.signal}: {t.source} -> {t.target} when {when}")
+```
+
+Code generation, as written or with parameters applied:
+
+```python
+print(design.emit(elaborated=True))
+```
