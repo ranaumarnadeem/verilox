@@ -614,6 +614,9 @@ impl Exec {
                 width: e.width,
             }),
             ExprKind::Local(n) => self.read(&Key::Local(n.clone()), 0, e.width),
+            ExprKind::LocalBits { name, lsb, .. } => {
+                self.read(&Key::Local(name.clone()), *lsb, e.width)
+            }
             ExprKind::Unary(op, a) => fold(val(Kind::Op {
                 op: op.as_str().into(),
                 args: vec![self.eval(a)],
@@ -739,6 +742,9 @@ impl Exec {
                     signal: sig, lsb, ..
                 } => write(state, Key::Sig(*sig), *lsb, w, part),
                 ExprKind::Local(n) => write(state, Key::Local(n.clone()), 0, w, part),
+                ExprKind::LocalBits { name, lsb, .. } => {
+                    write(state, Key::Local(name.clone()), *lsb, w, part)
+                }
                 ExprKind::Dynamic {
                     signal: sig, index, ..
                 } => {

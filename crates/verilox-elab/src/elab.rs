@@ -127,6 +127,11 @@ pub(crate) struct Elab<'a> {
     pub reads: Vec<Reads>,
     /// Steps the constant function evaluation in progress may still take.
     pub steps_left: Option<u64>,
+    /// Functions lowered into an instance's `functions`, by declaration,
+    /// with the name its calls use.
+    pub lowered_fns: HashMap<(InstanceId, SyntaxNode), String>,
+    /// Result type of the function body being lowered.
+    pub fn_result: Option<Ty>,
 }
 
 impl<'a> Elab<'a> {
@@ -150,6 +155,8 @@ impl<'a> Elab<'a> {
             calls: HashMap::new(),
             reads: Vec::new(),
             steps_left: None,
+            lowered_fns: HashMap::new(),
+            fn_result: None,
         }
     }
 
@@ -379,6 +386,7 @@ impl<'a> Elab<'a> {
             modports: Vec::new(),
             items: Vec::new(),
             processes: Vec::new(),
+            functions: Vec::new(),
             connections: Vec::new(),
             span,
         });
@@ -1515,6 +1523,7 @@ impl<'a> Elab<'a> {
                 modports: Vec::new(),
                 items: Vec::new(),
                 processes: Vec::new(),
+                functions: Vec::new(),
                 connections: Vec::new(),
                 span: span.unwrap_or(self.instances[parent].span),
             });

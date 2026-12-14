@@ -1,0 +1,44 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum, struct and sign casts keep their operand's bits and dependencies"
+input_file: tests/fixtures/dataflow/cast_type_and_sign.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.instr
+  comb input
+  read by top.op
+top.raw
+  comb input
+  read by top.p
+top.u
+  comb input
+  read by top.lt
+top.s
+  comb input
+  read by top.lt, top.word
+top.is_jal
+  comb assign @20:10 <- (top.op == 7'b1101111)
+top.hi
+  comb assign @22:10 <- top.p[7:4]
+top.lt
+  comb assign @23:10 <- ($signed(top.u) < top.s)
+top.word
+  comb assign @24:10 <- $signed({24'd0, $unsigned(top.s)})
+top.op
+  comb assign @19:10 <- top.instr
+  read by top.is_jal
+top.p
+  comb assign @21:10 <- top.raw
+  read by top.hi
+-- cones --
+fan-out of top.instr: top.is_jal
+fan-out of top.raw: top.hi
+fan-out of top.u: top.lt
+fan-out of top.s: top.lt, top.word
+fan-in of top.is_jal: top.instr
+fan-in of top.hi: top.raw
+fan-in of top.lt: top.u, top.s
+fan-in of top.word: top.s

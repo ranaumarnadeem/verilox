@@ -179,9 +179,21 @@ pub enum ExprKind {
         signal: SignalId,
         /// Index expression as written.
         index: Box<Expr>,
+        /// Lowest selected bit of the signal: `bias + stride * index`.
+        stride: i64,
+        /// See `stride`.
+        bias: i64,
     },
     /// A variable local to a procedure, such as a loop variable.
     Local(String),
+    /// Bits `lsb..lsb + width` of a variable local to a procedure.
+    #[non_exhaustive]
+    LocalBits {
+        /// The local.
+        name: String,
+        /// Lowest bit.
+        lsb: u32,
+    },
     /// Unary operation.
     Unary(UnaryOp, Box<Expr>),
     /// Binary operation.
@@ -205,7 +217,10 @@ impl Expr {
     pub fn visit(&self, f: &mut impl FnMut(&Expr)) {
         f(self);
         match &self.kind {
-            ExprKind::Const(_) | ExprKind::Signal { .. } | ExprKind::Local(_) => {}
+            ExprKind::Const(_)
+            | ExprKind::Signal { .. }
+            | ExprKind::Local(_)
+            | ExprKind::LocalBits { .. } => {}
             ExprKind::Dynamic { index, .. } => index.visit(f),
             ExprKind::Unary(_, a) | ExprKind::Replicate(_, a) => a.visit(f),
             ExprKind::Binary(_, a, b) => {
@@ -321,6 +336,9 @@ pub enum Stmt {
         /// Declared complete by `(* full_case *)`, `unique` or `priority`:
         /// values no label matches do not occur.
         full: bool,
+        /// Declared exclusive by `(* parallel_case *)`, `unique` or
+        /// `unique0`: no value matches two items.
+        parallel: bool,
     },
     /// Statements in order.
     Block(Vec<Stmt>),
@@ -328,6 +346,8 @@ pub enum Stmt {
     Loop(Box<Stmt>),
     /// Task or system task call.
     Call(String, Vec<Expr>),
+    /// `return` in a function body, with the returned value.
+    Return(Option<Expr>),
     /// No effect.
     Null,
 }
@@ -390,6 +410,39 @@ impl ProcessKind {
             ProcessKind::Final => "final",
         }
     }
+}
+
+/// A function an instance calls, lowered with the instance's parameters.
+/// The arguments and the result are locals of the body.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Function {
+    /// The name `ExprKind::Call` uses for it.
+    pub name: String,
+    /// The local that holds the result: the declared name.
+    pub result: String,
+    /// Input arguments, in declaration order.
+    pub args: Vec<FunctionArg>,
+    /// Width of the result.
+    pub width: u32,
+    /// Signedness of the result.
+    pub signed: bool,
+    /// The body.
+    pub body: Stmt,
+    /// The declaration.
+    pub span: Span,
+}
+
+/// An input argument of a [`Function`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FunctionArg {
+    /// Name, as a local of the body.
+    pub name: String,
+    /// Width.
+    pub width: u32,
+    /// Signedness.
+    pub signed: bool,
 }
 
 /// A continuous assignment or procedural block of an instance.

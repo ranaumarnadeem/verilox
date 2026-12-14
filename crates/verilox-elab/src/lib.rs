@@ -280,6 +280,8 @@ pub struct Instance {
     pub(crate) items: Vec<Item>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
+    /// The functions the processes call, each lowered once.
+    pub functions: Vec<ir::Function>,
     /// Port connections, as expressions in the parent.
     pub connections: Vec<ir::Connection>,
     /// Instantiation, or the definition for tops.

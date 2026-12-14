@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "array assignment patterns with defaults, index keys and replication become concatenations"
+input_file: tests/fixtures/dataflow/pattern_array.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.q, top.lut, top.bits, top.twice
+top.q
+  register always_ff @15:3 <- (top.rst ? 16'd0 : {top.d, ~top.d, 4'b1, 4'b10})
+top.lut
+  comb assign @18:10 <- {top.d, 4'b0, 4'b0, 4'b1111}
+top.bits
+  comb assign @19:10 <- {top.d[3], 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, top.d[0]}
+top.pair
+  comb assign @21:10 <- top.twice
+top.twice
+  comb assign @20:10 <- {top.d, top.d}
+  read by top.pair
+-- registers --
+top.q: clock posedge top.clk, sync reset when top.rst to 16'd0, next {top.d, ~top.d, 4'b1, 4'b10}
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.rst: top.q
+fan-out of top.d: top.q, top.lut, top.bits, top.pair
+fan-in of top.q: top.rst, top.d
+fan-in of top.lut: top.d
+fan-in of top.bits: top.d
+fan-in of top.pair: top.d

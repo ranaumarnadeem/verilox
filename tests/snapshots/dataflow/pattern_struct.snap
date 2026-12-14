@@ -1,0 +1,46 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "struct patterns by name, position, default, nesting and in ?: branches become concatenations"
+input_file: tests/fixtures/dataflow/pattern_struct.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.c1, top.c2, top.p
+top.mode
+  comb input
+  read by top.c1, top.c2
+top.data
+  comb input
+  read by top.c1, top.c2, top.c3, top.p
+top.by_name
+  comb assign @23:10 <- top.c1
+top.by_position
+  comb assign @24:10 <- top.c2
+top.with_default
+  comb assign @25:10 <- top.c3
+top.nested
+  comb assign @26:10 <- top.p
+top.c1
+  comb assign @18:10 <- {top.a, top.mode, top.data, 1'b0}
+  read by top.by_name
+top.c2
+  comb assign @19:10 <- {top.a, top.mode, top.data, 1'b1}
+  read by top.by_position
+top.c3
+  comb assign @20:10 <- {1'b0, 2'b0, top.data, 1'b0}
+  read by top.with_default
+top.p
+  comb always_comb @21:3 <- (top.a ? {top.a, {1'b1, 2'b11, top.data, top.a}, 1'b0} : 10'd1023)
+  read by top.nested
+-- cones --
+fan-out of top.a: top.by_name, top.by_position, top.nested
+fan-out of top.mode: top.by_name, top.by_position
+fan-out of top.data: top.by_name, top.by_position, top.with_default, top.nested
+fan-in of top.by_name: top.a, top.mode, top.data
+fan-in of top.by_position: top.a, top.mode, top.data
+fan-in of top.with_default: top.data
+fan-in of top.nested: top.a, top.data

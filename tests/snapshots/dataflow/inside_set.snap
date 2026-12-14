@@ -1,0 +1,38 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "inside becomes equality, wildcard and range comparisons joined by ||"
+input_file: tests/fixtures/dataflow/inside_set.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.op
+  comb input
+  read by top.is_write
+top.addr
+  comb input
+  read by top.in_window, top.above
+top.pattern
+  comb input
+  read by top.hit
+top.v
+  comb input
+  read by top.hit
+top.is_write
+  comb assign @16:10 <- (((top.op == 2'b1) || (top.op == 2'b10)) || (top.op == 2'b11))
+top.in_window
+  comb assign @17:10 <- (((top.addr >= 8'd16) && (top.addr <= 8'd31)) || (top.addr == 8'd64))
+top.above
+  comb assign @18:10 <- (top.addr >= 8'd240)
+top.hit
+  comb assign @19:10 <- ((top.v ==? top.pattern) || (top.v ==? 4'b1z0z))
+-- cones --
+fan-out of top.op: top.is_write
+fan-out of top.addr: top.in_window, top.above
+fan-out of top.pattern: top.hit
+fan-out of top.v: top.hit
+fan-in of top.is_write: top.op
+fan-in of top.in_window: top.addr
+fan-in of top.above: top.addr
+fan-in of top.hit: top.pattern, top.v

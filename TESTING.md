@@ -466,6 +466,13 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-35 | `dataflow/fsm_wide_label` | VLX-DATAFLOW, 12.5, 11.8.2 | 3 | case label wider than the state never matches |
 | DF-36 | `dataflow/fsm_constant_load` | VLX-DATAFLOW, 9.2.2.4 | 3 | constant loaded under one signal is a transition |
 | DF-37 | `dataflow/instance_array_2d` | VLX-DATAFLOW, 23.3.3.5 | 3 | connection split over a two-dimensional instance array |
+| DF-38 | `dataflow/cast_type_and_sign` | VLX-DATAFLOW, 6.24.1 | 3 | enum, struct and sign casts keep their operand's bits |
+| DF-39 | `dataflow/cast_resize` | VLX-DATAFLOW, 6.24.1, 11.8.2 | 3 | size casts truncate or extend like an assignment |
+| DF-40 | `dataflow/inside_set` | VLX-DATAFLOW, 11.4.13 | 3 | inside as equality, wildcard and range comparisons |
+| DF-41 | `dataflow/casez_wildcard_labels` | VLX-DATAFLOW, 12.5.1 | 3 | wildcard labels are not tristate drivers |
+| DF-42 | `dataflow/pattern_struct` | VLX-DATAFLOW, 10.9 | 3 | struct patterns by name, position, default and nesting |
+| DF-43 | `dataflow/pattern_array` | VLX-DATAFLOW, 10.9 | 3 | array patterns with defaults, index keys and replication |
+| DF-44 | `dataflow/local_bit_select` | VLX-DATAFLOW, 7.4.6, 9.3.4 | 3 | selects of a procedural local touch only their bits |
 
 ### 8.6 Codegen
 

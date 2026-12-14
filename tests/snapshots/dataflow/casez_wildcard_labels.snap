@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: casez wildcard labels do not make the driven signal a tristate driver
+input_file: tests/fixtures/dataflow/casez_wildcard_labels.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.req
+  comb input
+  read by top.grant
+top.grant
+  comb always_comb @6:3 <- ((top.req ==? 4'bzzz1) ? 2'b0 : ((top.req ==? 4'bzz10) ? 2'b1 : ((top.req ==? 4'bz100) ? 2'b10 : 2'b11)))
+-- cones --
+fan-out of top.req: top.grant
+fan-in of top.grant: top.req

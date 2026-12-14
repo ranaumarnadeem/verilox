@@ -853,14 +853,11 @@ impl Elab<'_> {
         items.get(usize::try_from(off).ok()?).cloned()
     }
 
-    /// Value of an assignment pattern `'{...}` assigned to type `ty`
-    /// (LRM 10.9): positional items, `key: value` items keyed by member
-    /// name or index, a `default:` item, or a replication `'{n{...}}`.
-    pub(crate) fn eval_pattern(&mut self, env: &Env, e: &SyntaxNode, ty: &Ty) -> Value {
+    /// The items of an assignment pattern, with a replication `'{n{...}}`
+    /// expanded into positional items.
+    pub(crate) fn pattern_items(&mut self, env: &Env, e: &SyntaxNode) -> PatternItems {
         use SyntaxKind::*;
-        let mut positional = Vec::new();
-        let mut keyed: Vec<(SyntaxNode, SyntaxNode)> = Vec::new();
-        let mut default = None;
+        let mut items = PatternItems::default();
         let direct: Vec<SyntaxNode> = e.children().collect();
         let replication = direct.len() == 2
             && ast::is_expr(direct[0].kind())
@@ -872,26 +869,39 @@ impl Elab<'_> {
                 .as_i64()
                 .unwrap_or(0)
                 .clamp(0, 1 << 16) as usize;
-            let items = ast::exprs(&direct[1]);
+            let inner = ast::exprs(&direct[1]);
             for _ in 0..n {
-                positional.extend(items.iter().cloned());
+                items.positional.extend(inner.iter().cloned());
             }
-        } else {
-            for c in direct {
-                match c.kind() {
-                    PatternItem => {
-                        let ex = ast::exprs(&c);
-                        if ast::has_token(&c, KwDefault) {
-                            default = ex.last().cloned();
-                        } else if let (Some(k), Some(v)) = (ex.first(), ex.get(1)) {
-                            keyed.push((k.clone(), v.clone()));
-                        }
+            return items;
+        }
+        for c in direct {
+            match c.kind() {
+                PatternItem => {
+                    let ex = ast::exprs(&c);
+                    if ast::has_token(&c, KwDefault) {
+                        items.default = ex.last().cloned();
+                    } else if let (Some(k), Some(v)) = (ex.first(), ex.get(1)) {
+                        items.keyed.push((k.clone(), v.clone()));
                     }
-                    k if ast::is_expr(k) => positional.push(c),
-                    _ => {}
                 }
+                k if ast::is_expr(k) => items.positional.push(c),
+                _ => {}
             }
         }
+        items
+    }
+
+    /// Value of an assignment pattern `'{...}` assigned to type `ty`
+    /// (LRM 10.9): positional items, `key: value` items keyed by member
+    /// name or index, a `default:` item, or a replication `'{n{...}}`.
+    pub(crate) fn eval_pattern(&mut self, env: &Env, e: &SyntaxNode, ty: &Ty) -> Value {
+        use SyntaxKind::*;
+        let PatternItems {
+            positional,
+            keyed,
+            default,
+        } = self.pattern_items(env, e);
         if !ty.unpacked.is_empty() {
             let elem = select_elem(ty);
             let (l, r) = ty.unpacked[0];
@@ -1213,7 +1223,36 @@ impl Elab<'_> {
         }
     }
 
-    fn function_return_ty(&mut self, frames: &[FrameId], f: &SyntaxNode) -> Ty {
+    /// The arguments of a function declaration, from an ANSI argument list
+    /// or from argument declarations in the body.
+    pub(crate) fn function_formals(&mut self, def_env: &Env, f: &SyntaxNode) -> Vec<(String, Ty)> {
+        let mut formals: Vec<(String, Ty)> = Vec::new();
+        if let Some(list) = ast::child(f, SyntaxKind::TfPortList) {
+            let mut prev = Ty::logic(1, false);
+            for port in ast::children(&list, SyntaxKind::TfPort) {
+                if let Some(dt) = ast::child(&port, SyntaxKind::DataType) {
+                    prev = self.resolve_type(def_env, &dt);
+                }
+                if let Some(n) = ast::name_of(&port) {
+                    formals.push((n, prev.clone()));
+                }
+            }
+        }
+        for decl in ast::children(f, SyntaxKind::PortDecl) {
+            let ty = match ast::child(&decl, SyntaxKind::DataType) {
+                Some(dt) => self.resolve_type(def_env, &dt),
+                None => Ty::logic(1, false),
+            };
+            for d in ast::children(&decl, SyntaxKind::Declarator) {
+                if let Some(n) = ast::name_of(&d) {
+                    formals.push((n, ty.clone()));
+                }
+            }
+        }
+        formals
+    }
+
+    pub(crate) fn function_return_ty(&mut self, frames: &[FrameId], f: &SyntaxNode) -> Ty {
         let env = Env {
             frames: frames.to_vec(),
             ..Env::default()
@@ -1293,29 +1332,7 @@ impl Elab<'_> {
             frames,
             ..Env::default()
         };
-        let mut formals: Vec<(String, Ty)> = Vec::new();
-        if let Some(list) = ast::child(f, SyntaxKind::TfPortList) {
-            let mut prev = Ty::logic(1, false);
-            for port in ast::children(&list, SyntaxKind::TfPort) {
-                if let Some(dt) = ast::child(&port, SyntaxKind::DataType) {
-                    prev = self.resolve_type(&def_env, &dt);
-                }
-                if let Some(n) = ast::name_of(&port) {
-                    formals.push((n, prev.clone()));
-                }
-            }
-        }
-        for decl in ast::children(f, SyntaxKind::PortDecl) {
-            let ty = match ast::child(&decl, SyntaxKind::DataType) {
-                Some(dt) => self.resolve_type(&def_env, &dt),
-                None => Ty::logic(1, false),
-            };
-            for d in ast::children(&decl, SyntaxKind::Declarator) {
-                if let Some(n) = ast::name_of(&d) {
-                    formals.push((n, ty.clone()));
-                }
-            }
-        }
+        let formals = self.function_formals(&def_env, f);
         let args: Vec<SyntaxNode> = ast::child(e, SyntaxKind::ArgList)
             .map(|l| l.children().collect())
             .unwrap_or_default();
@@ -2018,6 +2035,15 @@ pub(crate) enum CastTo {
     Ty(Ty),
     Width(u32),
     Sign(bool),
+}
+
+/// Items of an assignment pattern: `key: value` pairs keep the key
+/// expression, which names a member or gives an index.
+#[derive(Default)]
+pub(crate) struct PatternItems {
+    pub(crate) positional: Vec<SyntaxNode>,
+    pub(crate) keyed: Vec<(SyntaxNode, SyntaxNode)>,
+    pub(crate) default: Option<SyntaxNode>,
 }
 
 enum Flow {

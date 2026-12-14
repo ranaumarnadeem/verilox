@@ -111,15 +111,21 @@ impl Node {
         found
     }
 
-    /// Whether some path drives high impedance.
+    /// Whether some path drives high impedance. Operators turn z operands
+    /// into x (LRM 11.4), so only values passed through unchanged count.
     pub fn has_z(&self) -> bool {
-        let mut found = false;
-        self.visit(&mut |n| {
-            if let Node::Const(v) = n {
-                found |= (0..v.width()).any(|i| v.get(i) == verilox_const::Bit::Z);
-            }
-        });
-        found
+        match self {
+            Node::Const(v) => (0..v.width()).any(|i| v.get(i) == verilox_const::Bit::Z),
+            Node::Op { op, .. } if is_operator(op) => false,
+            Node::Op { args, .. } | Node::Unknown(args) => args.iter().any(Node::has_z),
+            Node::Slice { base, .. } => base.has_z(),
+            Node::Mux {
+                then_value,
+                else_value,
+                ..
+            } => then_value.has_z() || else_value.has_z(),
+            Node::Signal { .. } | Node::Dynamic { .. } | Node::Hold => false,
+        }
     }
 
     /// Readable text, with signal names given by `name`.
