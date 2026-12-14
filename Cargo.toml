@@ -9,6 +9,8 @@ rust-version = "1.88"
 license = "Apache-2.0"
 repository = "https://github.com/ranaumarnadeem/verilox"
 authors = ["Rana Umar Nadeem"]
+keywords = ["verilog", "systemverilog", "hdl", "eda", "parser"]
+categories = ["parser-implementations", "development-tools"]
 
 [workspace.dependencies]
 # Internal crates. Dependencies only point downward, in this order:

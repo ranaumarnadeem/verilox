@@ -3,8 +3,8 @@
 A fast, dependency-free parser, elaborator and analyzer for synthesizable
 Verilog and SystemVerilog, written in Rust. A modern successor to Pyverilog.
 
-> **Status:** under development. Nothing is usable yet and there are no
-> releases.
+> **Status:** before 1.0. The [Stability](docs/src/stability.md) chapter
+> says what each release may change.
 
 ## Goals
 

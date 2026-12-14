@@ -137,6 +137,26 @@ The format, naming and diagnostic code registry are in
   `ci:`, `refactor:`, `perf:`, `chore:`, for example `fix(syntax): ...`.
 - 3 to 5 lines: a subject line and a short body.
 
+## Releasing
+
+The nine library crates and the Python package share one version. To
+release X.Y.Z:
+
+1. Set the version in `[workspace.package]`, in the `verilox-*` entries of
+   `[workspace.dependencies]` and in `bindings/python/Cargo.toml`, then build
+   once in the root, `bindings/python` and `fuzz` so the lockfiles follow.
+2. Move the changelog's Unreleased entries under `## X.Y.Z - YYYY-MM-DD`.
+3. Commit, push to `main` and wait for CI.
+4. `git tag -a vX.Y.Z -m "verilox X.Y.Z"` and `git push origin vX.Y.Z`.
+
+The Release workflow checks that the tag is on `main` and matches the
+workspace version and the changelog, then publishes the crates in dependency
+order. It authenticates through crates.io trusted publishing: each crate lists
+this repository, the `release.yml` workflow and the `release` environment as
+its trusted publisher, so no API token is stored anywhere. A new crate needs
+one manual publish before it can be added. The workflow does not publish the
+Python package.
+
 ## License
 
 verilox is licensed under the [Apache License, Version 2.0](LICENSE). As
