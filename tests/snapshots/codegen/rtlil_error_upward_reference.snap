@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a hierarchical reference up the hierarchy has no RTLIL form and is reported
+input_file: tests/fixtures/codegen/rtlil_error_upward_reference.sv
+---
+== diagnostics ==
+E-RTLIL-UNSUPPORTED 8:18 a hierarchical reference that is not downward has no rtlil form
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \a
+  wire input 2 \mode
+  wire output 3 \y
+  cell \leaf \u
+    connect \a \a
+    connect \y \y
+  end
+end
+module \leaf
+  wire input 1 \a
+  wire output 2 \y
+  wire $xor$1_Y
+  cell $xor $xor$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 1'x
+    connect \Y $xor$1_Y
+  end
+  connect \y $xor$1_Y
+end

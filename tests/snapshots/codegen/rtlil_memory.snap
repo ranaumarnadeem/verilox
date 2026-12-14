@@ -1,0 +1,114 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a write at a variable index becomes one case per element, a read a shift"
+input_file: tests/fixtures/codegen/rtlil_memory.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \we
+  wire width 2 input 3 \waddr
+  wire width 2 input 4 \raddr
+  wire width 4 input 5 \wdata
+  wire width 4 output 6 \rdata
+  wire width 2 output 7 \field
+  wire width 16 \mem
+  wire width 16 $1\mem
+  wire width 64 $mul$2_Y
+  wire width 64 $add$3_Y
+  wire width 16 $4\mem
+  wire width 16 $0\mem
+  wire width 64 $mul$6_Y
+  wire width 64 $add$7_Y
+  wire width 4 $shiftx$8_Y
+  wire width 2 $shiftx$9_Y
+  cell $mul $mul$2
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \waddr }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111100
+    connect \Y $mul$2_Y
+  end
+  cell $add $add$3
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$2_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000001100
+    connect \Y $add$3_Y
+  end
+  cell $mul $mul$6
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \raddr }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111100
+    connect \Y $mul$6_Y
+  end
+  cell $add $add$7
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$6_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000001100
+    connect \Y $add$7_Y
+  end
+  cell $shiftx $shiftx$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 16
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 4
+    connect \A \mem
+    connect \B $add$7_Y
+    connect \Y $shiftx$8_Y
+  end
+  cell $shiftx $shiftx$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 2
+    connect \A \wdata
+    connect \B { 62'00000000000000000000000000000000000000000000000000000000000000 \raddr }
+    connect \Y $shiftx$9_Y
+  end
+  process $proc$5
+    assign $1\mem \mem
+    assign $0\mem $1\mem
+    switch \we
+      case 1'1
+        assign $4\mem \mem
+        assign $1\mem $4\mem
+        switch $add$3_Y
+          case 64'0000000000000000000000000000000000000000000000000000000000000000
+            assign $4\mem [3:0] \wdata
+          case 64'0000000000000000000000000000000000000000000000000000000000000100
+            assign $4\mem [7:4] \wdata
+          case 64'0000000000000000000000000000000000000000000000000000000000001000
+            assign $4\mem [11:8] \wdata
+          case 64'0000000000000000000000000000000000000000000000000000000000001100
+            assign $4\mem [15:12] \wdata
+          case 
+        end
+      case 
+    end
+    sync posedge \clk
+      update \mem $0\mem
+  end
+  connect \rdata $shiftx$8_Y
+  connect \field $shiftx$9_Y
+end

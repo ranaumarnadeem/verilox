@@ -1,0 +1,47 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a read of a signal two levels down becomes output ports along the path
+input_file: tests/fixtures/codegen/rtlil_hierarchical_read.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \a
+  wire output 2 \y
+  wire output 3 \peek
+  wire \m.l.inner
+  cell \mid \m
+    connect \a \a
+    connect \y \y
+    connect \l.inner \m.l.inner
+  end
+  connect \peek \m.l.inner
+end
+module \mid
+  wire input 1 \a
+  wire output 2 \y
+  wire output 3 \l.inner
+  cell \leaf \l
+    connect \a \a
+    connect \y \y
+    connect \inner \l.inner
+  end
+end
+module \leaf
+  wire input 1 \a
+  wire output 2 \y
+  wire output 3 \inner
+  wire $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  connect \inner $not$1_Y
+  connect \y \inner
+end

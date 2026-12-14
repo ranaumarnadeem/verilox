@@ -25,7 +25,7 @@ option).
 | `verilox dataflow [--json\|--dot]` | drivers and readers, registers, latches, memories, cones |
 | `verilox cone --signal top.y [--fanout]` | fan-in (or fan-out) of one signal |
 | `verilox fsm [--dot]` | state machines: states, reset state, transitions |
-| `verilox emit [--elaborated]` | normalized or elaborated Verilog |
+| `verilox emit [--elaborated \| --rtlil]` | normalized or elaborated Verilog, or RTLIL for Yosys |
 
 ## Examples
 
@@ -35,6 +35,7 @@ verilox hier --top ibex_top -f ibex.f -v prim_flop.sv
 verilox dataflow --top top --json design.sv > dataflow.json
 verilox cone --signal top.u_core.pc_q design.sv
 verilox emit --elaborated --top top design.sv > flat.sv
+verilox emit --rtlil --top top design.sv > top.il
 ```
 
 `--dump-json` and `dataflow --json` write versioned JSON, described in

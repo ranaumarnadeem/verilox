@@ -103,15 +103,15 @@ fn type_text(ty: &Ty, def: &str) -> (String, String) {
     (s, unpacked)
 }
 
-struct Spec {
-    name: String,
-    inst: InstanceId,
+pub(crate) struct Spec {
+    pub(crate) name: String,
+    pub(crate) inst: InstanceId,
 }
 
 /// Groups instances by specialization and names one module per group: the
 /// definition name when it has one specialization, otherwise the name with
 /// its parameter values.
-fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) {
+pub(crate) fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) {
     let mut keys: Vec<(String, InstanceId)> = Vec::new();
     for id in design.preorder() {
         let inst = &design[id];

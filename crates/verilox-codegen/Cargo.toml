@@ -15,6 +15,8 @@ workspace = true
 
 [dependencies]
 verilox-span.workspace = true
+verilox-diag.workspace = true
+verilox-const.workspace = true
 verilox-syntax.workspace = true
 verilox-hir.workspace = true
 verilox-elab.workspace = true

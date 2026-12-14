@@ -51,8 +51,11 @@ struct EmitArgs {
     #[command(flatten)]
     design: DesignArgs,
     /// Print one module per specialization with generate blocks flattened.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "rtlil")]
     elaborated: bool,
+    /// Print the elaborated design as RTLIL, for Yosys's read_rtlil.
+    #[arg(long)]
+    rtlil: bool,
 }
 
 #[derive(Args)]
@@ -359,8 +362,12 @@ fn fsm(args: &FsmArgs) -> Result<bool, String> {
 }
 
 fn emit(args: &EmitArgs) -> Result<bool, String> {
-    let b = build(&args.design)?;
-    if args.elaborated {
+    let mut b = build(&args.design)?;
+    if args.rtlil {
+        let out = codegen::emit_rtlil(&b.design);
+        print!("{}", out.text);
+        b.diags.extend(out.diagnostics);
+    } else if args.elaborated {
         print!("{}", codegen::emit_elaborated(&b.design, &b.lib));
     } else {
         for unit in b.lib.units.iter().filter(|u| !u.library) {

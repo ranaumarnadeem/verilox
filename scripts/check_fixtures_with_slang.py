@@ -19,7 +19,7 @@ from pathlib import Path
 from pyslang.driver import Driver
 
 # Errors that are verilox policy, not language errors: slang accepts these.
-VERILOX_ONLY_ERRORS = {"E-VERIF-SKIP", "E-NESTING-DEPTH"}
+VERILOX_ONLY_ERRORS = {"E-VERIF-SKIP", "E-NESTING-DEPTH", "E-RTLIL-UNSUPPORTED"}
 
 # Parse fixtures that instantiate cells defined elsewhere (no @blackbox there).
 UNKNOWN_MODULES_OK = {"gate_level_netlist"}

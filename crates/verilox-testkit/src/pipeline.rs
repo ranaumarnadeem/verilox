@@ -333,9 +333,22 @@ pub fn dataflow_fixture(fx: &Fixture) -> StageRun {
 }
 
 /// Codegen fixtures: `roundtrip_*` reprint the file from its syntax tree;
-/// `emit_*` with a `@top` print the elaborated design, others the
-/// normalized file.
+/// `emit_*` with a `@top` print the elaborated design, `rtlil_*` its RTLIL,
+/// others the normalized file.
 pub fn codegen_fixture(fx: &Fixture) -> StageRun {
+    if fx.name.starts_with("rtlil_") && fx.directives.top.is_some() {
+        let e = elaborate_fixture(fx);
+        let out = verilox_codegen::emit_rtlil(&e.design);
+        let mut all = e.diagnostics.clone();
+        all.extend(out.diagnostics.iter().cloned());
+        let ds = diags(&e.db, e.main, &all);
+        return StageRun {
+            rendered: render(&ds, &out.text),
+            codes: ds.iter().map(|d| d.code.clone()).collect(),
+            spans: spans_in(e.main, all.iter().map(|d| d.span)),
+            reprinted: None,
+        };
+    }
     if fx.name.starts_with("emit_") && fx.directives.top.is_some() {
         let e = elaborate_fixture(fx);
         let ds = diags(&e.db, e.main, &e.diagnostics);

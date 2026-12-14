@@ -919,3 +919,25 @@ Reports:
 ```text
 N-UNUSED 7:9 'top.never_read' is driven but never read
 ```
+
+## `E-RTLIL-UNSUPPORTED`
+
+Construct the RTLIL output cannot represent, error.
+
+Example, `tests/fixtures/codegen/rtlil_error_upward_reference.sv`:
+
+```systemverilog
+module leaf (input logic a, output logic y);
+  assign y = a ^ top.mode;
+endmodule
+
+module top (input logic a, input logic mode, output logic y);
+  leaf u (.a(a), .y(y));
+endmodule
+```
+
+Reports:
+
+```text
+E-RTLIL-UNSUPPORTED 8:18 a hierarchical reference that is not downward has no rtlil form
+```

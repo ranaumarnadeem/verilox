@@ -1,0 +1,1723 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The elaborated design as RTLIL, the text form of Yosys's netlist, for
+//! `read_rtlil`. Operators become cells at their context width (LRM 11.6),
+//! procedures become RTLIL processes for Yosys's `proc` passes.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
+
+use verilox_const::{Bit, LogicVec};
+use verilox_diag::{Code, Diagnostic};
+use verilox_elab::ir::{
+    BinaryOp, CaseKind, Edge, Expr, ExprKind, Function, Process, ProcessKind, Stmt, UnaryOp,
+};
+use verilox_elab::{
+    Design, Direction, Instance, InstanceId, InstanceKind, ParamValue, SignalId, Value,
+};
+use verilox_span::Span;
+
+use crate::elab_emit::specializations;
+
+/// RTLIL text and the constructs it could not represent.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Rtlil {
+    /// One module per specialization, instances as cells.
+    pub text: String,
+    /// `E-RTLIL-UNSUPPORTED` for each construct written as x.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Writes the elaborated design as RTLIL.
+pub fn emit_rtlil(design: &Design) -> Rtlil {
+    let (specs, names) = specializations(design);
+    let reps: Vec<InstanceId> = specs.iter().map(|s| s.inst).collect();
+    let hier = Hier::collect(design, &reps, &names);
+    let mut text = String::from("autoidx 1\n");
+    let mut diagnostics = Vec::new();
+    for spec in specs {
+        let mut m = Module::new(design, spec.inst, &names, &hier);
+        m.build();
+        if design[spec.inst].parent.is_none() {
+            text.push_str("attribute \\top 1\n");
+        }
+        m.write(&spec.name, &mut text);
+        diagnostics.append(&mut m.diags);
+    }
+    Rtlil { text, diagnostics }
+}
+
+/// Reads of signals in descendant instances, which RTLIL cannot reference
+/// directly: the signal becomes an output port of its module, each module
+/// on the way up passes it on through a port named by its relative path,
+/// and the reader gets a wire connected to its child's port.
+#[derive(Default)]
+struct Hier {
+    /// Ports to add, by specialization name.
+    ports: HashMap<String, Vec<HierPort>>,
+    /// For a reading instance: per signal, the wire name and the child and
+    /// child port that drive it.
+    reads: HashMap<InstanceId, HashMap<SignalId, HierRead>>,
+}
+
+struct HierPort {
+    name: String,
+    width: u32,
+    /// `None` for the signal's own module, else the child instance and its
+    /// port that drive this one.
+    from: Option<(String, String)>,
+    signal: usize,
+}
+
+#[derive(Clone)]
+struct HierRead {
+    wire: String,
+    width: u32,
+    child: String,
+    port: String,
+}
+
+impl Hier {
+    fn collect(design: &Design, reps: &[InstanceId], names: &HashMap<InstanceId, String>) -> Hier {
+        let mut hier = Hier::default();
+        for &reader in reps {
+            let inst = &design[reader];
+            let mut refs = BTreeSet::new();
+            let mut note = |e: &Expr| {
+                for s in e.signals() {
+                    if s.instance() != reader {
+                        refs.insert(s);
+                    }
+                }
+            };
+            for p in &inst.processes {
+                for ev in &p.events {
+                    note(&ev.expr);
+                }
+                stmt_exprs(&p.body, &mut note);
+            }
+            for f in &inst.functions {
+                stmt_exprs(&f.body, &mut note);
+            }
+            for &c in &inst.children {
+                for conn in &design[c].connections {
+                    if let Some(e) = &conn.expr {
+                        note(e);
+                    }
+                }
+            }
+            for sig in refs {
+                let mut chain = Vec::new();
+                let mut cur = sig.instance();
+                while cur != reader {
+                    chain.push(cur);
+                    match design[cur].parent {
+                        Some(p) => cur = p,
+                        None => break,
+                    }
+                }
+                if cur != reader || chain.is_empty() {
+                    continue;
+                }
+                chain.reverse();
+                let leaf = &design[sig.instance()];
+                let Some(s) = leaf.signals.get(sig.index()) else {
+                    continue;
+                };
+                let width = total_width(s);
+                // The port of chain[k] that carries the signal: its path below
+                // chain[k], ending in the signal name.
+                let port_of = |k: usize| -> String {
+                    let mut parts: Vec<&str> = chain[k + 1..]
+                        .iter()
+                        .map(|&i| design[i].name.as_str())
+                        .collect();
+                    parts.push(&s.name);
+                    parts.join(".")
+                };
+                for (k, &id) in chain.iter().enumerate() {
+                    let Some(spec) = names.get(&id) else { continue };
+                    let from = chain
+                        .get(k + 1)
+                        .map(|&c| (design[c].name.clone(), port_of(k + 1)));
+                    let ports = hier.ports.entry(spec.clone()).or_default();
+                    let name = port_of(k);
+                    if !ports.iter().any(|p| p.name == name) {
+                        ports.push(HierPort {
+                            name,
+                            width,
+                            from,
+                            signal: sig.index(),
+                        });
+                    }
+                }
+                let wire = format!("{}.{}", design[chain[0]].name, port_of(0));
+                hier.reads.entry(reader).or_default().insert(
+                    sig,
+                    HierRead {
+                        wire,
+                        width,
+                        child: design[chain[0]].name.clone(),
+                        port: port_of(0),
+                    },
+                );
+            }
+        }
+        hier
+    }
+}
+
+fn stmt_exprs(s: &Stmt, f: &mut impl FnMut(&Expr)) {
+    match s {
+        Stmt::Assign { lhs, rhs, .. } => {
+            for e in lhs {
+                e.visit(f);
+            }
+            rhs.visit(f);
+        }
+        Stmt::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            cond.visit(f);
+            stmt_exprs(then_branch, f);
+            if let Some(e) = else_branch {
+                stmt_exprs(e, f);
+            }
+        }
+        Stmt::Case {
+            selector,
+            items,
+            default,
+            ..
+        } => {
+            selector.visit(f);
+            for i in items {
+                for l in &i.labels {
+                    l.visit(f);
+                }
+                stmt_exprs(&i.body, f);
+            }
+            if let Some(d) = default {
+                stmt_exprs(d, f);
+            }
+        }
+        Stmt::Block(v) => {
+            for s in v {
+                stmt_exprs(s, f);
+            }
+        }
+        Stmt::Loop(b) => stmt_exprs(b, f),
+        Stmt::Call(_, args) => {
+            for a in args {
+                a.visit(f);
+            }
+        }
+        Stmt::Return(Some(e)) => e.visit(f),
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum B {
+    W(u32, u32),
+    C(u8),
+}
+
+const ZERO: B = B::C(b'0');
+const ONE: B = B::C(b'1');
+const X: B = B::C(b'x');
+
+type Sig = Vec<B>;
+
+fn konst(v: &LogicVec) -> Sig {
+    (0..v.width())
+        .map(|i| match v.get(i) {
+            Bit::Zero => ZERO,
+            Bit::One => ONE,
+            Bit::X => X,
+            Bit::Z => B::C(b'z'),
+        })
+        .collect()
+}
+
+fn int_sig(value: i64, width: u32) -> Sig {
+    (0..width)
+        .map(|i| {
+            if (value >> i.min(63)) & 1 == 1 {
+                ONE
+            } else {
+                ZERO
+            }
+        })
+        .collect()
+}
+
+fn fit(mut s: Sig, width: u32, signed: bool) -> Sig {
+    let width = width as usize;
+    if s.len() > width {
+        s.truncate(width);
+    } else {
+        let fill = match (signed, s.last()) {
+            (true, Some(&b)) => b,
+            _ => ZERO,
+        };
+        s.resize(width, fill);
+    }
+    s
+}
+
+fn ident(name: &str) -> String {
+    let name = name.strip_prefix('\\').unwrap_or(name);
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_whitespace() { '_' } else { c })
+        .collect();
+    format!("\\{clean}")
+}
+
+struct Wire {
+    name: String,
+    width: u32,
+    signed: bool,
+    port: Option<(&'static str, usize)>,
+}
+
+#[derive(Default)]
+struct Case {
+    compare: Vec<Sig>,
+    actions: Vec<(Sig, Sig)>,
+    switches: Vec<Switch>,
+}
+
+struct Switch {
+    attrs: &'static [&'static str],
+    sel: Sig,
+    cases: Vec<Case>,
+}
+
+/// What a branch does: a statement, a raw slice write, or, for the
+/// unmatched values of a `unique` or `priority` case, leave every bit the
+/// other branches write undefined.
+enum Body<'s> {
+    Stmt(&'s Stmt),
+    Write(Place, Sig, bool),
+    Undefined,
+}
+
+#[derive(Clone, Copy)]
+struct Place {
+    wire: u32,
+    lsb: u32,
+    width: u32,
+}
+
+/// A write at a position known only at run time.
+struct Dyn {
+    wire: u32,
+    offset: Sig,
+    width: u32,
+    stride: i64,
+    bias: i64,
+}
+
+enum Target {
+    Bits(Place),
+    Dynamic(Dyn),
+    None(u32),
+}
+
+enum Sync {
+    Always,
+    Init,
+    Edges(Vec<(&'static str, Sig)>),
+}
+
+/// The function being inlined: its result, the flag a `return` sets, and
+/// the result width.
+#[derive(Clone, Copy)]
+struct Func {
+    result: u32,
+    done: u32,
+    width: u32,
+}
+
+struct Module<'a> {
+    design: &'a Design,
+    id: InstanceId,
+    inst: &'a Instance,
+    names: &'a HashMap<InstanceId, String>,
+    wires: Vec<Wire>,
+    taken: HashMap<String, u32>,
+    signal_wire: Vec<u32>,
+    locals: HashMap<String, u32>,
+    cells: String,
+    procs: String,
+    connects: Vec<(Sig, Sig)>,
+    next: u32,
+    diags: Vec<Diagnostic>,
+    blk: HashMap<u32, Sig>,
+    nba: HashMap<u32, Sig>,
+    span: Span,
+    func: Option<Func>,
+    inlining: Vec<String>,
+    calls: HashMap<(String, Vec<Sig>), Sig>,
+    hier: &'a Hier,
+    hier_wires: HashMap<SignalId, u32>,
+    /// Bits the current process assigns on some path, per wire.
+    assigned: HashMap<u32, Vec<bool>>,
+    /// Extra connections of child cells: port name and the bits on it.
+    extra: HashMap<String, Vec<(String, Sig)>>,
+}
+
+impl<'a> Module<'a> {
+    fn new(
+        design: &'a Design,
+        id: InstanceId,
+        names: &'a HashMap<InstanceId, String>,
+        hier: &'a Hier,
+    ) -> Self {
+        Module {
+            design,
+            id,
+            inst: &design[id],
+            names,
+            wires: Vec::new(),
+            taken: HashMap::new(),
+            signal_wire: Vec::new(),
+            locals: HashMap::new(),
+            cells: String::new(),
+            procs: String::new(),
+            connects: Vec::new(),
+            next: 0,
+            diags: Vec::new(),
+            blk: HashMap::new(),
+            nba: HashMap::new(),
+            span: design[id].span,
+            func: None,
+            inlining: Vec::new(),
+            calls: HashMap::new(),
+            hier,
+            hier_wires: HashMap::new(),
+            assigned: HashMap::new(),
+            extra: HashMap::new(),
+        }
+    }
+
+    fn fresh(&mut self) -> u32 {
+        self.next += 1;
+        self.next
+    }
+
+    fn add_wire(&mut self, name: String, width: u32, signed: bool) -> u32 {
+        let mut name = name;
+        if self.taken.contains_key(&name) {
+            let n = self.fresh();
+            name = format!("{name}${n}");
+        }
+        let id = self.wires.len() as u32;
+        self.taken.insert(name.clone(), id);
+        self.wires.push(Wire {
+            name,
+            width: width.max(1),
+            signed,
+            port: None,
+        });
+        id
+    }
+
+    fn temp(&mut self, name: &str, width: u32) -> Sig {
+        let w = self.add_wire(name.to_string(), width, false);
+        self.bits(w)
+    }
+
+    fn bits(&self, wire: u32) -> Sig {
+        (0..self.wires[wire as usize].width)
+            .map(|i| B::W(wire, i))
+            .collect()
+    }
+
+    fn unsupported(&mut self, span: Span, what: &str) {
+        self.diags.push(Diagnostic::new(
+            Code::RtlilUnsupported,
+            span,
+            format!("{what} has no rtlil form"),
+        ));
+    }
+
+    fn build(&mut self) {
+        let inst = self.inst;
+        for s in &inst.signals {
+            let w = self.add_wire(
+                ident(&s.name),
+                total_width(s),
+                s.ty.signed && s.ty.unpacked.is_empty(),
+            );
+            self.signal_wire.push(w);
+        }
+        for (k, p) in inst.ports.iter().enumerate() {
+            let dir = match p.direction {
+                Direction::In => "input",
+                Direction::Out => "output",
+                Direction::InOut => "inout",
+                _ => {
+                    self.unsupported(p.span, &format!("port '{}' of this direction", p.name));
+                    continue;
+                }
+            };
+            match inst.signals.iter().position(|s| s.name == p.name) {
+                Some(i) => {
+                    let w = self.signal_wire[i] as usize;
+                    self.wires[w].port = Some((dir, k + 1));
+                }
+                None => self.unsupported(p.span, &format!("port '{}'", p.name)),
+            }
+        }
+        let hier = self.hier;
+        let ports = self
+            .names
+            .get(&self.id)
+            .and_then(|n| hier.ports.get(n))
+            .map_or(&[][..], Vec::as_slice);
+        let mut index = inst.ports.len();
+        for hp in ports {
+            let wire = match &hp.from {
+                None => self.signal_wire[hp.signal],
+                Some(_) => self.add_wire(ident(&hp.name), hp.width, false),
+            };
+            match self.wires[wire as usize].port {
+                None => {
+                    index += 1;
+                    self.wires[wire as usize].port = Some(("output", index));
+                }
+                Some(("output", _)) => {}
+                Some(_) => {
+                    let span = inst.signals.get(hp.signal).map_or(inst.span, |s| s.span);
+                    self.unsupported(span, "a reference to an input port of another instance");
+                }
+            }
+            if let Some((child, port)) = &hp.from {
+                let bits = self.bits(wire);
+                self.extra
+                    .entry(child.clone())
+                    .or_default()
+                    .push((port.clone(), bits));
+            }
+        }
+        for p in &inst.processes {
+            self.process(p);
+        }
+        for &child in &inst.children {
+            self.instance(child);
+        }
+    }
+
+    fn write(&self, name: &str, out: &mut String) {
+        let _ = writeln!(out, "module {}", ident(name));
+        for w in &self.wires {
+            out.push_str("  wire");
+            if w.width != 1 {
+                let _ = write!(out, " width {}", w.width);
+            }
+            if let Some((dir, k)) = w.port {
+                let _ = write!(out, " {dir} {k}");
+            }
+            if w.signed {
+                out.push_str(" signed");
+            }
+            let _ = writeln!(out, " {}", w.name);
+        }
+        out.push_str(&self.cells);
+        out.push_str(&self.procs);
+        for (a, b) in &self.connects {
+            let _ = writeln!(out, "  connect {} {}", self.text(a), self.text(b));
+        }
+        out.push_str("end\n");
+    }
+
+    /// RTLIL SigSpec text, most significant chunk first.
+    fn text(&self, s: &Sig) -> String {
+        let mut chunks: Vec<String> = Vec::new();
+        let mut i = s.len();
+        while i > 0 {
+            match s[i - 1] {
+                B::C(_) => {
+                    let mut j = i;
+                    while j > 0 && matches!(s[j - 1], B::C(_)) {
+                        j -= 1;
+                    }
+                    let digits: String = s[j..i]
+                        .iter()
+                        .rev()
+                        .map(|b| match b {
+                            B::C(c) => *c as char,
+                            B::W(..) => '0',
+                        })
+                        .collect();
+                    chunks.push(format!("{}'{}", i - j, digits));
+                    i = j;
+                }
+                B::W(w, hi) => {
+                    let mut j = i - 1;
+                    let mut lo = hi;
+                    while j > 0 && lo > 0 && s[j - 1] == B::W(w, lo - 1) {
+                        j -= 1;
+                        lo -= 1;
+                    }
+                    let wire = &self.wires[w as usize];
+                    let name = &wire.name;
+                    chunks.push(if lo == 0 && hi + 1 == wire.width {
+                        name.clone()
+                    } else if lo == hi {
+                        format!("{name} [{hi}]")
+                    } else {
+                        format!("{name} [{hi}:{lo}]")
+                    });
+                    i = j;
+                }
+            }
+        }
+        match chunks.len() {
+            0 => "{ }".to_string(),
+            1 => chunks.swap_remove(0),
+            _ => format!("{{ {} }}", chunks.join(" ")),
+        }
+    }
+
+    fn cell(&mut self, ty: &str, params: &[(&str, u32)], ports: &[(&str, &Sig)], y: u32) -> Sig {
+        let n = self.fresh();
+        let name = format!("{ty}${n}");
+        let out = self.temp(&format!("{name}_Y"), y);
+        let mut text = format!("  cell {ty} {name}\n");
+        for (k, v) in params {
+            let _ = writeln!(text, "    parameter \\{k} {v}");
+        }
+        for (p, s) in ports {
+            let _ = writeln!(text, "    connect \\{p} {}", self.text(s));
+        }
+        let _ = writeln!(text, "    connect \\Y {}\n  end", self.text(&out));
+        self.cells.push_str(&text);
+        out
+    }
+
+    fn unary(&mut self, ty: &str, a: &Sig, signed: bool, y: u32) -> Sig {
+        let params = [
+            ("A_SIGNED", u32::from(signed)),
+            ("A_WIDTH", a.len() as u32),
+            ("Y_WIDTH", y),
+        ];
+        self.cell(ty, &params, &[("A", a)], y)
+    }
+
+    fn binary(&mut self, ty: &str, a: &Sig, b: &Sig, signed: (bool, bool), y: u32) -> Sig {
+        let params = [
+            ("A_SIGNED", u32::from(signed.0)),
+            ("B_SIGNED", u32::from(signed.1)),
+            ("A_WIDTH", a.len() as u32),
+            ("B_WIDTH", b.len() as u32),
+            ("Y_WIDTH", y),
+        ];
+        self.cell(ty, &params, &[("A", a), ("B", b)], y)
+    }
+
+    fn mux(&mut self, sel: &Sig, then: &Sig, els: &Sig) -> Sig {
+        let w = then.len() as u32;
+        self.cell(
+            "$mux",
+            &[("WIDTH", w)],
+            &[("A", els), ("B", then), ("S", sel)],
+            w,
+        )
+    }
+
+    fn truth(&mut self, e: &Expr) -> Sig {
+        let v = self.expr(e, e.width, e.signed);
+        if v.iter().all(|b| matches!(b, B::C(_))) {
+            let bit = if v.contains(&ONE) {
+                ONE
+            } else if v.iter().all(|&b| b == ZERO) {
+                ZERO
+            } else {
+                X
+            };
+            vec![bit]
+        } else if v.len() == 1 {
+            v
+        } else {
+            self.unary("$reduce_bool", &v, false, 1)
+        }
+    }
+
+    fn read(&self, wire: u32, lsb: u32, width: u32) -> Sig {
+        let cur = self.blk.get(&wire);
+        (lsb..lsb.saturating_add(width))
+            .map(|i| match cur.and_then(|c| c.get(i as usize)) {
+                Some(&b) => b,
+                None if i < self.wires[wire as usize].width => B::W(wire, i),
+                None => X,
+            })
+            .collect()
+    }
+
+    fn signal_wire(&mut self, sig: SignalId, span: Span) -> Option<u32> {
+        if sig.instance() == self.id {
+            return self.signal_wire.get(sig.index()).copied();
+        }
+        if let Some(&w) = self.hier_wires.get(&sig) {
+            return Some(w);
+        }
+        let hier = self.hier;
+        match hier.reads.get(&self.id).and_then(|r| r.get(&sig)) {
+            Some(read) => {
+                let w = self.add_wire(ident(&read.wire), read.width, false);
+                let bits = self.bits(w);
+                self.extra
+                    .entry(read.child.clone())
+                    .or_default()
+                    .push((read.port.clone(), bits));
+                self.hier_wires.insert(sig, w);
+                Some(w)
+            }
+            None => {
+                self.unsupported(span, "a hierarchical reference that is not downward");
+                None
+            }
+        }
+    }
+
+    /// The wire of a procedural local, grown to hold `width` bits.
+    fn local(&mut self, name: &str, width: u32) -> u32 {
+        if let Some(&w) = self.locals.get(name) {
+            let wire = &mut self.wires[w as usize];
+            wire.width = wire.width.max(width);
+            return w;
+        }
+        let w = self.add_wire(format!("$local\\{name}"), width, false);
+        self.locals.insert(name.to_string(), w);
+        w
+    }
+
+    /// Bit offset `bias + stride * index` as a signed 64-bit value.
+    fn offset(&mut self, index: &Expr, stride: i64, bias: i64) -> Sig {
+        let i = self.expr(index, index.width, index.signed);
+        let i = fit(i, 64, index.signed);
+        let scaled = if stride == 1 {
+            i
+        } else {
+            self.binary("$mul", &i, &int_sig(stride, 64), (true, true), 64)
+        };
+        if bias == 0 {
+            scaled
+        } else {
+            self.binary("$add", &scaled, &int_sig(bias, 64), (true, true), 64)
+        }
+    }
+
+    /// `e` evaluated in a context of `width` bits and signedness `signed`
+    /// (LRM 11.8.2); exactly `width` bits.
+    fn expr(&mut self, e: &Expr, width: u32, signed: bool) -> Sig {
+        if width < e.width {
+            let v = self.expr(e, e.width, signed);
+            return fit(v, width, false);
+        }
+        let ctx = width;
+        let own = |me: &mut Self, x: &Expr| me.expr(x, x.width, x.signed);
+        use BinaryOp as Bo;
+        let v = match &e.kind {
+            ExprKind::Const(v) => konst(&v.clone().with_signed(signed).resize(ctx.max(1))),
+            ExprKind::Signal { signal, lsb, .. } => match self.signal_wire(*signal, e.span) {
+                Some(w) => self.read(w, *lsb, e.width),
+                None => vec![X; e.width as usize],
+            },
+            ExprKind::Dynamic {
+                signal,
+                index,
+                stride,
+                bias,
+                ..
+            } => match self.signal_wire(*signal, e.span) {
+                Some(w) => {
+                    let whole = self.read(w, 0, self.wires[w as usize].width);
+                    let off = self.offset(index, *stride, *bias);
+                    self.binary("$shiftx", &whole, &off, (false, true), e.width)
+                }
+                None => vec![X; e.width as usize],
+            },
+            ExprKind::Local(name) => {
+                let w = self.local(name, e.width);
+                self.read(w, 0, e.width)
+            }
+            ExprKind::LocalBits { name, lsb, .. } => {
+                let w = self.local(name, lsb.saturating_add(e.width));
+                self.read(w, *lsb, e.width)
+            }
+            ExprKind::Unary(op, a) => match op {
+                UnaryOp::Plus | UnaryOp::Neg | UnaryOp::Not => {
+                    let a = self.expr(a, ctx, signed);
+                    let ty = match op {
+                        UnaryOp::Plus => "$pos",
+                        UnaryOp::Neg => "$neg",
+                        _ => "$not",
+                    };
+                    self.unary(ty, &a, signed, ctx)
+                }
+                UnaryOp::LogNot => {
+                    let a = own(self, a);
+                    self.unary("$logic_not", &a, false, 1)
+                }
+                _ => {
+                    let a = own(self, a);
+                    let (ty, invert) = match op {
+                        UnaryOp::RedAnd => ("$reduce_and", false),
+                        UnaryOp::RedNand => ("$reduce_and", true),
+                        UnaryOp::RedOr => ("$reduce_or", false),
+                        UnaryOp::RedNor => ("$reduce_or", true),
+                        UnaryOp::RedXor => ("$reduce_xor", false),
+                        _ => ("$reduce_xnor", false),
+                    };
+                    let r = self.unary(ty, &a, false, 1);
+                    if invert {
+                        self.unary("$not", &r, false, 1)
+                    } else {
+                        r
+                    }
+                }
+            },
+            ExprKind::Binary(op, a, b) => match op {
+                Bo::Add
+                | Bo::Sub
+                | Bo::Mul
+                | Bo::Div
+                | Bo::Mod
+                | Bo::And
+                | Bo::Or
+                | Bo::Xor
+                | Bo::Xnor => {
+                    let x = self.expr(a, ctx, signed);
+                    let y = self.expr(b, ctx, signed);
+                    let ty = match op {
+                        Bo::Add => "$add",
+                        Bo::Sub => "$sub",
+                        Bo::Mul => "$mul",
+                        Bo::Div => "$div",
+                        Bo::Mod => "$mod",
+                        Bo::And => "$and",
+                        Bo::Or => "$or",
+                        Bo::Xor => "$xor",
+                        _ => "$xnor",
+                    };
+                    self.binary(ty, &x, &y, (signed, signed), ctx)
+                }
+                Bo::Shl | Bo::Shr | Bo::AShl | Bo::AShr | Bo::Pow => {
+                    let x = self.expr(a, ctx, signed);
+                    let y = own(self, b);
+                    let (ty, b_signed) = match op {
+                        Bo::Shl => ("$shl", false),
+                        Bo::Shr => ("$shr", false),
+                        Bo::AShl => ("$sshl", false),
+                        Bo::AShr => ("$sshr", false),
+                        _ => ("$pow", b.signed),
+                    };
+                    self.binary(ty, &x, &y, (signed, b_signed), ctx)
+                }
+                Bo::Eq | Bo::Ne | Bo::CaseEq | Bo::CaseNe | Bo::Lt | Bo::Le | Bo::Gt | Bo::Ge => {
+                    let w = a.width.max(b.width);
+                    let s = a.signed && b.signed;
+                    let x = self.expr(a, w, s);
+                    let y = self.expr(b, w, s);
+                    let ty = match op {
+                        Bo::Eq => "$eq",
+                        Bo::Ne => "$ne",
+                        Bo::CaseEq => "$eqx",
+                        Bo::CaseNe => "$nex",
+                        Bo::Lt => "$lt",
+                        Bo::Le => "$le",
+                        Bo::Gt => "$gt",
+                        _ => "$ge",
+                    };
+                    self.binary(ty, &x, &y, (s, s), 1)
+                }
+                Bo::WildEq | Bo::WildNe => match &b.kind {
+                    ExprKind::Const(_) => {
+                        let w = a.width.max(b.width);
+                        let s = a.signed && b.signed;
+                        let x = self.expr(a, w, s);
+                        let y = self.expr(b, w, s);
+                        let keep: Vec<usize> = (0..y.len())
+                            .filter(|&i| matches!(y[i], ZERO | ONE))
+                            .collect();
+                        let xs: Sig = keep.iter().map(|&i| x[i]).collect();
+                        let ys: Sig = keep.iter().map(|&i| y[i]).collect();
+                        let eq = *op == Bo::WildEq;
+                        if keep.is_empty() {
+                            vec![if eq { ONE } else { ZERO }]
+                        } else {
+                            let ty = if eq { "$eq" } else { "$ne" };
+                            self.binary(ty, &xs, &ys, (false, false), 1)
+                        }
+                    }
+                    _ => {
+                        self.unsupported(e.span, "a wildcard comparison with a variable pattern");
+                        vec![X]
+                    }
+                },
+                Bo::LogAnd | Bo::LogOr => {
+                    let x = own(self, a);
+                    let y = own(self, b);
+                    let ty = if *op == Bo::LogAnd {
+                        "$logic_and"
+                    } else {
+                        "$logic_or"
+                    };
+                    self.binary(ty, &x, &y, (false, false), 1)
+                }
+                Bo::Implies => {
+                    let x = self.truth(a);
+                    let nx = self.unary("$not", &x, false, 1);
+                    let y = self.truth(b);
+                    self.binary("$or", &nx, &y, (false, false), 1)
+                }
+                Bo::Iff => {
+                    let x = self.truth(a);
+                    let y = self.truth(b);
+                    self.binary("$eq", &x, &y, (false, false), 1)
+                }
+                _ => {
+                    self.unsupported(e.span, &format!("operator '{}'", op.as_str()));
+                    vec![X]
+                }
+            },
+            ExprKind::Cond(c, a, b) => {
+                let s = self.truth(c);
+                let t = self.expr(a, ctx, signed);
+                let f = self.expr(b, ctx, signed);
+                self.mux(&s, &t, &f)
+            }
+            ExprKind::Concat(parts) => {
+                let mut v = Sig::new();
+                for p in parts.iter().rev() {
+                    v.extend(own(self, p));
+                }
+                v
+            }
+            ExprKind::Replicate(n, x) => {
+                let one = own(self, x);
+                one.iter()
+                    .copied()
+                    .cycle()
+                    .take(one.len() * *n as usize)
+                    .collect()
+            }
+            ExprKind::Call(name, args) if name == "$signed" || name == "$unsigned" => {
+                match args.first() {
+                    Some(x) => own(self, x),
+                    None => vec![X; e.width as usize],
+                }
+            }
+            ExprKind::Call(name, args) => {
+                let inst = self.inst;
+                match inst.functions.iter().find(|f| f.name == *name) {
+                    Some(f) => self.call(f, args, e.span),
+                    None => {
+                        self.unsupported(e.span, &format!("call of '{name}'"));
+                        vec![X; e.width as usize]
+                    }
+                }
+            }
+            ExprKind::Opaque(_) => {
+                self.unsupported(e.span, "this expression");
+                vec![X; e.width as usize]
+            }
+            _ => {
+                self.unsupported(e.span, "this expression");
+                vec![X; e.width as usize]
+            }
+        };
+        fit(v, ctx, signed)
+    }
+
+    /// The value assigned to `width` target bits (LRM 10.7): evaluated at
+    /// the wider of the two widths with the value's own signedness.
+    fn value(&mut self, e: &Expr, width: u32) -> Sig {
+        let v = self.expr(e, width.max(e.width), e.signed);
+        fit(v, width, false)
+    }
+
+    fn target(&mut self, e: &Expr) -> Target {
+        match &e.kind {
+            ExprKind::Signal { signal, lsb, .. } => match self.signal_wire(*signal, e.span) {
+                Some(wire) => Target::Bits(Place {
+                    wire,
+                    lsb: *lsb,
+                    width: e.width,
+                }),
+                None => Target::None(e.width),
+            },
+            ExprKind::Dynamic {
+                signal,
+                index,
+                stride,
+                bias,
+                ..
+            } => match self.signal_wire(*signal, e.span) {
+                Some(wire) => {
+                    let offset = self.offset(index, *stride, *bias);
+                    Target::Dynamic(Dyn {
+                        wire,
+                        offset,
+                        width: e.width,
+                        stride: *stride,
+                        bias: *bias,
+                    })
+                }
+                None => Target::None(e.width),
+            },
+            ExprKind::Local(name) => Target::Bits(Place {
+                wire: self.local(name, e.width),
+                lsb: 0,
+                width: e.width,
+            }),
+            ExprKind::LocalBits { name, lsb, .. } => Target::Bits(Place {
+                wire: self.local(name, lsb.saturating_add(e.width)),
+                lsb: *lsb,
+                width: e.width,
+            }),
+            _ => {
+                self.unsupported(e.span, "this assignment target");
+                Target::None(e.width)
+            }
+        }
+    }
+
+    fn target_width(t: &Target) -> u32 {
+        match t {
+            Target::Bits(p) => p.width,
+            Target::Dynamic(Dyn { width, .. }) | Target::None(width) => *width,
+        }
+    }
+
+    fn process(&mut self, p: &Process) {
+        let sync = match p.kind {
+            ProcessKind::Continuous => {
+                self.continuous(&p.body, p.span);
+                return;
+            }
+            ProcessKind::Final => return,
+            ProcessKind::Initial => Sync::Init,
+            _ => {
+                let edges: Vec<_> = p
+                    .events
+                    .iter()
+                    .filter(|e| matches!(e.edge, Edge::Pos | Edge::Neg | Edge::Both))
+                    .collect();
+                if edges.is_empty() {
+                    Sync::Always
+                } else if edges.len() == p.events.len() {
+                    let mut rules = Vec::new();
+                    for ev in edges {
+                        let kind = match ev.edge {
+                            Edge::Pos => "posedge",
+                            Edge::Neg => "negedge",
+                            _ => "edge",
+                        };
+                        let bit = self.truth(&ev.expr);
+                        rules.push((kind, bit));
+                    }
+                    Sync::Edges(rules)
+                } else {
+                    self.unsupported(p.span, "a process sensitive to both edges and levels");
+                    return;
+                }
+            }
+        };
+        self.span = p.span;
+        self.blk.clear();
+        self.nba.clear();
+        self.locals.clear();
+        self.assigned.clear();
+        let mut root = Case::default();
+        self.stmt(&p.body, &mut root);
+        let local_wires: BTreeSet<u32> = self.locals.values().copied().collect();
+        let mut targets: Vec<(u32, Vec<u32>)> = self
+            .assigned
+            .iter()
+            .filter(|(w, _)| !local_wires.contains(w))
+            .map(|(&w, marks)| {
+                let bits = (0..marks.len() as u32)
+                    .filter(|&k| marks[k as usize])
+                    .collect();
+                (w, bits)
+            })
+            .collect();
+        targets.sort_unstable();
+        // Only the bits the process assigns are updated, as in Yosys's own
+        // frontend: other bits may belong to other processes.
+        let mut updates = Vec::new();
+        for (t, bits) in targets {
+            let value = match self.nba.get(&t).or_else(|| self.blk.get(&t)) {
+                Some(_) => self.current(t, self.nba.contains_key(&t)),
+                None => continue,
+            };
+            let dst: Sig = bits.iter().map(|&k| B::W(t, k)).collect();
+            let src: Sig = bits
+                .iter()
+                .map(|&k| value.get(k as usize).copied().unwrap_or(X))
+                .collect();
+            if let Sync::Init = sync {
+                // Yosys takes initial values only as constants.
+                if src.iter().all(|b| matches!(b, B::C(_))) {
+                    updates.push((dst, src));
+                } else {
+                    self.unsupported(p.span, "an initial value that is not constant");
+                }
+                continue;
+            }
+            let name = format!("$0{}", self.wires[t as usize].name);
+            let tmp = self.temp(&name, dst.len() as u32);
+            root.actions.push((tmp.clone(), src));
+            updates.push((dst, tmp));
+        }
+        self.write_process(&root, &updates, &sync);
+    }
+
+    fn write_process(&mut self, root: &Case, updates: &[(Sig, Sig)], sync: &Sync) {
+        let n = self.fresh();
+        let mut text = format!("  process $proc${n}\n");
+        self.case_text(root, 2, &mut text);
+        let rule = |text: &mut String, head: String| {
+            let _ = writeln!(text, "    {head}");
+            for (dst, src) in updates {
+                let _ = writeln!(text, "      update {} {}", self.text(dst), self.text(src));
+            }
+        };
+        match sync {
+            Sync::Always => rule(&mut text, "sync always".into()),
+            Sync::Init => rule(&mut text, "sync init".into()),
+            Sync::Edges(rules) => {
+                for (kind, bit) in rules {
+                    let head = format!("sync {kind} {}", self.text(bit));
+                    rule(&mut text, head);
+                }
+            }
+        }
+        text.push_str("  end\n");
+        self.procs.push_str(&text);
+    }
+
+    /// A user function call, inlined as a combinational process that drives
+    /// a fresh result wire. Calls with the same arguments share it.
+    fn call(&mut self, f: &Function, args: &[Expr], span: Span) -> Sig {
+        if args.len() != f.args.len() || self.inlining.contains(&f.name) {
+            self.unsupported(span, &format!("call of '{}'", f.name));
+            return vec![X; f.width as usize];
+        }
+        let values: Vec<Sig> = f
+            .args
+            .iter()
+            .zip(args)
+            .map(|(a, x)| self.value(x, a.width))
+            .collect();
+        let key = (f.name.clone(), values.clone());
+        if let Some(r) = self.calls.get(&key) {
+            return r.clone();
+        }
+        let saved = (
+            std::mem::take(&mut self.blk),
+            std::mem::take(&mut self.nba),
+            std::mem::take(&mut self.locals),
+            std::mem::take(&mut self.assigned),
+            self.span,
+            self.func.take(),
+        );
+        let n = self.fresh();
+        for (a, v) in f.args.iter().zip(values) {
+            let w = self.add_wire(format!("$fn{n}\\{}", a.name), a.width, a.signed);
+            self.connects.push((self.bits(w), v));
+            self.locals.insert(a.name.clone(), w);
+        }
+        let result = self.add_wire(format!("$fn{n}\\{}", f.result), f.width, f.signed);
+        let done = self.add_wire(format!("$fn{n}\\$done"), 1, false);
+        self.locals.insert(f.result.clone(), result);
+        self.blk.insert(result, vec![X; f.width as usize]);
+        self.blk.insert(done, vec![ZERO]);
+        self.func = Some(Func {
+            result,
+            done,
+            width: f.width,
+        });
+        self.span = f.span;
+        self.inlining.push(f.name.clone());
+        let mut root = Case::default();
+        self.stmt(&f.body, &mut root);
+        self.inlining.pop();
+        let value = self.current(result, false);
+        let tmp = self.temp(&format!("$0$fn{n}\\{}", f.result), f.width);
+        root.actions.push((tmp.clone(), value));
+        let updates = [(self.bits(result), tmp)];
+        self.write_process(&root, &updates, &Sync::Always);
+        (
+            self.blk,
+            self.nba,
+            self.locals,
+            self.assigned,
+            self.span,
+            self.func,
+        ) = saved;
+        let out = self.bits(result);
+        self.calls.insert(key, out.clone());
+        out
+    }
+
+    fn case_text(&self, c: &Case, depth: usize, out: &mut String) {
+        let pad = "  ".repeat(depth);
+        for (dst, src) in &c.actions {
+            let _ = writeln!(out, "{pad}assign {} {}", self.text(dst), self.text(src));
+        }
+        for sw in &c.switches {
+            for a in sw.attrs {
+                let _ = writeln!(out, "{pad}attribute \\{a} 1");
+            }
+            let _ = writeln!(out, "{pad}switch {}", self.text(&sw.sel));
+            for case in &sw.cases {
+                let labels: Vec<String> = case.compare.iter().map(|s| self.text(s)).collect();
+                let _ = writeln!(out, "{pad}  case {}", labels.join(" , "));
+                self.case_text(case, depth + 2, out);
+            }
+            let _ = writeln!(out, "{pad}end");
+        }
+    }
+
+    fn continuous(&mut self, s: &Stmt, span: Span) {
+        match s {
+            Stmt::Assign { lhs, rhs, .. } => {
+                let targets: Vec<Target> = lhs.iter().map(|e| self.target(e)).collect();
+                let width: u32 = targets.iter().map(Self::target_width).sum();
+                let value = self.value(rhs, width);
+                let mut at = width as usize;
+                for t in targets {
+                    let w = Self::target_width(&t) as usize;
+                    at -= w;
+                    let part: Sig = value[at..at + w].to_vec();
+                    match t {
+                        Target::Bits(p) => {
+                            let dst: Sig =
+                                (p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)).collect();
+                            self.connects.push((dst, part));
+                        }
+                        Target::Dynamic(_) => {
+                            self.unsupported(span, "a continuous assignment to a variable select")
+                        }
+                        Target::None(_) => {}
+                    }
+                }
+            }
+            Stmt::Block(v) => {
+                for s in v {
+                    self.continuous(s, span);
+                }
+            }
+            Stmt::Null => {}
+            _ => self.unsupported(span, "this continuous assignment"),
+        }
+    }
+
+    fn current(&self, wire: u32, nba: bool) -> Sig {
+        let map = if nba { &self.nba } else { &self.blk };
+        let mut v = map.get(&wire).cloned().unwrap_or_default();
+        let width = self.wires[wire as usize].width;
+        v.extend((v.len() as u32..width).map(|i| B::W(wire, i)));
+        v
+    }
+
+    fn put(&mut self, p: Place, value: Sig, blocking: bool) {
+        let mut cur = self.current(p.wire, !blocking);
+        let marks = self.assigned.entry(p.wire).or_default();
+        for (k, b) in value.into_iter().enumerate() {
+            let at = p.lsb as usize + k;
+            if let Some(slot) = cur.get_mut(at) {
+                *slot = b;
+                if marks.len() <= at {
+                    marks.resize(at + 1, false);
+                }
+                marks[at] = true;
+            }
+        }
+        let map = if blocking {
+            &mut self.blk
+        } else {
+            &mut self.nba
+        };
+        map.insert(p.wire, cur);
+    }
+
+    fn stmt(&mut self, s: &Stmt, case: &mut Case) {
+        match s {
+            Stmt::Assign {
+                lhs,
+                rhs,
+                blocking,
+                span,
+                ..
+            } => {
+                let targets: Vec<Target> = lhs.iter().map(|e| self.target(e)).collect();
+                let width: u32 = targets.iter().map(Self::target_width).sum();
+                let value = self.value(rhs, width);
+                let mut at = width as usize;
+                for t in targets {
+                    let w = Self::target_width(&t) as usize;
+                    at -= w;
+                    let part: Sig = value[at..at + w].to_vec();
+                    match t {
+                        Target::Bits(p) => self.put(p, part, *blocking),
+                        Target::Dynamic(d) => self.dynamic_write(d, part, *blocking, *span, case),
+                        Target::None(_) => {}
+                    }
+                }
+            }
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let sel = self.truth(cond);
+                let null = Stmt::Null;
+                let els = else_branch.as_deref().unwrap_or(&null);
+                match sel.as_slice() {
+                    [ONE] => return self.stmt(then_branch, case),
+                    [ZERO] => return self.stmt(els, case),
+                    _ => {}
+                }
+                let branches = vec![
+                    (vec![vec![ONE]], Body::Stmt(then_branch)),
+                    (Vec::new(), Body::Stmt(els)),
+                ];
+                self.switch(sel, branches, &[], case);
+            }
+            Stmt::Case {
+                selector,
+                items,
+                default,
+                kind,
+                full,
+                parallel,
+                ..
+            } => {
+                let labels = items.iter().flat_map(|i| i.labels.iter());
+                let width = labels
+                    .clone()
+                    .map(|l| l.width)
+                    .fold(selector.width, u32::max);
+                let signed = selector.signed && labels.clone().all(|l| l.signed);
+                let sel = self.expr(selector, width, signed);
+                let null = Stmt::Null;
+                let mut branches = Vec::new();
+                for item in items {
+                    let mut compare = Vec::new();
+                    for l in &item.labels {
+                        let mut v = self.expr(l, width, signed);
+                        if matches!(l.kind, ExprKind::Const(_)) {
+                            for b in &mut v {
+                                let wild = matches!(
+                                    (kind, *b),
+                                    (CaseKind::Casez, B::C(b'z'))
+                                        | (CaseKind::Casex | CaseKind::Inside, B::C(b'x' | b'z'))
+                                );
+                                if wild {
+                                    *b = B::C(b'-');
+                                }
+                            }
+                        }
+                        compare.push(v);
+                    }
+                    branches.push((compare, Body::Stmt(&item.body)));
+                }
+                if let Some(taken) = constant_case(&sel, &branches) {
+                    match branches.into_iter().nth(taken) {
+                        Some((_, Body::Stmt(s))) => self.stmt(s, case),
+                        _ => {
+                            let d = default.as_deref().unwrap_or(&null);
+                            self.stmt(d, case);
+                        }
+                    }
+                    return;
+                }
+                let rest = match default.as_deref() {
+                    Some(d) => Body::Stmt(d),
+                    None if *full => Body::Undefined,
+                    None => Body::Stmt(&null),
+                };
+                branches.push((Vec::new(), rest));
+                let attrs: &[&str] = match (*full, *parallel) {
+                    (true, true) => &["full_case", "parallel_case"],
+                    (true, false) => &["full_case"],
+                    (false, true) => &["parallel_case"],
+                    (false, false) => &[],
+                };
+                self.switch(sel, branches, attrs, case);
+            }
+            Stmt::Block(v) => {
+                let null = Stmt::Null;
+                for s in v {
+                    // After a `return` on some paths, the rest runs only where
+                    // the function has not returned.
+                    let done = self.func.map(|f| self.current(f.done, false));
+                    match done.as_deref() {
+                        Some([ONE]) => break,
+                        Some([ZERO]) | None => self.stmt(s, case),
+                        Some(_) => {
+                            let branches = vec![
+                                (vec![vec![ZERO]], Body::Stmt(s)),
+                                (Vec::new(), Body::Stmt(&null)),
+                            ];
+                            let sel = done.unwrap_or_default();
+                            self.switch(sel, branches, &[], case);
+                        }
+                    }
+                }
+            }
+            Stmt::Return(value) => {
+                if let Some(f) = self.func {
+                    if let Some(e) = value {
+                        let v = self.value(e, f.width);
+                        let place = Place {
+                            wire: f.result,
+                            lsb: 0,
+                            width: f.width,
+                        };
+                        self.put(place, v, true);
+                    }
+                    self.blk.insert(f.done, vec![ONE]);
+                }
+            }
+            Stmt::Call(name, _) if name.starts_with('$') => {}
+            Stmt::Null => {}
+            Stmt::Loop(_) => self.unsupported(self.span, "a loop that does not unroll"),
+            Stmt::Call(name, args) => {
+                let span = args.first().map_or(self.span, |a| a.span);
+                self.unsupported(span, &format!("call of task '{name}'"));
+            }
+            _ => self.unsupported(self.span, "this statement"),
+        }
+    }
+
+    /// A write at a run-time position: one case per position the offset
+    /// can take, each writing its slice.
+    fn dynamic_write(&mut self, d: Dyn, value: Sig, blocking: bool, span: Span, case: &mut Case) {
+        let Dyn {
+            wire,
+            offset,
+            width,
+            stride,
+            bias,
+        } = d;
+        let total = i64::from(self.wires[wire as usize].width);
+        let step = stride.unsigned_abs().max(1) as i64;
+        let first = bias.rem_euclid(step);
+        let count = (total - i64::from(width) - first).div_euclid(step) + 1;
+        if count > 1 << 16 {
+            self.unsupported(span, "a write at a variable position in a signal this wide");
+            return;
+        }
+        let mut branches = Vec::new();
+        for k in 0..count.max(0) {
+            let at = first + k * step;
+            let place = Place {
+                wire,
+                lsb: at as u32,
+                width,
+            };
+            branches.push((
+                vec![int_sig(at, 64)],
+                Body::Write(place, value.clone(), blocking),
+            ));
+        }
+        branches.push((
+            Vec::new(),
+            Body::Write(
+                Place {
+                    wire,
+                    lsb: 0,
+                    width: 0,
+                },
+                Sig::new(),
+                blocking,
+            ),
+        ));
+        self.switch(offset, branches, &[], case);
+    }
+
+    fn written(&mut self, body: &Body, out: &mut BTreeSet<(u32, bool)>) {
+        match body {
+            Body::Write(p, _, blocking) => {
+                if p.width > 0 {
+                    out.insert((p.wire, !*blocking));
+                }
+            }
+            Body::Stmt(s) => self.written_stmt(s, out),
+            Body::Undefined => {}
+        }
+    }
+
+    fn written_stmt(&mut self, s: &Stmt, out: &mut BTreeSet<(u32, bool)>) {
+        match s {
+            Stmt::Assign { lhs, blocking, .. } => {
+                for e in lhs {
+                    let wire = match &e.kind {
+                        ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. }
+                            if signal.instance() == self.id =>
+                        {
+                            self.signal_wire.get(signal.index()).copied()
+                        }
+                        ExprKind::Local(name) => Some(self.local(name, e.width)),
+                        ExprKind::LocalBits { name, lsb, .. } => {
+                            Some(self.local(name, lsb.saturating_add(e.width)))
+                        }
+                        _ => None,
+                    };
+                    if let Some(w) = wire {
+                        out.insert((w, !*blocking));
+                    }
+                }
+            }
+            Stmt::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.written_stmt(then_branch, out);
+                if let Some(e) = else_branch {
+                    self.written_stmt(e, out);
+                }
+            }
+            Stmt::Case { items, default, .. } => {
+                for i in items {
+                    self.written_stmt(&i.body, out);
+                }
+                if let Some(d) = default {
+                    self.written_stmt(d, out);
+                }
+            }
+            Stmt::Block(v) => {
+                for s in v {
+                    self.written_stmt(s, out);
+                }
+            }
+            Stmt::Return(_) => {
+                if let Some(f) = self.func {
+                    out.insert((f.result, false));
+                    out.insert((f.done, false));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// One RTLIL switch. Each variable written in some branch gets a fresh
+    /// wire that every branch assigns, so later statements and the root case
+    /// read the value the switch leaves behind.
+    fn switch(
+        &mut self,
+        sel: Sig,
+        branches: Vec<(Vec<Sig>, Body)>,
+        attrs: &'static [&'static str],
+        case: &mut Case,
+    ) {
+        let mut written = BTreeSet::new();
+        for (_, b) in &branches {
+            self.written(b, &mut written);
+        }
+        let mut temps = Vec::new();
+        for &(wire, nba) in &written {
+            let n = self.fresh();
+            let name = format!("${n}{}", self.wires[wire as usize].name);
+            let width = self.wires[wire as usize].width;
+            temps.push((wire, nba, self.temp(&name, width)));
+        }
+        // As Yosys's own frontend does: each temporary takes the value from
+        // before the switch in the enclosing case, and a branch assigns only
+        // the bits it changes, so unchanged bits stay out of the mux trees.
+        let pre: Vec<Sig> = temps
+            .iter()
+            .map(|(wire, nba, _)| self.current(*wire, *nba))
+            .collect();
+        for ((_, _, tmp), v) in temps.iter().zip(&pre) {
+            case.actions.push((tmp.clone(), v.clone()));
+        }
+        let pre_blk = self.blk.clone();
+        let pre_nba = self.nba.clone();
+        let mut sw = Switch {
+            attrs,
+            sel,
+            cases: Vec::new(),
+        };
+        let mut changed: Vec<Vec<bool>> = temps.iter().map(|t| vec![false; t.2.len()]).collect();
+        for (compare, body) in branches {
+            self.blk = pre_blk.clone();
+            self.nba = pre_nba.clone();
+            let mut c = Case {
+                compare,
+                ..Case::default()
+            };
+            let undefined = matches!(body, Body::Undefined);
+            match body {
+                Body::Stmt(s) => self.stmt(s, &mut c),
+                Body::Write(p, v, blocking) => {
+                    if p.width > 0 {
+                        self.put(p, v, blocking);
+                    }
+                }
+                Body::Undefined => {}
+            }
+            for (((wire, nba, tmp), before), mask) in temps.iter().zip(&pre).zip(&mut changed) {
+                let end = self.current(*wire, *nba);
+                let mut dst = Sig::new();
+                let mut src = Sig::new();
+                for (k, t) in tmp.iter().enumerate() {
+                    let (Some(&e), Some(&b)) = (end.get(k), before.get(k)) else {
+                        continue;
+                    };
+                    let value = if undefined {
+                        mask[k].then_some(X)
+                    } else {
+                        mask[k] |= e != b;
+                        (e != b).then_some(e)
+                    };
+                    if let Some(v) = value {
+                        dst.push(*t);
+                        src.push(v);
+                    }
+                }
+                if !dst.is_empty() {
+                    c.actions.push((dst, src));
+                }
+            }
+            sw.cases.push(c);
+        }
+        self.blk = pre_blk;
+        self.nba = pre_nba;
+        for (wire, nba, tmp) in temps {
+            let map = if nba { &mut self.nba } else { &mut self.blk };
+            map.insert(wire, tmp);
+        }
+        case.switches.push(sw);
+    }
+
+    fn instance(&mut self, child: InstanceId) {
+        let c = &self.design[child];
+        if c.kind == InstanceKind::Interface {
+            self.unsupported(c.span, &format!("interface instance '{}'", c.name));
+            return;
+        }
+        let ty = match c.kind {
+            InstanceKind::Blackbox => ident(&c.definition),
+            _ => match self.names.get(&child) {
+                Some(n) => ident(n),
+                None => return,
+            },
+        };
+        let mut text = format!("  cell {ty} {}\n", ident(&c.name));
+        if c.kind == InstanceKind::Blackbox {
+            for p in c.params.iter().filter(|p| !p.local) {
+                let value = match &p.value {
+                    ParamValue::Value(Value::Logic(v), _) => self.text(&konst(v)),
+                    ParamValue::Value(Value::Str(v), _) => format!("{v:?}"),
+                    _ => continue,
+                };
+                let _ = writeln!(text, "    parameter {} {value}", ident(&p.name));
+            }
+        }
+        for conn in &c.connections {
+            let Some(e) = &conn.expr else { continue };
+            let port = c.ports.iter().find(|p| p.name == conn.port);
+            let width = c
+                .signals
+                .iter()
+                .find(|s| s.name == conn.port)
+                .map_or(e.width, total_width);
+            let output =
+                port.is_some_and(|p| matches!(p.direction, Direction::Out | Direction::InOut));
+            let sig = if output {
+                let mut bits = Vec::new();
+                let mut lhs = Vec::new();
+                flatten_lvalue(e, &mut lhs);
+                for x in lhs.iter().rev() {
+                    match self.target(x) {
+                        Target::Bits(p) => {
+                            bits.extend((p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)))
+                        }
+                        other => {
+                            let w = Self::target_width(&other);
+                            let n = self.fresh();
+                            bits.extend(self.temp(&format!("$unconnected${n}"), w));
+                        }
+                    }
+                }
+                if bits.len() < width as usize {
+                    let n = self.fresh();
+                    let extra = width as usize - bits.len();
+                    bits.extend(self.temp(&format!("$unconnected${n}"), extra as u32));
+                }
+                bits.truncate(width as usize);
+                bits
+            } else {
+                self.value(e, width)
+            };
+            let _ = writeln!(
+                text,
+                "    connect {} {}",
+                ident(&conn.port),
+                self.text(&sig)
+            );
+        }
+        for (port, bits) in self.extra.get(&c.name).into_iter().flatten() {
+            let _ = writeln!(text, "    connect {} {}", ident(port), self.text(bits));
+        }
+        text.push_str("  end\n");
+        self.cells.push_str(&text);
+    }
+}
+
+/// The branch a case with a constant selector and constant labels takes:
+/// the first matching item, or `branches.len()` for the default.
+fn constant_case(sel: &Sig, branches: &[(Vec<Sig>, Body)]) -> Option<usize> {
+    let known = |s: &Sig| s.iter().all(|b| matches!(b, B::C(_)));
+    if !known(sel) || sel.iter().any(|b| matches!(b, B::C(b'x' | b'z'))) {
+        return None;
+    }
+    if !branches.iter().all(|(c, _)| c.iter().all(known)) {
+        return None;
+    }
+    let hit = |label: &Sig| {
+        label
+            .iter()
+            .zip(sel)
+            .all(|(l, s)| *l == B::C(b'-') || l == s)
+    };
+    Some(
+        branches
+            .iter()
+            .position(|(c, _)| c.iter().any(hit))
+            .unwrap_or(branches.len()),
+    )
+}
+
+fn flatten_lvalue(e: &Expr, out: &mut Vec<Expr>) {
+    match &e.kind {
+        ExprKind::Concat(parts) => {
+            for p in parts {
+                flatten_lvalue(p, out);
+            }
+        }
+        _ => out.push(e.clone()),
+    }
+}
+
+fn total_width(s: &verilox_elab::Signal) -> u32 {
+    s.ty.unpacked_sizes()
+        .iter()
+        .fold(s.ty.width(), |w, &n| w.saturating_mul(n))
+        .max(1)
+}

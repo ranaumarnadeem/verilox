@@ -99,6 +99,7 @@ codes! {
     CombLoop => "W-COMB-LOOP", "Combinational loop";
     Undriven => "W-UNDRIVEN", "Signal read but never driven";
     Unused => "N-UNUSED", "Signal driven but never read";
+    RtlilUnsupported => "E-RTLIL-UNSUPPORTED", "Construct the RTLIL output cannot represent";
 }
 
 impl Code {

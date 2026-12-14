@@ -149,6 +149,7 @@ becomes the source of truth and this table is generated from it.
 | `W-COMB-LOOP` | dataflow | Combinational loop |
 | `W-UNDRIVEN` | dataflow | Signal read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
+| `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |
 
 ## Adding a fixture
 

@@ -1,0 +1,68 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: blocking assignments in a combinational process read the value an earlier if or case left
+input_file: tests/fixtures/codegen/rtlil_blocking.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 input 1 \sel
+  wire width 4 input 2 \a
+  wire width 4 input 3 \b
+  wire width 4 output 4 \y
+  wire width 4 output 5 \z
+  wire width 4 \t
+  wire width 4 $1\t
+  wire width 4 $2\t
+  wire width 4 $add$3_Y
+  wire width 4 $xor$4_Y
+  wire width 4 $0\y
+  wire width 4 $0\z
+  wire width 4 $0\t
+  cell $add $add$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $1\t
+    connect \B 4'0001
+    connect \Y $add$3_Y
+  end
+  cell $xor $xor$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $2\t
+    connect \B \a
+    connect \Y $xor$4_Y
+  end
+  process $proc$5
+    assign $1\t \a
+    assign $2\t $1\t
+    assign $0\y $2\t
+    assign $0\z $xor$4_Y
+    assign $0\t $2\t
+    switch \sel [0]
+      case 1'1
+        assign $1\t \b
+      case 
+    end
+    switch \sel
+      case 2'10
+        assign $2\t $add$3_Y
+      case 2'11
+        assign $2\t [0] 1'0
+      case 
+    end
+    sync always
+      update \y $0\y
+      update \z $0\z
+      update \t $0\t
+  end
+end

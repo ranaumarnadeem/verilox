@@ -183,3 +183,23 @@ jobs:
         run: |
           bash scripts/equiv.sh corpus/picorv32/picorv32.v picorv32 normalized
           bash scripts/equiv.sh corpus/picorv32/picorv32.v picorv32 elaborated
+      - name: RTLIL output is equivalent to the source and loads in Yosys
+        run: |
+          for f in blocking register hierarchy; do
+            bash scripts/equiv.sh tests/fixtures/codegen/rtlil_$f.sv top rtlil
+          done
+          target/release/verilox emit --rtlil --top picorv32 corpus/picorv32/picorv32.v > picorv32.il
+          yosys -q -p "read_rtlil picorv32.il; hierarchy -top picorv32; proc; check -assert"
+      - name: Ibex synthesizes in Yosys from its RTLIL
+        run: |
+          I=corpus/ibex
+          PRIM=$I/vendor/lowrisc_ip/ip/prim/rtl
+          libs=()
+          for f in "$PRIM"/*.sv "$I"/vendor/lowrisc_ip/ip/prim_generic/rtl/*.sv; do libs+=(-v "$f"); done
+          srcs=("$I/rtl/ibex_pkg.sv" "$I/rtl/ibex_cheriot_pkg.sv")
+          for f in "$I"/rtl/*.sv; do
+            case $f in *_pkg.sv | *trac*) ;; *) srcs+=("$f") ;; esac
+          done
+          target/release/verilox emit --rtlil --top ibex_top -I "$PRIM" \
+            -I "$I/vendor/lowrisc_ip/dv/sv/dv_utils" "${srcs[@]}" "${libs[@]}" > ibex.il
+          yosys -q -p "read_rtlil ibex.il; hierarchy -check -top ibex_top; proc; check -assert; synth -top ibex_top; check -assert"

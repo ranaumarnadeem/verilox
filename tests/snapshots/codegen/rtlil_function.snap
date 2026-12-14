@@ -1,0 +1,380 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "function calls become processes; a return skips the rest, and equal calls share one process"
+input_file: tests/fixtures/codegen/rtlil_function.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 8 input 1 \a
+  wire width 8 input 2 \b
+  wire width 2 input 3 \mode
+  wire width 8 output 4 \y
+  wire width 8 output 5 \z
+  wire width 4 output 6 \n
+  wire width 2 $fn1\m
+  wire width 8 $fn1\x
+  wire width 8 $fn1\w
+  wire width 8 $fn1\pick
+  wire $fn1\$done
+  wire $eq$2_Y
+  wire width 8 $3$fn1\pick
+  wire $4$fn1\$done
+  wire width 8 $5$fn1\pick
+  wire $6$fn1\$done
+  wire $eq$7_Y
+  wire width 8 $8$fn1\pick
+  wire $9$fn1\$done
+  wire width 8 $10$fn1\pick
+  wire width 8 $xor$11_Y
+  wire width 8 $12$fn1\pick
+  wire $eq$13_Y
+  wire width 8 $14$fn1\pick
+  wire width 8 $not$15_Y
+  wire width 8 $0$fn1\pick
+  wire width 2 $fn17\m
+  wire width 8 $fn17\x
+  wire width 8 $fn17\w
+  wire width 8 $fn17\pick
+  wire $fn17\$done
+  wire $eq$18_Y
+  wire width 8 $19$fn17\pick
+  wire $20$fn17\$done
+  wire width 8 $21$fn17\pick
+  wire $22$fn17\$done
+  wire $eq$23_Y
+  wire width 8 $24$fn17\pick
+  wire $25$fn17\$done
+  wire width 8 $26$fn17\pick
+  wire width 8 $xor$27_Y
+  wire width 8 $28$fn17\pick
+  wire $eq$29_Y
+  wire width 8 $30$fn17\pick
+  wire width 8 $not$31_Y
+  wire width 8 $0$fn17\pick
+  wire width 8 $add$33_Y
+  wire width 8 $0\z
+  wire width 8 $and$35_Y
+  wire width 8 $fn36\v
+  wire width 4 $fn36\ones
+  wire $fn36\$done
+  wire width 4 $add$37_Y
+  wire width 4 $add$38_Y
+  wire width 4 $add$39_Y
+  wire width 4 $add$40_Y
+  wire width 4 $add$41_Y
+  wire width 4 $add$42_Y
+  wire width 4 $add$43_Y
+  wire width 4 $add$44_Y
+  wire width 4 $0$fn36\ones
+  cell $eq $eq$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn1\m
+    connect \B 2'00
+    connect \Y $eq$2_Y
+  end
+  cell $eq $eq$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn1\m
+    connect \B 2'01
+    connect \Y $eq$7_Y
+  end
+  cell $xor $xor$11
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $fn1\x
+    connect \B $fn1\w
+    connect \Y $xor$11_Y
+  end
+  cell $eq $eq$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn1\m
+    connect \B 2'11
+    connect \Y $eq$13_Y
+  end
+  cell $not $not$15
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $10$fn1\pick
+    connect \Y $not$15_Y
+  end
+  cell $eq $eq$18
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn17\m
+    connect \B 2'00
+    connect \Y $eq$18_Y
+  end
+  cell $eq $eq$23
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn17\m
+    connect \B 2'01
+    connect \Y $eq$23_Y
+  end
+  cell $xor $xor$27
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $fn17\x
+    connect \B $fn17\w
+    connect \Y $xor$27_Y
+  end
+  cell $eq $eq$29
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A $fn17\m
+    connect \B 2'11
+    connect \Y $eq$29_Y
+  end
+  cell $not $not$31
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $26$fn17\pick
+    connect \Y $not$31_Y
+  end
+  cell $add $add$33
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $fn17\pick
+    connect \B $fn1\pick
+    connect \Y $add$33_Y
+  end
+  cell $and $and$35
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B \b
+    connect \Y $and$35_Y
+  end
+  cell $add $add$37
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A 4'0000
+    connect \B { 3'000 $fn36\v [0] }
+    connect \Y $add$37_Y
+  end
+  cell $add $add$38
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$37_Y
+    connect \B { 3'000 $fn36\v [1] }
+    connect \Y $add$38_Y
+  end
+  cell $add $add$39
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$38_Y
+    connect \B { 3'000 $fn36\v [2] }
+    connect \Y $add$39_Y
+  end
+  cell $add $add$40
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$39_Y
+    connect \B { 3'000 $fn36\v [3] }
+    connect \Y $add$40_Y
+  end
+  cell $add $add$41
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$40_Y
+    connect \B { 3'000 $fn36\v [4] }
+    connect \Y $add$41_Y
+  end
+  cell $add $add$42
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$41_Y
+    connect \B { 3'000 $fn36\v [5] }
+    connect \Y $add$42_Y
+  end
+  cell $add $add$43
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$42_Y
+    connect \B { 3'000 $fn36\v [6] }
+    connect \Y $add$43_Y
+  end
+  cell $add $add$44
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$43_Y
+    connect \B { 3'000 $fn36\v [7] }
+    connect \Y $add$44_Y
+  end
+  process $proc$16
+    assign $3$fn1\pick 8'xxxxxxxx
+    assign $4$fn1\$done 1'0
+    assign $5$fn1\pick $3$fn1\pick
+    assign $6$fn1\$done $4$fn1\$done
+    assign $10$fn1\pick $5$fn1\pick
+    assign $12$fn1\pick $10$fn1\pick
+    assign $0$fn1\pick $12$fn1\pick
+    switch $eq$2_Y
+      case 1'1
+        assign $3$fn1\pick $fn1\x
+        assign $4$fn1\$done 1'1
+      case 
+    end
+    switch $4$fn1\$done
+      case 1'0
+        assign $8$fn1\pick $3$fn1\pick
+        assign $9$fn1\$done $4$fn1\$done
+        assign $5$fn1\pick $8$fn1\pick
+        assign $6$fn1\$done $9$fn1\$done
+        switch $eq$7_Y
+          case 1'1
+            assign $8$fn1\pick $fn1\w
+            assign $9$fn1\$done 1'1
+          case 
+        end
+      case 
+    end
+    switch $6$fn1\$done
+      case 1'0
+        assign $10$fn1\pick $xor$11_Y
+      case 
+    end
+    switch $6$fn1\$done
+      case 1'0
+        assign $14$fn1\pick $10$fn1\pick
+        assign $12$fn1\pick $14$fn1\pick
+        switch $eq$13_Y
+          case 1'1
+            assign $14$fn1\pick $not$15_Y
+          case 
+        end
+      case 
+    end
+    sync always
+      update $fn1\pick $0$fn1\pick
+  end
+  process $proc$32
+    assign $19$fn17\pick 8'xxxxxxxx
+    assign $20$fn17\$done 1'0
+    assign $21$fn17\pick $19$fn17\pick
+    assign $22$fn17\$done $20$fn17\$done
+    assign $26$fn17\pick $21$fn17\pick
+    assign $28$fn17\pick $26$fn17\pick
+    assign $0$fn17\pick $28$fn17\pick
+    switch $eq$18_Y
+      case 1'1
+        assign $19$fn17\pick $fn17\x
+        assign $20$fn17\$done 1'1
+      case 
+    end
+    switch $20$fn17\$done
+      case 1'0
+        assign $24$fn17\pick $19$fn17\pick
+        assign $25$fn17\$done $20$fn17\$done
+        assign $21$fn17\pick $24$fn17\pick
+        assign $22$fn17\$done $25$fn17\$done
+        switch $eq$23_Y
+          case 1'1
+            assign $24$fn17\pick $fn17\w
+            assign $25$fn17\$done 1'1
+          case 
+        end
+      case 
+    end
+    switch $22$fn17\$done
+      case 1'0
+        assign $26$fn17\pick $xor$27_Y
+      case 
+    end
+    switch $22$fn17\$done
+      case 1'0
+        assign $30$fn17\pick $26$fn17\pick
+        assign $28$fn17\pick $30$fn17\pick
+        switch $eq$29_Y
+          case 1'1
+            assign $30$fn17\pick $not$31_Y
+          case 
+        end
+      case 
+    end
+    sync always
+      update $fn17\pick $0$fn17\pick
+  end
+  process $proc$34
+    assign $0\z $add$33_Y
+    sync always
+      update \z $0\z
+  end
+  process $proc$45
+    assign $0$fn36\ones $add$44_Y
+    sync always
+      update $fn36\ones $0$fn36\ones
+  end
+  connect $fn1\m \mode
+  connect $fn1\x \a
+  connect $fn1\w \b
+  connect \y $fn1\pick
+  connect $fn17\m \mode
+  connect $fn17\x \b
+  connect $fn17\w \a
+  connect $fn36\v $and$35_Y
+  connect \n $fn36\ones
+end

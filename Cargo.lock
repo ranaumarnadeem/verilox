@@ -690,6 +690,8 @@ name = "verilox-codegen"
 version = "0.5.0"
 dependencies = [
  "rowan",
+ "verilox-const",
+ "verilox-diag",
  "verilox-elab",
  "verilox-hir",
  "verilox-span",

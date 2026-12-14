@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Checks that verilox's emitted Verilog is equivalent to its source, with
-# Yosys's equivalence passes (equiv_make, equiv_simple, equiv_induct).
+# Checks that verilox's output is equivalent to its source, with Yosys's
+# equivalence passes (equiv_make, equiv_simple, equiv_induct): emitted
+# Verilog, normalized or elaborated, or the RTLIL of `emit --rtlil`.
 #
-# Usage: scripts/equiv.sh <file.v> <top> [normalized|elaborated]
+# Usage: scripts/equiv.sh <file.v> <top> [normalized|elaborated|rtlil]
 # Env:   VERILOX (default target/release/verilox), YOSYS (default yosys)
 set -euo pipefail
 
-file=${1:?usage: equiv.sh <file.v> <top> [normalized|elaborated]}
-top=${2:?usage: equiv.sh <file.v> <top> [normalized|elaborated]}
+usage="usage: equiv.sh <file.v> <top> [normalized|elaborated|rtlil]"
+file=${1:?$usage}
+top=${2:?$usage}
 mode=${3:-normalized}
 verilox=${VERILOX:-target/release/verilox}
 yosys=${YOSYS:-yosys}
@@ -17,17 +19,24 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 case "$mode" in
-  normalized) "$verilox" emit "$file" >"$work/gate.sv" 2>"$work/verilox.log" ;;
-  elaborated) "$verilox" emit --elaborated --top "$top" "$file" >"$work/gate.sv" 2>"$work/verilox.log" ;;
+  normalized)
+    "$verilox" emit "$file" >"$work/gate.sv" 2>"$work/verilox.log"
+    gate="read_verilog -sv $work/gate.sv" ;;
+  elaborated)
+    "$verilox" emit --elaborated --top "$top" "$file" >"$work/gate.sv" 2>"$work/verilox.log"
+    gate="read_verilog -sv $work/gate.sv" ;;
+  rtlil)
+    "$verilox" emit --rtlil --top "$top" "$file" >"$work/gate.il" 2>"$work/verilox.log"
+    gate="read_rtlil $work/gate.il" ;;
   *) echo "unknown mode '$mode'" >&2; exit 2 ;;
 esac
 
 prepare() {
-  echo "read_verilog -sv $1; prep -top $top; memory_map; opt -full; async2sync;"
+  echo "$1; prep -top $top; memory_map; opt -full; async2sync;"
   echo "rename $top $2; design -stash $2;"
 }
 
-script="$(prepare "$file" gold) $(prepare "$work/gate.sv" gate)
+script="$(prepare "read_verilog -sv $file" gold) $(prepare "$gate" gate)
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
 equiv_make gold gate equiv
