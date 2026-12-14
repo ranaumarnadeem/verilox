@@ -32,7 +32,9 @@ fn run(src: &str) -> String {
     let stream: String = pp.tokens.iter().map(|t| db.text(t.span)).collect();
     let mut out = String::new();
     for strict in [false, true] {
-        let tree = parse(&db, &pp, &ParseOptions { strict });
+        let mut options = ParseOptions::default();
+        options.strict = strict;
+        let tree = parse(&db, &pp, &options);
         assert_eq!(
             tree.original_text(&pp, file),
             src,

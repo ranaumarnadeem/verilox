@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::Code;
-use verilox_hir::ast;
+use verilox_hir::internal as ast;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::elab::{Conn, DeclFrom, Elab};

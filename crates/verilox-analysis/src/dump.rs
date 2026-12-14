@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use verilox_elab::ir::{Edge, ProcessKind};
+use verilox_elab::ir::Edge;
 use verilox_elab::{Design, Direction, SignalId};
 use verilox_span::Span;
 
@@ -16,28 +16,6 @@ fn edge_name(e: Edge) -> &'static str {
         Edge::Neg => "negedge",
         Edge::Both => "edge",
         Edge::Any => "change of",
-    }
-}
-
-fn process_name(k: ProcessKind) -> &'static str {
-    match k {
-        ProcessKind::Continuous => "assign",
-        ProcessKind::Always => "always",
-        ProcessKind::AlwaysComb => "always_comb",
-        ProcessKind::AlwaysFf => "always_ff",
-        ProcessKind::AlwaysLatch => "always_latch",
-        ProcessKind::Initial => "initial",
-        ProcessKind::Final => "final",
-    }
-}
-
-fn kind_name(k: DriverKind) -> &'static str {
-    match k {
-        DriverKind::Comb => "comb",
-        DriverKind::Register => "register",
-        DriverKind::Latch => "latch",
-        DriverKind::Memory => "memory",
-        DriverKind::Initial => "initial",
     }
 }
 
@@ -58,14 +36,17 @@ impl Ctx<'_> {
     fn origin(&self, d: &Driver) -> String {
         match &d.origin {
             Origin::Process { kind, .. } => {
-                format!("{} {}", process_name(*kind), (self.loc)(d.span))
+                format!("{} {}", kind.as_str(), (self.loc)(d.span))
             }
             Origin::PortIn { .. } | Origin::PortOut { .. } => {
                 format!("connection {}", (self.loc)(d.span))
             }
-            Origin::Cell { inst, port } => format!(
+            Origin::Cell {
+                instance: inst,
+                port,
+            } => format!(
                 "cell {}.{port} {}",
-                self.design.instances[*inst].path,
+                self.design[*inst].path,
                 (self.loc)(d.span)
             ),
             Origin::MemoryWrite => String::new(),
@@ -91,11 +72,11 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
     let cx = Ctx { design, loc };
     let mut out = String::from("-- signals --\n");
     for id in design.preorder() {
-        let inst = &design.instances[id];
+        let inst = &design[id];
         for index in 0..inst.signals.len() {
-            let sig = SignalId { inst: id, index };
+            let sig = SignalId::new(id, index);
             let drivers: Vec<&Driver> = df.drivers_of(sig).collect();
-            let readers: BTreeSet<SignalId> = df.readers_of(sig).map(|d| d.sig).collect();
+            let readers: BTreeSet<SignalId> = df.readers_of(sig).map(|d| d.signal).collect();
             if drivers.is_empty() && readers.is_empty() && !df.is_event(sig) {
                 continue;
             }
@@ -107,7 +88,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                     let n = signal_name(design, sig, d.lsb, d.width);
                     format!("{} ", &n[cx.sig(sig).len()..])
                 };
-                let mut parts = vec![kind_name(d.kind).to_string()];
+                let mut parts = vec![d.kind.as_str().to_string()];
                 let origin = cx.origin(d);
                 if !origin.is_empty() {
                     parts.push(origin);
@@ -137,14 +118,14 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             if let Some(rs) = &r.async_reset {
                 parts.push(format!(
                     "async reset when {} to {}",
-                    cx.node(&rs.cond),
+                    cx.node(&rs.when),
                     cx.node(&rs.value)
                 ));
             }
             if let Some(rs) = &r.sync_reset {
                 parts.push(format!(
                     "sync reset when {} to {}",
-                    cx.node(&rs.cond),
+                    cx.node(&rs.when),
                     cx.node(&rs.value)
                 ));
             }
@@ -156,7 +137,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             let _ = writeln!(
                 out,
                 "{}: {}",
-                signal_name(design, d.sig, d.lsb, d.width),
+                signal_name(design, d.signal, d.lsb, d.width),
                 parts.join(", ")
             );
         }
@@ -169,7 +150,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             let _ = writeln!(
                 out,
                 "{}: {}{note}",
-                signal_name(design, d.sig, d.lsb, d.width),
+                signal_name(design, d.signal, d.lsb, d.width),
                 cx.node(&d.value)
             );
         }
@@ -177,9 +158,9 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
     if !df.memories.is_empty() {
         out.push_str("-- memories --\n");
         for m in &df.memories {
-            let s = &design.instances[m.sig.inst].signals[m.sig.index];
+            let s = &design[m.signal.instance()].signals[m.signal.index()];
             let depth: u32 = s.ty.unpacked_sizes().iter().product();
-            let _ = writeln!(out, "{}: {depth} x {}", cx.sig(m.sig), s.ty.width());
+            let _ = writeln!(out, "{}: {depth} x {}", cx.sig(m.signal), s.ty.width());
             for w in &m.writes {
                 let mut parts = Vec::new();
                 if let Some((c, e)) = w.clock {
@@ -189,7 +170,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                     let en: Vec<String> = w.enables.iter().map(|e| cx.node(e)).collect();
                     parts.push(format!("enable {}", en.join(" && ")));
                 }
-                parts.push(format!("address {}", cx.node(&w.addr)));
+                parts.push(format!("address {}", cx.node(&w.address)));
                 parts.push(format!("data {}", cx.node(&w.data)));
                 let _ = writeln!(out, "  write: {}", parts.join(", "));
             }
@@ -202,8 +183,8 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                 let _ = writeln!(
                     out,
                     "  read: address {} to {}, {mode}",
-                    cx.node(&r.addr),
-                    cx.sig(r.dest)
+                    cx.node(&r.address),
+                    cx.sig(r.target)
                 );
             }
         }
@@ -224,7 +205,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             let _ = writeln!(
                 out,
                 "{} = {}",
-                signal_name(design, d.sig, d.lsb, d.width),
+                signal_name(design, d.signal, d.lsb, d.width),
                 cx.node(&d.value)
             );
         }
@@ -236,19 +217,19 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             let _ = writeln!(
                 out,
                 "{} <- {}",
-                signal_name(design, d.sig, d.lsb, d.width),
+                signal_name(design, d.signal, d.lsb, d.width),
                 cx.node(&d.value)
             );
         }
     }
     let mut cones = String::new();
     for &top in &design.tops {
-        let inst = &design.instances[top];
+        let inst = &design[top];
         for p in &inst.ports {
             let Some(index) = inst.signals.iter().position(|s| s.name == p.name) else {
                 continue;
             };
-            let sig = SignalId { inst: top, index };
+            let sig = SignalId::new(top, index);
             if p.direction == Direction::In {
                 let sinks = df.fan_out(design, sig);
                 let _ = writeln!(cones, "fan-out of {}: {}", cx.sig(sig), cx.list(&sinks));
@@ -257,10 +238,7 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                 let via = if cells.is_empty() {
                     String::new()
                 } else {
-                    let names: Vec<&str> = cells
-                        .iter()
-                        .map(|c| design.instances[*c].path.as_str())
-                        .collect();
+                    let names: Vec<&str> = cells.iter().map(|c| design[*c].path.as_str()).collect();
                     format!(" via {}", names.join(", "))
                 };
                 let _ = writeln!(
@@ -280,9 +258,9 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
 }
 
 fn signal_width(design: &Design, sig: SignalId) -> u32 {
-    design.instances[sig.inst]
+    design[sig.instance()]
         .signals
-        .get(sig.index)
+        .get(sig.index())
         .map(|s| {
             s.ty.unpacked_sizes()
                 .iter()

@@ -36,6 +36,7 @@ pub type SyntaxElement = rowan::SyntaxElement<Verilog>;
 
 /// Parser settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ParseOptions {
     /// Report verification constructs as errors instead of skipping them.
     pub strict: bool,
@@ -44,6 +45,7 @@ pub struct ParseOptions {
 /// A lossless syntax tree over a preprocessed token stream, with the
 /// parser's diagnostics.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Parse {
     green: GreenNode,
     /// Syntax errors, notes on kept non-synthesizable constructs and

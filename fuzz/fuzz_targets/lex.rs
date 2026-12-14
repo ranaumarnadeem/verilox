@@ -3,7 +3,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use verilox_span::SourceDb;
-use verilox_syntax::{lex, KeywordVersion};
+use verilox_syntax::internal::lex;
+use verilox_syntax::KeywordVersion;
 
 fuzz_target!(|data: &[u8]| {
     let src = String::from_utf8_lossy(data);

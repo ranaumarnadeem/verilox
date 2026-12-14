@@ -24,6 +24,7 @@ behavior that the LRM does not define (recovery, skipping, analysis output).
 | L9 | Corpus | real designs parse and elaborate with zero errors | zero diagnostics | `tests/corpus.rs` | every push (small), nightly (large) |
 | L10 | Fuzzing | no panics, hangs or exponential blowups | crash-free | `fuzz/` | manual, before releases |
 | L11 | Benchmarks | performance vs Pyverilog and vs ourselves | recorded baselines | `bench/` | per release |
+| L12 | API compatibility | the public API, Python stub and JSON keys did not break | entry-point signatures, `Send`/`Sync` checks, `tests/json-keys.txt`, stubtest, cargo-semver-checks against the latest release tag | `crates/verilox/tests/api.rs`, `tests/json_keys.rs`, CI | every push |
 
 A snapshot (L4) only proves the output **did not change**. Correctness comes
 from reviewing the first snapshot by hand and from the independent oracles:

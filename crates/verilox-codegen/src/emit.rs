@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{HashMap, HashSet};
 
-use verilox_hir::ast;
+use verilox_hir::internal as ast;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::printer::{layout, Printer, Tok};

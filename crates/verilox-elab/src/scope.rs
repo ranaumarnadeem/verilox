@@ -80,6 +80,7 @@ impl Env {
 
 /// A modport with its members.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Modport {
     /// Modport name.
     pub name: String,

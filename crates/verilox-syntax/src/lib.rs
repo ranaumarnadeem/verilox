@@ -13,8 +13,14 @@ pub use cst::{
 };
 pub use keywords::KeywordVersion;
 pub use kind::SyntaxKind;
-pub use lexer::{is_directive_name, lex, Lexed, Lexer, Token};
 pub use preprocess::{
-    preprocess, Define, Event, EventKind, Expansion, ExpansionId, Options, PpToken, Preprocessed,
-    Role, TimeUnit, TimeValue,
+    preprocess, Define, Event, EventKind, Expansion, ExpansionId, Options, Preprocessed, TimeUnit,
+    TimeValue,
 };
+
+/// Items that sibling crates and tests use. Not part of the API.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::lexer::{lex, Lexed, Lexer, Token};
+    pub use crate::preprocess::{PpToken, Role};
+}

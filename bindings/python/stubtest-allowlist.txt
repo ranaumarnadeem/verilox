@@ -1,2 +1,0 @@
-# The extension module inside the wheel's package; the package re-exports it.
-verilox.verilox

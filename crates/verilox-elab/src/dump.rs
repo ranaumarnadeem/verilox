@@ -4,15 +4,7 @@ use std::fmt::Write;
 
 use serde_json::{json, Map, Value as Json};
 
-use crate::{Design, Direction, Instance, InstanceKind, ParamValue, SignalKind};
-
-fn kind_name(k: InstanceKind) -> &'static str {
-    match k {
-        InstanceKind::Module => "module",
-        InstanceKind::Interface => "interface",
-        InstanceKind::Blackbox => "blackbox",
-    }
-}
+use crate::{Design, Direction, Instance, InstanceKind, ParamValue};
 
 fn param_text(v: &ParamValue) -> String {
     match v {
@@ -36,7 +28,7 @@ fn instance_text(out: &mut String, inst: &Instance) {
         out,
         "{} ({} {})",
         inst.path,
-        kind_name(inst.kind),
+        inst.kind.as_str(),
         inst.definition
     );
     for p in &inst.params {
@@ -71,10 +63,7 @@ fn instance_text(out: &mut String, inst: &Instance) {
         let _ = writeln!(out, "  scope {}", s.name);
     }
     for s in &inst.signals {
-        let kind = match s.kind {
-            SignalKind::Net => "net",
-            SignalKind::Var => "var",
-        };
+        let kind = s.kind.as_str();
         let mut line = format!(
             "  {kind} {}: {} width {}",
             s.name,
@@ -125,8 +114,8 @@ pub fn to_text(design: &Design) -> String {
     out
 }
 
-/// The hierarchy as JSON in the schema of the slang references
-/// (`tests/reference/README.md`).
+/// The hierarchy as JSON, format `verilox-elab`, schema version 1, as the
+/// guide's JSON chapter describes.
 pub fn to_json(design: &Design) -> String {
     let mut insts: Vec<&Instance> = design.instances.iter().map(|(_, i)| i).collect();
     insts.sort_by(|a, b| a.path.cmp(&b.path));
@@ -136,7 +125,7 @@ pub fn to_json(design: &Design) -> String {
             let mut obj = Map::new();
             obj.insert("path".into(), json!(inst.path));
             obj.insert("definition".into(), json!(inst.definition));
-            obj.insert("kind".into(), json!(kind_name(inst.kind)));
+            obj.insert("kind".into(), json!(inst.kind.as_str()));
             if inst.kind == InstanceKind::Blackbox {
                 return Json::Object(obj);
             }
@@ -170,13 +159,7 @@ pub fn to_json(design: &Design) -> String {
                         .map(|s| {
                             let mut o = Map::new();
                             o.insert("name".into(), json!(s.name));
-                            o.insert(
-                                "kind".into(),
-                                json!(match s.kind {
-                                    SignalKind::Net => "net",
-                                    SignalKind::Var => "var",
-                                }),
-                            );
+                            o.insert("kind".into(), json!(s.kind.as_str()));
                             o.insert("type".into(), json!(s.ty.display()));
                             o.insert("width".into(), json!(s.ty.width()));
                             o.insert("signed".into(), json!(s.ty.signed));
@@ -198,6 +181,7 @@ pub fn to_json(design: &Design) -> String {
         .map(|&id| design.instances[id].path.as_str())
         .collect();
     let doc = json!({
+        "format": "verilox-elab",
         "schema": 1,
         "tops": tops,
         "instances": instances,

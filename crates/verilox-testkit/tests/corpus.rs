@@ -37,10 +37,8 @@ fn parse_errors(path: &Path, include_dirs: &[PathBuf]) -> Vec<String> {
     let Ok(file) = db.load(path) else {
         return vec![format!("cannot read {}", path.display())];
     };
-    let options = Options {
-        include_dirs: include_dirs.to_vec(),
-        ..Options::default()
-    };
+    let mut options = Options::default();
+    options.include_dirs = include_dirs.to_vec();
     let pp = preprocess(&mut db, file, &options);
     let tree = parse(&db, &pp, &ParseOptions::default());
     assert_eq!(
@@ -85,10 +83,8 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
             Err(_) => errors.push(format!("cannot read {}", path.display())),
         }
     }
-    let options = Options {
-        include_dirs: d.include_dirs.clone(),
-        ..Options::default()
-    };
+    let mut options = Options::default();
+    options.include_dirs = d.include_dirs.clone();
     let pps: Vec<_> = files
         .iter()
         .map(|&(f, _)| preprocess(&mut db, f, &options))
@@ -108,14 +104,10 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
         })
         .collect();
     let lib = Library::build(&inputs);
-    let design = verilox_elab::elaborate(
-        &lib,
-        &verilox_elab::Options {
-            tops: d.tops.clone(),
-            blackbox_unknown: d.blackbox_unknown,
-            max_instances: None,
-        },
-    );
+    let mut elab_options = verilox_elab::Options::default();
+    elab_options.tops.clone_from(&d.tops);
+    elab_options.blackbox_unknown = d.blackbox_unknown;
+    let design = verilox_elab::elaborate(&lib, &elab_options);
     let all: Vec<&Diagnostic> = pps
         .iter()
         .flat_map(|p| &p.diagnostics)
@@ -134,7 +126,8 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
             .filter(|d| d.severity() != Severity::Note)
             .map(|d| d.render(&db)),
     );
-    (errors, design.instances.len())
+    let instances = design.instances().len();
+    (errors, instances)
 }
 
 fn sorted_files(dir: &Path, ext: &str) -> Vec<PathBuf> {

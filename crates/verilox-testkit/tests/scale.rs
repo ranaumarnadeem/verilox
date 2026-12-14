@@ -26,22 +26,14 @@ fn run_chain(n: usize) {
         parse: &tree,
         library: false,
     }]);
-    let design = verilox_elab::elaborate(
-        &lib,
-        &verilox_elab::Options {
-            tops: vec!["top".into()],
-            blackbox_unknown: false,
-            max_instances: None,
-        },
-    );
+    let mut options = verilox_elab::Options::default();
+    options.tops = vec!["top".into()];
+    let design = verilox_elab::elaborate(&lib, &options);
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let df = verilox_analysis::analyze(&design);
     assert_eq!(
-        df.drivers_of(verilox_elab::SignalId {
-            inst: design.tops[0],
-            index: 1,
-        })
-        .count(),
+        df.drivers_of(verilox_elab::SignalId::new(design.tops[0], 1))
+            .count(),
         1
     );
     assert!(!verilox_codegen::emit(&tree.syntax()).is_empty());
@@ -98,7 +90,7 @@ fn many_declarations_in_one_module() {
     }]);
     let design = verilox_elab::elaborate(&lib, &verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
-    assert_eq!(design.instances[design.tops[0]].signals.len(), n + 2);
+    assert_eq!(design[design.tops[0]].signals.len(), n + 2);
 }
 
 fn elaborate_text(text: String, options: verilox_elab::Options) -> verilox_elab::Design {
@@ -132,13 +124,15 @@ endmodule
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let top = design.tops[0];
-    let sig = |name: &str| verilox_elab::SignalId {
-        inst: top,
-        index: design.instances[top]
-            .signals
-            .iter()
-            .position(|s| s.name == name)
-            .unwrap(),
+    let sig = |name: &str| {
+        verilox_elab::SignalId::new(
+            top,
+            design[top]
+                .signals
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap(),
+        )
     };
     let df = verilox_analysis::analyze(&design);
     let (sources, _) = df.fan_in(sig("y"));
@@ -151,7 +145,11 @@ fn loops(s: &verilox_elab::ir::Stmt) -> usize {
     match s {
         Stmt::Loop(b) => 1 + loops(b),
         Stmt::Block(v) => v.iter().map(loops).sum(),
-        Stmt::If { then, els, .. } => loops(then) + els.as_deref().map_or(0, loops),
+        Stmt::If {
+            then_branch: then,
+            else_branch: els,
+            ..
+        } => loops(then) + els.as_deref().map_or(0, loops),
         Stmt::Case { items, default, .. } => {
             items.iter().map(|i| loops(&i.body)).sum::<usize>()
                 + default.as_deref().map_or(0, loops)
@@ -171,7 +169,7 @@ endmodule
 ";
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
-    let top = &design.instances[design.tops[0]];
+    let top = &design[design.tops[0]];
     assert_eq!(loops(&top.processes[0].body), 0);
 }
 
@@ -190,18 +188,15 @@ endmodule
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let top = design.tops[0];
-    assert_eq!(loops(&design.instances[top].processes[0].body), 3);
+    assert_eq!(loops(&design[top].processes[0].body), 3);
     let index = |name: &str| {
-        design.instances[top]
+        design[top]
             .signals
             .iter()
             .position(|s| s.name == name)
             .unwrap()
     };
-    let sig = |name: &str| verilox_elab::SignalId {
-        inst: top,
-        index: index(name),
-    };
+    let sig = |name: &str| verilox_elab::SignalId::new(top, index(name));
     let df = verilox_analysis::analyze(&design);
     let (sources, _) = df.fan_in(sig("y"));
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("a")]);
@@ -220,7 +215,7 @@ endmodule
 ";
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
-    let top = &design.instances[design.tops[0]];
+    let top = &design[design.tops[0]];
     assert_eq!(top.processes.len(), 1000);
     assert!(top.processes.iter().all(|p| loops(&p.body) == 1));
 }
@@ -240,7 +235,7 @@ endmodule
 ";
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
-    let top = &design.instances[design.tops[0]];
+    let top = &design[design.tops[0]];
     assert_eq!(top.processes.len(), 64);
     let rolled: Vec<usize> = top.processes.iter().map(|p| loops(&p.body)).collect();
     assert_eq!(rolled[0], 0);
@@ -272,7 +267,7 @@ endmodule
 ";
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert_eq!(codes(&design), ["E-ELAB-LIMIT", "E-ELAB-LIMIT"]);
-    assert_eq!(design.instances.len(), 65);
+    assert_eq!(design.instances().len(), 65);
 }
 
 #[test]
@@ -312,11 +307,11 @@ endmodule
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let df = verilox_analysis::analyze(&design);
-    let name = |s: verilox_elab::SignalId| design.instances[s.inst].signals[s.index].name.clone();
+    let name = |s: verilox_elab::SignalId| design[s.instance()].signals[s.index()].name.clone();
     assert_eq!(df.memories.len(), 1000);
     for m in &df.memories {
-        let reads: Vec<String> = m.reads.iter().map(|r| name(r.dest)).collect();
-        assert_eq!(reads, [name(m.sig).replace(".mem", ".r")]);
+        let reads: Vec<String> = m.reads.iter().map(|r| name(r.target)).collect();
+        assert_eq!(reads, [name(m.signal).replace(".mem", ".r")]);
     }
 }
 
@@ -337,13 +332,13 @@ endmodule
     let design = elaborate_text(text, verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let top = design.tops[0];
-    let names: Vec<&str> = design.instances[top]
+    let names: Vec<&str> = design[top]
         .signals
         .iter()
         .map(|s| s.name.as_str())
         .collect();
     assert_eq!(names, ["s", "a", "b", "y"]);
-    let sig = |index| verilox_elab::SignalId { inst: top, index };
+    let sig = |index| verilox_elab::SignalId::new(top, index);
     let df = verilox_analysis::analyze(&design);
     assert_eq!(df.drivers_of(sig(3)).count(), 1);
     let (sources, _) = df.fan_in(sig(3));
@@ -378,7 +373,7 @@ endmodule
     let design = elaborate_text(text, verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
     let top = design.tops[0];
-    let sig = |index| verilox_elab::SignalId { inst: top, index };
+    let sig = |index| verilox_elab::SignalId::new(top, index);
     let df = verilox_analysis::analyze(&design);
     let (sources, _) = df.fan_in(sig(2));
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig(0), sig(1)]);
@@ -412,7 +407,7 @@ endmodule
 ";
     let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
     assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
-    let signals = &design.instances[design.tops[0]].signals;
+    let signals = &design[design.tops[0]].signals;
     assert!(signals.iter().any(|s| s.name == "g[4999].genblk1[0].t"));
 }
 
@@ -426,13 +421,11 @@ fn nested_generate_loops_share_the_instance_budget() {
   end
 endmodule
 ";
-    let options = verilox_elab::Options {
-        max_instances: Some(5000),
-        ..verilox_elab::Options::default()
-    };
+    let mut options = verilox_elab::Options::default();
+    options.max_instances = Some(5000);
     let design = elaborate_text(text.to_string(), options);
     assert_eq!(codes(&design), ["E-ELAB-LIMIT"]);
-    assert!(design.instances[design.tops[0]].signals.len() < 5000);
+    assert!(design[design.tops[0]].signals.len() < 5000);
 }
 
 #[test]
@@ -443,13 +436,11 @@ fn instance_budget_stops_elaboration_with_one_error() {
         text.push_str(&format!("  leaf u{i} [99:0] (.a(a));\n"));
     }
     text.push_str("endmodule\n");
-    let options = verilox_elab::Options {
-        max_instances: Some(1000),
-        ..verilox_elab::Options::default()
-    };
+    let mut options = verilox_elab::Options::default();
+    options.max_instances = Some(1000);
     let design = elaborate_text(text, options);
     assert_eq!(codes(&design), ["E-ELAB-LIMIT"]);
-    assert!(design.instances.len() <= 1000);
+    assert!(design.instances().len() <= 1000);
 }
 
 #[test]

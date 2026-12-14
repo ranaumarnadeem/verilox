@@ -5,25 +5,35 @@ The `verilox` crate re-exports the stage crates (`syntax`, `hir`, `elab`,
 preprocessing, parsing and elaboration over a set of files:
 
 ```rust,ignore
-let compiled = verilox::compile(&verilox::Sources {
-    files: vec!["design.sv".into()],
-    tops: vec!["top".into()],
-    ..verilox::Sources::default()
-})?;
+let mut sources = verilox::Sources::default();
+sources.files = vec!["design.sv".into()];
+sources.tops = vec!["top".into()];
+let compiled = verilox::compile(&sources)?;
 for d in &compiled.diagnostics {
     eprintln!("{}", d.render(&compiled.db));
 }
 ```
 
+Option structs such as `Sources` start from `Default` and gain fields in
+later releases, so set their fields one by one. `compile` fails with a
+`CompileError` only when a file cannot be read; errors in the design are
+diagnostics.
+
 `Compiled` holds the source database (for rendering diagnostics), the
 library of definitions with their syntax trees, the elaborated `Design` and
-every diagnostic. Instances live in an arena and are addressed by
-`InstanceId`; signals by `SignalId` (instance and index).
+every diagnostic. Index a `Design` with an `InstanceId` for an instance, or
+walk them all with `Design::instances`; a `SignalId` names an instance and
+the index of one of its signals. Both IDs are valid only for the design
+that produced them.
+
+Enums that grow as the language coverage does, and structs the library
+fills in, are `#[non_exhaustive]`: match them with a `_` arm and read their
+fields. See [Stability](stability.md) for what the API promises.
 
 ## Instance tree
 
 ```rust,ignore
-{{#include ../../crates/verilox/examples/hierarchy.rs:10:}}
+{{#include ../../crates/verilox/examples/hierarchy.rs:9:}}
 ```
 
 ## What drives a signal

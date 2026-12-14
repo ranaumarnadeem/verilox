@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog
+//!
+//! # Stability
+//!
+//! verilox follows semantic versioning on four surfaces: the Rust API
+//! reachable from this crate, the Python names declared in the package's
+//! type stub, the JSON documents under their `format` and `schema` keys, and
+//! the diagnostic codes.
+//! Items hidden from this documentation are not part of the API. Neither
+//! are diagnostic message wording, the text and DOT renderings, or
+//! performance. Constructs modeled as [`elab::ir::ExprKind::Opaque`] or
+//! [`analysis::Node::Unknown`] may get dedicated variants in any release.
 
+use std::fmt;
 use std::path::PathBuf;
 
 pub use verilox_analysis as analysis;
@@ -16,8 +28,9 @@ use verilox_diag::Diagnostic;
 use verilox_span::SourceDb;
 use verilox_syntax::{KeywordVersion, Options, ParseOptions};
 
-/// What to compile.
+/// What to compile. Start from `Sources::default()` and set fields.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct Sources {
     /// Source files, in order.
     pub files: Vec<PathBuf>,
@@ -39,6 +52,7 @@ pub struct Sources {
 }
 
 /// A compiled design with everything needed to inspect and report on it.
+#[non_exhaustive]
 pub struct Compiled {
     /// The source files and their text.
     pub db: SourceDb,
@@ -62,9 +76,34 @@ impl Compiled {
     }
 }
 
+/// Why [`compile`] could not run. Errors in the design are diagnostics
+/// instead.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CompileError {
+    /// A source or library file could not be read.
+    #[non_exhaustive]
+    Read {
+        /// The file.
+        path: PathBuf,
+        /// Why it could not be read; the message includes it.
+        source: std::io::Error,
+    },
+}
+
+impl fmt::Display for CompileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CompileError::Read { path, source } => write!(f, "{}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for CompileError {}
+
 /// Preprocesses, parses and elaborates `sources`. Errors in the design are
 /// diagnostics; only unreadable files are an `Err`.
-pub fn compile(sources: &Sources) -> Result<Compiled, String> {
+pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
     let mut db = SourceDb::new();
     let mut files = Vec::new();
     for (path, library) in sources
@@ -73,23 +112,22 @@ pub fn compile(sources: &Sources) -> Result<Compiled, String> {
         .map(|p| (p, false))
         .chain(sources.libraries.iter().map(|p| (p, true)))
     {
-        let id = db
-            .load(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let id = db.load(path).map_err(|source| CompileError::Read {
+            path: path.clone(),
+            source,
+        })?;
         files.push((id, library));
     }
-    let options = Options {
-        defines: sources.defines.clone(),
-        include_dirs: sources.include_dirs.clone(),
-        keyword_version: sources.keywords,
-    };
+    let mut options = Options::default();
+    options.defines.clone_from(&sources.defines);
+    options.include_dirs.clone_from(&sources.include_dirs);
+    options.keyword_version = sources.keywords;
     let pps: Vec<_> = files
         .iter()
         .map(|&(f, _)| syntax::preprocess(&mut db, f, &options))
         .collect();
-    let parse_options = ParseOptions {
-        strict: sources.strict,
-    };
+    let mut parse_options = ParseOptions::default();
+    parse_options.strict = sources.strict;
     let trees: Vec<_> = pps
         .iter()
         .map(|pp| syntax::parse(&db, pp, &parse_options))
@@ -105,14 +143,10 @@ pub fn compile(sources: &Sources) -> Result<Compiled, String> {
         })
         .collect();
     let library = hir::Library::build(&inputs);
-    let design = elab::elaborate(
-        &library,
-        &elab::Options {
-            tops: sources.tops.clone(),
-            blackbox_unknown: sources.blackbox_unknown,
-            max_instances: None,
-        },
-    );
+    let mut elab_options = elab::Options::default();
+    elab_options.tops.clone_from(&sources.tops);
+    elab_options.blackbox_unknown = sources.blackbox_unknown;
+    let design = elab::elaborate(&library, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()
         .flat_map(|p| p.diagnostics.iter().cloned())

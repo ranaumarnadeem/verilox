@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! HIR: definitions of a compilation, and typed access to their syntax
 
-pub mod ast;
+mod ast;
+
+/// Helpers over syntax nodes that sibling crates use. Not part of the API.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::ast::*;
+}
 
 use std::collections::HashMap;
 
@@ -10,6 +16,7 @@ use verilox_syntax::{EventKind, Parse, Preprocessed, SyntaxKind, SyntaxNode, Syn
 
 /// Kind of a design unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DefKind {
     /// `module` or `macromodule`.
     Module,
@@ -23,6 +30,7 @@ pub enum DefKind {
 
 /// A module, interface, primitive or package declaration.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Definition {
     /// Declared name.
     pub name: String,

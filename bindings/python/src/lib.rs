@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use pyo3::exceptions::{PyKeyError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use verilox::analysis::{self, DriverKind, Node, Origin};
+use verilox::analysis::{self, Node, Origin};
 use verilox::diag::Severity;
 use verilox::elab::ir::Edge;
-use verilox::elab::{self, Direction, InstanceKind, ParamValue, SignalId, SignalKind};
+use verilox::elab::{self, Direction, SignalId};
 use verilox::span::{SourceDb, Span};
 use verilox::syntax::{Define, KeywordVersion};
 use verilox::value::LogicVec;
@@ -165,10 +165,7 @@ fn signal(inst: &elab::Instance, s: &elab::Signal) -> Signal {
     Signal {
         name: s.name.clone(),
         path: format!("{}.{}", inst.path, s.name),
-        kind: match s.kind {
-            SignalKind::Net => "net",
-            SignalKind::Var => "var",
-        },
+        kind: s.kind.as_str(),
         r#type: s.ty.display(),
         width: total_width(&s.ty),
         signed: s.ty.signed,
@@ -176,21 +173,17 @@ fn signal(inst: &elab::Instance, s: &elab::Signal) -> Signal {
 }
 
 fn instance(design: &elab::Design, id: elab::InstanceId) -> Instance {
-    let inst = &design.instances[id];
+    let inst = &design[id];
     Instance {
         path: inst.path.clone(),
         name: inst.name.clone(),
         definition: inst.definition.clone(),
-        kind: match inst.kind {
-            InstanceKind::Module => "module",
-            InstanceKind::Interface => "interface",
-            InstanceKind::Blackbox => "blackbox",
-        },
-        parent: inst.parent.map(|p| design.instances[p].path.clone()),
+        kind: inst.kind.as_str(),
+        parent: inst.parent.map(|p| design[p].path.clone()),
         children: inst
             .children
             .iter()
-            .map(|c| design.instances[*c].path.clone())
+            .map(|c| design[*c].path.clone())
             .collect(),
         ports: inst
             .ports
@@ -211,18 +204,13 @@ fn instance(design: &elab::Design, id: elab::InstanceId) -> Instance {
         params: inst
             .params
             .iter()
-            .map(|p| {
-                let v = match &p.value {
-                    ParamValue::Value(v, _) => v.display(),
-                    ParamValue::Type(t) => t.display(),
-                };
-                (p.name.clone(), v, p.local)
-            })
+            .map(|p| (p.name.clone(), p.value.display(), p.local))
             .collect(),
     }
 }
 
-/// A preprocessed, parsed and elaborated design.
+/// A preprocessed, parsed and elaborated design. Use it, and the dataflow
+/// made from it, on the thread that compiled it.
 #[pyclass(module = "verilox", unsendable)]
 struct Design {
     c: verilox::Compiled,
@@ -234,11 +222,11 @@ impl Design {
         let index = self.by_path.get_or_init(|| {
             let d = &self.c.design;
             let mut m = HashMap::new();
-            for (id, inst) in d.instances.iter() {
+            for (id, inst) in d.instances() {
                 for (index, s) in inst.signals.iter().enumerate() {
                     m.insert(
                         format!("{}.{}", inst.path, s.name),
-                        SignalId { inst: id, index },
+                        SignalId::new(id, index),
                     );
                 }
             }
@@ -281,10 +269,7 @@ impl Design {
     #[getter]
     fn tops(&self) -> Vec<String> {
         let d = &self.c.design;
-        d.tops
-            .iter()
-            .map(|t| d.instances[*t].path.clone())
-            .collect()
+        d.tops.iter().map(|t| d[*t].path.clone()).collect()
     }
 
     /// Every instance, parents before children.
@@ -302,9 +287,9 @@ impl Design {
     /// The signal at a hierarchical path, such as `top.u0.y`.
     fn signal(&self, path: &str) -> PyResult<Signal> {
         let id = self.signal_id(path)?;
-        let inst = &self.c.design.instances[id.inst];
+        let inst = &self.c.design[id.instance()];
         inst.signals
-            .get(id.index)
+            .get(id.index())
             .map(|s| signal(inst, s))
             .ok_or_else(|| PyKeyError::new_err(path.to_string()))
     }
@@ -353,7 +338,7 @@ impl Design {
 #[pyclass(module = "verilox", frozen, get_all)]
 #[derive(Clone)]
 struct Driver {
-    target: String,
+    signal: String,
     kind: &'static str,
     origin: &'static str,
     value: String,
@@ -362,7 +347,7 @@ struct Driver {
 #[pymethods]
 impl Driver {
     fn __repr__(&self) -> String {
-        format!("<Driver {} <- {}>", self.target, self.value)
+        format!("<Driver {} <- {}>", self.signal, self.value)
     }
 }
 
@@ -460,20 +445,15 @@ impl Dataflow {
             .df
             .drivers_of(sig)
             .map(|x| Driver {
-                target: analysis::signal_name(design, x.sig, x.lsb, x.width),
-                kind: match x.kind {
-                    DriverKind::Comb => "comb",
-                    DriverKind::Register => "register",
-                    DriverKind::Latch => "latch",
-                    DriverKind::Memory => "memory",
-                    DriverKind::Initial => "initial",
-                },
+                signal: analysis::signal_name(design, x.signal, x.lsb, x.width),
+                kind: x.kind.as_str(),
                 origin: match x.origin {
                     Origin::Process { .. } => "process",
                     Origin::PortIn { .. } | Origin::PortOut { .. } => "connection",
                     Origin::Cell { .. } => "cell",
                     Origin::MemoryWrite => "memory",
                     Origin::External => "input",
+                    _ => "other",
                 },
                 value: text(design, &x.value),
             })
@@ -512,7 +492,7 @@ impl Dataflow {
         let design = &d.c.design;
         let reset = |r: &Option<analysis::Reset>| {
             r.as_ref()
-                .map(|r| (text(design, &r.cond), text(design, &r.value)))
+                .map(|r| (text(design, &r.when), text(design, &r.value)))
         };
         self.df
             .registers
@@ -520,7 +500,7 @@ impl Dataflow {
             .map(|r| {
                 let drv = &self.df.drivers[r.driver];
                 Register {
-                    signal: analysis::signal_name(design, drv.sig, drv.lsb, drv.width),
+                    signal: analysis::signal_name(design, drv.signal, drv.lsb, drv.width),
                     clock: r
                         .clock
                         .map(|(c, _)| analysis::signal_name(design, c, 0, u32::MAX)),
@@ -548,16 +528,16 @@ impl Dataflow {
             .map(|m| {
                 let state = |v: &LogicVec| m.state_name(design, v);
                 StateMachine {
-                    signal: analysis::signal_name(design, m.state, 0, u32::MAX),
+                    signal: analysis::signal_name(design, m.signal, 0, u32::MAX),
                     states: m.states.iter().map(state).collect(),
                     reset: m.reset.as_ref().map(state),
                     transitions: m
                         .transitions
                         .iter()
                         .map(|t| Transition {
-                            source: state(&t.from),
-                            target: state(&t.to),
-                            when: t.conds.iter().map(|c| text(design, c)).collect(),
+                            source: state(&t.source),
+                            target: state(&t.target),
+                            when: t.when.iter().map(|c| text(design, c)).collect(),
                         })
                         .collect(),
                 }
@@ -613,21 +593,20 @@ fn compile(
 ) -> PyResult<Design> {
     let keywords = KeywordVersion::from_spec(keywords)
         .ok_or_else(|| PyValueError::new_err(format!("unknown keyword set '{keywords}'")))?;
-    let sources = verilox::Sources {
-        files,
-        libraries: libraries.unwrap_or_default(),
-        include_dirs: include_dirs.unwrap_or_default(),
-        defines: defines
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(name, value)| Define { name, value })
-            .collect(),
-        keywords,
-        strict,
-        tops: top.unwrap_or_default(),
-        blackbox_unknown,
-    };
-    let c = verilox::compile(&sources).map_err(PyOSError::new_err)?;
+    let mut sources = verilox::Sources::default();
+    sources.files = files;
+    sources.libraries = libraries.unwrap_or_default();
+    sources.include_dirs = include_dirs.unwrap_or_default();
+    sources.defines = defines
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, value)| Define { name, value })
+        .collect();
+    sources.keywords = keywords;
+    sources.strict = strict;
+    sources.tops = top.unwrap_or_default();
+    sources.blackbox_unknown = blackbox_unknown;
+    let c = verilox::compile(&sources).map_err(|e| PyOSError::new_err(e.to_string()))?;
     Ok(Design {
         c,
         by_path: OnceCell::new(),
@@ -635,7 +614,7 @@ fn compile(
 }
 
 #[pymodule]
-#[pyo3(name = "verilox")]
+#[pyo3(name = "_verilox")]
 fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(compile, m)?)?;

@@ -16,13 +16,23 @@ for inst in d.instances():
 
 df = d.dataflow()
 for drv in df.drivers("top.u_core.pc_q"):
-    print(drv.target, "<-", drv.value)
+    print(drv.signal, "<-", drv.value)
 print(df.fan_in("top.data_o"))
 for m in df.state_machines():
     print(m.signal, m.states, [(t.source, t.target, t.when) for t in m.transitions])
 
 open("flat.sv", "w").write(d.emit(elaborated=True))
 ```
+
+Install a compatible release; `0.y` releases may break the API:
+
+```sh
+pip install "verilox~=0.5.0"
+```
+
+The names declared in the type stub are the API; other names, and names
+that start with an underscore, are private. Use a `Design`, and the
+`Dataflow` made from it, on the thread that compiled it.
 
 Build and test from a checkout:
 

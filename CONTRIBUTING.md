@@ -61,7 +61,8 @@ Python and shell source starts with `SPDX-License-Identifier: Apache-2.0`;
 
 Changes to the Python bindings also need these checks, which CI runs on
 Linux, macOS and Windows. A change to the Python API updates the stub
-`bindings/python/verilox.pyi` in the same commit; stubtest fails otherwise.
+`bindings/python/python/verilox/__init__.pyi` in the same commit; stubtest
+fails otherwise.
 
 ```sh
 pip install maturin==1.16.0 mypy==2.4.1
@@ -70,7 +71,7 @@ cargo clippy --manifest-path bindings/python/Cargo.toml --all-targets -- -D warn
 maturin build --manifest-path bindings/python/Cargo.toml --out dist
 pip install --force-reinstall dist/*.whl
 python -m unittest discover -s bindings/python/tests
-python -m mypy.stubtest verilox --allowlist bindings/python/stubtest-allowlist.txt
+python -m mypy.stubtest verilox
 ```
 
 ## Fixtures

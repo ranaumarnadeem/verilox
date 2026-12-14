@@ -121,7 +121,7 @@ class Emit(unittest.TestCase):
 
 class Stub(unittest.TestCase):
     def test_stub_names_exist(self):
-        stub = ast.parse((Path(__file__).resolve().parents[1] / "verilox.pyi").read_text())
+        stub = ast.parse((Path(__file__).resolve().parents[1] / "python" / "verilox" / "__init__.pyi").read_text())
         for node in stub.body:
             if isinstance(node, ast.FunctionDef):
                 self.assertTrue(hasattr(verilox, node.name), node.name)
@@ -131,7 +131,8 @@ class Stub(unittest.TestCase):
                     name = getattr(member, "name", None) or getattr(
                         getattr(member, "target", None), "id", None
                     )
-                    self.assertTrue(hasattr(cls, name), f"{node.name}.{name}")
+                    if name is not None:
+                        self.assertTrue(hasattr(cls, name), f"{node.name}.{name}")
 
 
 if __name__ == "__main__":

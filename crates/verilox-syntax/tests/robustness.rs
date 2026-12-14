@@ -4,8 +4,9 @@
 
 use proptest::prelude::*;
 use verilox_span::SourceDb;
+use verilox_syntax::internal::lex;
 use verilox_syntax::{
-    lex, node_text, parse, preprocess, KeywordVersion, Options, Parse, ParseOptions, SyntaxKind,
+    node_text, parse, preprocess, KeywordVersion, Options, Parse, ParseOptions, SyntaxKind,
 };
 
 const KEYWORDS: &str = "
@@ -534,7 +535,9 @@ fn run(src: &str) -> String {
         lexed.tokens, lexed.diagnostics, pp.tokens, pp.expansions, pp.events, pp.diagnostics
     );
     for strict in [false, true] {
-        let tree = parse(&db, &pp, &ParseOptions { strict });
+        let mut options = ParseOptions::default();
+        options.strict = strict;
+        let tree = parse(&db, &pp, &options);
         assert_eq!(
             tree.original_text(&pp, file),
             src,

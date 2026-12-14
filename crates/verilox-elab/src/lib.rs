@@ -11,6 +11,9 @@ mod lower;
 mod scope;
 mod ty;
 
+use std::fmt;
+use std::ops::{Index, IndexMut};
+
 use la_arena::{Arena, Idx};
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
@@ -22,11 +25,66 @@ pub use ir::SignalId;
 pub use scope::Modport;
 pub use ty::{Base, Member, Ty, Value};
 
-/// Index of an instance in [`Design::instances`].
-pub type InstanceId = Idx<Instance>;
+/// Identifies an instance of the [`Design`] that produced it.
+///
+/// The value is opaque and valid only for that design; its number is not
+/// stable across runs or versions. Using it with another design is a logic
+/// error that may panic or give wrong results, but is never undefined
+/// behavior.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstanceId(Idx<Instance>);
 
-/// Elaboration settings.
+impl fmt::Debug for InstanceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "InstanceId({})", u32::from(self.0.into_raw()))
+    }
+}
+
+impl InstanceId {
+    fn slot(self) -> usize {
+        u32::from(self.0.into_raw()) as usize
+    }
+}
+
+/// The instances of a design, indexed by [`InstanceId`].
 #[derive(Clone, Debug, Default)]
+pub(crate) struct Instances(Arena<Instance>);
+
+impl Instances {
+    pub(crate) fn alloc(&mut self, inst: Instance) -> InstanceId {
+        InstanceId(self.0.alloc(inst))
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn get(&self, id: InstanceId) -> Option<&Instance> {
+        (id.slot() < self.0.len()).then(|| &self.0[id.0])
+    }
+
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = (InstanceId, &Instance)> + '_ {
+        self.0.iter().map(|(id, inst)| (InstanceId(id), inst))
+    }
+}
+
+impl Index<InstanceId> for Instances {
+    type Output = Instance;
+
+    fn index(&self, id: InstanceId) -> &Instance {
+        &self.0[id.0]
+    }
+}
+
+impl IndexMut<InstanceId> for Instances {
+    fn index_mut(&mut self, id: InstanceId) -> &mut Instance {
+        &mut self.0[id.0]
+    }
+}
+
+/// Elaboration settings. Start from `Options::default()` and set fields.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct Options {
     /// Top modules; empty to pick every module that is never instantiated.
     pub tops: Vec<String>,
@@ -39,6 +97,7 @@ pub struct Options {
 
 /// What an instance is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum InstanceKind {
     /// Module instance.
     Module,
@@ -46,6 +105,17 @@ pub enum InstanceKind {
     Interface,
     /// Instance of an undefined cell.
     Blackbox,
+}
+
+impl InstanceKind {
+    /// Name used in dumps: `module`, `interface` or `blackbox`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InstanceKind::Module => "module",
+            InstanceKind::Interface => "interface",
+            InstanceKind::Blackbox => "blackbox",
+        }
+    }
 }
 
 /// Port direction.
@@ -85,8 +155,19 @@ pub enum SignalKind {
     Var,
 }
 
+impl SignalKind {
+    /// Name used in dumps: `net` or `var`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SignalKind::Net => "net",
+            SignalKind::Var => "var",
+        }
+    }
+}
+
 /// A resolved parameter value.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum ParamValue {
     /// Value parameter with its type.
     Value(Value, Ty),
@@ -94,8 +175,19 @@ pub enum ParamValue {
     Type(Ty),
 }
 
+impl ParamValue {
+    /// The value as SystemVerilog writes it, or the type.
+    pub fn display(&self) -> String {
+        match self {
+            ParamValue::Value(v, _) => v.display(),
+            ParamValue::Type(t) => t.display(),
+        }
+    }
+}
+
 /// A parameter of an instance.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Param {
     /// Name.
     pub name: String,
@@ -109,6 +201,7 @@ pub struct Param {
 
 /// A port of an instance.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Port {
     /// Name.
     pub name: String,
@@ -122,6 +215,7 @@ pub struct Port {
 
 /// A net or variable of an instance.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Signal {
     /// Name relative to the instance, with generate scopes: `g[0].t`.
     pub name: String,
@@ -137,6 +231,7 @@ pub struct Signal {
 
 /// An instantiated generate block.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Scope {
     /// Name relative to the instance: `g[0].even`.
     pub name: String,
@@ -146,6 +241,7 @@ pub struct Scope {
 
 /// A design element placed in a scope of an instance, for later analysis.
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct Item {
     /// The item node: continuous assignment, procedural block, instance.
     pub node: SyntaxNode,
@@ -157,6 +253,7 @@ pub struct Item {
 
 /// An instance in the elaborated hierarchy.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Instance {
     /// Instance name, with the index for array elements: `u[2]`.
     pub name: String,
@@ -180,8 +277,7 @@ pub struct Instance {
     pub signals: Vec<Signal>,
     /// Modports of an interface.
     pub modports: Vec<Modport>,
-    /// Items of the body, generate blocks unrolled.
-    pub items: Vec<Item>,
+    pub(crate) items: Vec<Item>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// Port connections, as expressions in the parent.
@@ -209,35 +305,50 @@ impl Instance {
             key.push(' ');
             key.push_str(&p.name);
             key.push('=');
-            match &p.value {
-                ParamValue::Value(v, _) => key.push_str(&v.display()),
-                ParamValue::Type(t) => key.push_str(&t.display()),
-            }
+            key.push_str(&p.value.display());
         }
         key
     }
 }
 
-/// The elaborated design.
+/// The elaborated design. Index it with an [`InstanceId`] for an instance.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Design {
-    /// Every instance.
-    pub instances: Arena<Instance>,
+    instances: Instances,
     /// Top-level instances in name order.
     pub tops: Vec<InstanceId>,
     /// Elaboration diagnostics.
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl Index<InstanceId> for Design {
+    type Output = Instance;
+
+    fn index(&self, id: InstanceId) -> &Instance {
+        &self.instances[id]
+    }
+}
+
 impl Design {
+    /// The instance `id`, or `None` when `id` is not from this design.
+    pub fn instance(&self, id: InstanceId) -> Option<&Instance> {
+        self.instances.get(id)
+    }
+
+    /// Every instance with its ID, in creation order.
+    pub fn instances(&self) -> impl ExactSizeIterator<Item = (InstanceId, &Instance)> + '_ {
+        self.instances.iter()
+    }
+
     /// Instances in depth-first order, children by path.
     pub fn preorder(&self) -> Vec<InstanceId> {
         let mut out = Vec::new();
         let mut stack: Vec<InstanceId> = self.tops.iter().rev().copied().collect();
         while let Some(id) = stack.pop() {
             out.push(id);
-            let mut kids = self.instances[id].children.clone();
-            kids.sort_by(|a, b| self.instances[*b].path.cmp(&self.instances[*a].path));
+            let mut kids = self[id].children.clone();
+            kids.sort_by(|a, b| self[*b].path.cmp(&self[*a].path));
             stack.extend(kids);
         }
         out
@@ -265,7 +376,7 @@ impl Design {
             };
             if let Some(index) = inst.signals.iter().position(|s| s.name == rest) {
                 if best.is_none_or(|(len, _)| inst.path.len() > len) {
-                    best = Some((inst.path.len(), SignalId { inst: id, index }));
+                    best = Some((inst.path.len(), SignalId::new(id, index)));
                 }
             }
         }
@@ -276,4 +387,15 @@ impl Design {
 /// Elaborates the definitions of `lib`.
 pub fn elaborate(lib: &Library, options: &Options) -> Design {
     elab::Elab::new(lib, options).run()
+}
+
+/// Items that sibling crates use. Not part of the API.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::Item;
+
+    /// Items of the body of `inst`, generate blocks unrolled.
+    pub fn items(inst: &crate::Instance) -> &[Item] {
+        &inst.items
+    }
 }

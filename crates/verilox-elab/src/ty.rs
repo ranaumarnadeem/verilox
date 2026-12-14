@@ -3,6 +3,7 @@ use verilox_const::LogicVec;
 
 /// Built-in base of a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Base {
     /// `logic`, also implicit net types.
     Logic,
@@ -40,6 +41,7 @@ pub enum Base {
 
 /// A packed struct or union member, with its offset from bit 0.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Member {
     /// Member name.
     pub name: String,
@@ -51,6 +53,7 @@ pub struct Member {
 
 /// A data type with its dimensions resolved to numbers.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Ty {
     /// Base type.
     pub base: Base,

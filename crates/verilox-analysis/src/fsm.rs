@@ -10,21 +10,23 @@ use crate::node::{signal_name, Node};
 
 /// One transition of a state machine.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Transition {
     /// State it leaves.
-    pub from: LogicVec,
+    pub source: LogicVec,
     /// State it enters.
-    pub to: LogicVec,
+    pub target: LogicVec,
     /// Conditions besides the current state, all of which must hold.
-    pub conds: Vec<Node>,
+    pub when: Vec<Node>,
 }
 
 /// A register whose next value is a constant chosen by testing its own
 /// value.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct StateMachine {
     /// The state register.
-    pub state: SignalId,
+    pub signal: SignalId,
     /// Reset state, if the register resets to a constant.
     pub reset: Option<LogicVec>,
     /// Every state the register can hold: the reset state and every target.
@@ -64,7 +66,7 @@ fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
             let v = match (x, y) {
                 (
                     Node::Signal {
-                        sig,
+                        signal: sig,
                         lsb: 0,
                         width: w,
                     },
@@ -73,7 +75,7 @@ fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
                 | (
                     Node::Const(v),
                     Node::Signal {
-                        sig,
+                        signal: sig,
                         lsb: 0,
                         width: w,
                     },
@@ -397,11 +399,11 @@ impl Walk<'_> {
                 true
             }
             Node::Hold => true,
-            Node::Signal { sig, lsb: 0, width }
-                if *sig == self.st.sig && *width == self.st.width =>
-            {
-                true
-            }
+            Node::Signal {
+                signal: sig,
+                lsb: 0,
+                width,
+            } if *sig == self.st.sig && *width == self.st.width => true,
             Node::Signal { .. } if !self.through => match next_value(self.df, n, self.st.width) {
                 Some(v) => {
                     self.through = true;
@@ -412,7 +414,10 @@ impl Walk<'_> {
                 None => false,
             },
             Node::Mux {
-                cond, then, els, ..
+                cond,
+                then_value: then,
+                else_value: els,
+                ..
             } => {
                 let c = simplify(cond);
                 match known(&c, &self.facts) {
@@ -443,7 +448,7 @@ impl Walk<'_> {
 /// two-process style with `state <= next_state`.
 fn next_value(df: &Dataflow, next: &Node, width: u32) -> Option<Node> {
     let Node::Signal {
-        sig,
+        signal: sig,
         lsb: 0,
         width: w,
     } = next
@@ -507,8 +512,8 @@ pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
     let mut out = Vec::new();
     for r in &df.registers {
         let d = &df.drivers[r.driver];
-        let state = d.sig;
-        let Some(sig) = design.instances[state.inst].signals.get(state.index) else {
+        let state = d.signal;
+        let Some(sig) = design[state.instance()].signals.get(state.index()) else {
             continue;
         };
         let width = sig.ty.width();
@@ -518,7 +523,12 @@ pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
         // Everything but the asynchronous reset: a constant loaded under one
         // signal may be a synchronous reset or a real transition.
         let value = match (&r.async_reset, &d.value) {
-            (Some(_), Node::Mux { els, .. }) => (**els).clone(),
+            (
+                Some(_),
+                Node::Mux {
+                    else_value: els, ..
+                },
+            ) => (**els).clone(),
             _ => d.value.clone(),
         };
         let st = Reg {
@@ -595,15 +605,15 @@ pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
                 }
                 if possible {
                     transitions.push(Transition {
-                        from: f.clone(),
-                        to: to.clone(),
-                        conds: kept,
+                        source: f.clone(),
+                        target: to.clone(),
+                        when: kept,
                     });
                 }
             }
         }
         out.push(StateMachine {
-            state,
+            signal: state,
             reset,
             states,
             transitions,
@@ -616,9 +626,9 @@ impl StateMachine {
     /// Name of a state: its enum constant when the register has an enum
     /// type, otherwise its value.
     pub fn state_name(&self, design: &Design, v: &LogicVec) -> String {
-        let named = design.instances[self.state.inst]
+        let named = design[self.signal.instance()]
             .signals
-            .get(self.state.index)
+            .get(self.signal.index())
             .and_then(|s| {
                 let w = s.ty.width();
                 s.ty.enum_values
@@ -633,7 +643,7 @@ impl StateMachine {
 
     fn conds_text(&self, design: &Design, t: &Transition) -> String {
         let parts: Vec<String> = t
-            .conds
+            .when
             .iter()
             .map(|c| c.text(&|s, lsb, w| signal_name(design, s, lsb, w)))
             .collect();
@@ -651,7 +661,7 @@ pub fn fsm_text(design: &Design, fsms: &[StateMachine]) -> String {
         let _ = write!(
             out,
             "{}: states {}",
-            signal_name(design, m.state, 0, u32::MAX),
+            signal_name(design, m.signal, 0, u32::MAX),
             states.join(", ")
         );
         if let Some(r) = &m.reset {
@@ -662,11 +672,11 @@ pub fn fsm_text(design: &Design, fsms: &[StateMachine]) -> String {
         while let Some(t) = rest.first() {
             let n = rest
                 .iter()
-                .take_while(|u| u.to == t.to && u.conds == t.conds)
+                .take_while(|u| u.target == t.target && u.when == t.when)
                 .count();
-            let from: Vec<String> = rest[..n].iter().map(|u| name(&u.from)).collect();
-            let _ = write!(out, "  {} -> {}", from.join(", "), name(&t.to));
-            if !t.conds.is_empty() {
+            let from: Vec<String> = rest[..n].iter().map(|u| name(&u.source)).collect();
+            let _ = write!(out, "  {} -> {}", from.join(", "), name(&t.target));
+            if !t.when.is_empty() {
                 let _ = write!(out, " when {}", m.conds_text(design, t));
             }
             out.push('\n');
@@ -688,7 +698,7 @@ pub fn fsm_dot(design: &Design, fsms: &[StateMachine]) -> String {
         let _ = writeln!(
             out,
             "  subgraph cluster_{i} {{\n    label={};",
-            quote(&signal_name(design, m.state, 0, u32::MAX))
+            quote(&signal_name(design, m.signal, 0, u32::MAX))
         );
         for (j, s) in m.states.iter().enumerate() {
             let shape = if m.reset.as_ref() == Some(s) {
@@ -704,8 +714,8 @@ pub fn fsm_dot(design: &Design, fsms: &[StateMachine]) -> String {
         }
         for t in &m.transitions {
             let (Some(a), Some(b)) = (
-                m.states.iter().position(|s| *s == t.from),
-                m.states.iter().position(|s| *s == t.to),
+                m.states.iter().position(|s| *s == t.source),
+                m.states.iter().position(|s| *s == t.target),
             ) else {
                 continue;
             };

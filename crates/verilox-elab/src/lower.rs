@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use verilox_const::LogicVec;
-use verilox_hir::ast;
+use verilox_hir::internal as ast;
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
@@ -48,8 +48,11 @@ fn slice_expr(e: &Expr, lsb: u32, width: u32) -> Expr {
     }
     let same = |x: &Expr| x.width == e.width;
     let kind = match &e.kind {
-        ExprKind::Signal { sig, lsb: l } => ExprKind::Signal {
-            sig: *sig,
+        ExprKind::Signal {
+            signal: sig,
+            lsb: l,
+        } => ExprKind::Signal {
+            signal: *sig,
             lsb: l.saturating_add(lsb),
         },
         ExprKind::Const(v) => ExprKind::Const(v.part_select(Some(i64::from(lsb)), width)),
@@ -377,14 +380,14 @@ impl Elab<'_> {
             Some(Target::Bits {
                 sig, lsb, width, ..
             }) => Expr {
-                kind: ExprKind::Signal { sig, lsb },
+                kind: ExprKind::Signal { signal: sig, lsb },
                 width,
                 signed: s.signed,
                 span,
             },
             Some(Target::Dynamic { sig, index }) => Expr {
                 kind: ExprKind::Dynamic {
-                    sig,
+                    signal: sig,
                     index: Box::new(index),
                 },
                 width: s.width,
@@ -666,7 +669,10 @@ impl Elab<'_> {
                     return Vec::new();
                 };
                 let lhs = vec![Expr {
-                    kind: ExprKind::Signal { sig, lsb: 0 },
+                    kind: ExprKind::Signal {
+                        signal: sig,
+                        lsb: 0,
+                    },
                     width: total_width(&ty),
                     signed: ty.signed,
                     span: dflt,
@@ -922,8 +928,8 @@ impl Elab<'_> {
                     .map(|b| Box::new(self.lower_stmt(env, b, span)));
                 Stmt::If {
                     cond,
-                    then: Box::new(then),
-                    els,
+                    then_branch: Box::new(then),
+                    else_branch: els,
                     qualifier: qualifier(s),
                 }
             }
@@ -967,7 +973,7 @@ impl Elab<'_> {
                     .take_while(|n| n.kind() == Attribute)
                     .any(|n| ast::text(&n).contains("full_case"));
                 Stmt::Case {
-                    sel,
+                    selector: sel,
                     items,
                     default,
                     kind,
@@ -1208,7 +1214,10 @@ impl Elab<'_> {
                     Some(Sym::Signal {
                         ty, id: Some(sig), ..
                     }) => Some(Expr {
-                        kind: ExprKind::Signal { sig, lsb: 0 },
+                        kind: ExprKind::Signal {
+                            signal: sig,
+                            lsb: 0,
+                        },
                         width: total_width(&ty),
                         signed: ty.signed,
                         span,

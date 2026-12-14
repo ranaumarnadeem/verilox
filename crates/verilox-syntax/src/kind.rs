@@ -10,6 +10,7 @@ macro_rules! syntax_kinds {
         /// Kind of a token or syntax node.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         #[repr(u16)]
+        #[non_exhaustive]
         #[allow(missing_docs)] // each variant is named after the token, keyword or construct it stands for
         pub enum SyntaxKind {
             $($tok,)*

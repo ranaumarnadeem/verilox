@@ -6,14 +6,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use verilox::elab::ParamValue;
-
 fn main() -> ExitCode {
     let files: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
-    let compiled = match verilox::compile(&verilox::Sources {
-        files,
-        ..verilox::Sources::default()
-    }) {
+    let mut sources = verilox::Sources::default();
+    sources.files = files;
+    let compiled = match verilox::compile(&sources) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
@@ -25,16 +22,13 @@ fn main() -> ExitCode {
     }
     let design = &compiled.design;
     for id in design.preorder() {
-        let inst = &design.instances[id];
-        let depth = std::iter::successors(inst.parent, |p| design.instances[*p].parent).count();
+        let inst = &design[id];
+        let depth = std::iter::successors(inst.parent, |p| design[*p].parent).count();
         let params: Vec<String> = inst
             .params
             .iter()
             .filter(|p| !p.local)
-            .map(|p| match &p.value {
-                ParamValue::Value(v, _) => format!("{}={}", p.name, v.display()),
-                ParamValue::Type(t) => format!("{}={}", p.name, t.display()),
-            })
+            .map(|p| format!("{}={}", p.name, p.value.display()))
             .collect();
         println!(
             "{}{} ({}) {}",

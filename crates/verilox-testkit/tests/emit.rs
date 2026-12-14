@@ -27,10 +27,8 @@ fn compile(files: &[(String, String)], top: Option<&str>, include: &[PathBuf]) -
         .iter()
         .map(|(n, t)| db.add(n.clone(), t.clone()))
         .collect();
-    let options = Options {
-        include_dirs: include.to_vec(),
-        ..Options::default()
-    };
+    let mut options = Options::default();
+    options.include_dirs = include.to_vec();
     let pps: Vec<_> = ids
         .iter()
         .map(|&f| preprocess(&mut db, f, &options))
@@ -50,14 +48,9 @@ fn compile(files: &[(String, String)], top: Option<&str>, include: &[PathBuf]) -
         })
         .collect();
     let lib = Library::build(&inputs);
-    let design = verilox_elab::elaborate(
-        &lib,
-        &verilox_elab::Options {
-            tops: top.map(|t| vec![t.to_string()]).unwrap_or_default(),
-            blackbox_unknown: false,
-            max_instances: None,
-        },
-    );
+    let mut elab_options = verilox_elab::Options::default();
+    elab_options.tops = top.map(|t| vec![t.to_string()]).unwrap_or_default();
+    let design = verilox_elab::elaborate(&lib, &elab_options);
     let mut all: Vec<Diagnostic> = pps.iter().flat_map(|p| p.diagnostics.clone()).collect();
     all.extend(trees.iter().flat_map(|t| t.diagnostics.clone()));
     all.extend(design.diagnostics.iter().cloned());

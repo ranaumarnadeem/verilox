@@ -93,12 +93,12 @@ fn to_node(v: &V) -> Node {
     match &v.kind {
         Kind::Const(c) => Node::Const(c.clone()),
         Kind::Signal { sig, lsb, width } => Node::Signal {
-            sig: *sig,
+            signal: *sig,
             lsb: *lsb,
             width: *width,
         },
         Kind::Dynamic { sig, index, width } => Node::Dynamic {
-            sig: *sig,
+            signal: *sig,
             index: Box::new(to_node(index)),
             width: *width,
         },
@@ -118,8 +118,8 @@ fn to_node(v: &V) -> Node {
             parallel,
         } => Node::Mux {
             cond: Box::new(to_node(cond)),
-            then: Box::new(to_node(then)),
-            els: Box::new(to_node(els)),
+            then_value: Box::new(to_node(then)),
+            else_value: Box::new(to_node(els)),
             parallel: *parallel,
         },
         Kind::Hold => Node::Hold,
@@ -600,11 +600,15 @@ impl Exec {
     fn eval(&mut self, e: &ir::Expr) -> V {
         match &e.kind {
             ExprKind::Const(v) => val(Kind::Const(v.clone())),
-            ExprKind::Signal { sig, lsb } => {
+            ExprKind::Signal {
+                signal: sig, lsb, ..
+            } => {
                 self.reads.insert(*sig);
                 self.read(&Key::Sig(*sig), *lsb, e.width)
             }
-            ExprKind::Dynamic { sig, index } => val(Kind::Dynamic {
+            ExprKind::Dynamic {
+                signal: sig, index, ..
+            } => val(Kind::Dynamic {
                 sig: *sig,
                 index: self.eval(index),
                 width: e.width,
@@ -648,6 +652,22 @@ impl Exec {
                 args: args.iter().map(|x| self.eval(x)).collect(),
             }),
             ExprKind::Opaque(v) => val(Kind::Unknown(v.iter().map(|x| self.eval(x)).collect())),
+            _ => {
+                let reads = e.signals();
+                self.reads.extend(reads.iter().copied());
+                val(Kind::Unknown(
+                    reads
+                        .into_iter()
+                        .map(|sig| {
+                            val(Kind::Signal {
+                                sig,
+                                lsb: 0,
+                                width: u32::MAX,
+                            })
+                        })
+                        .collect(),
+                ))
+            }
         }
     }
 
@@ -715,9 +735,13 @@ impl Exec {
                 &mut self.nba
             };
             match &t.kind {
-                ExprKind::Signal { sig, lsb } => write(state, Key::Sig(*sig), *lsb, w, part),
+                ExprKind::Signal {
+                    signal: sig, lsb, ..
+                } => write(state, Key::Sig(*sig), *lsb, w, part),
                 ExprKind::Local(n) => write(state, Key::Local(n.clone()), 0, w, part),
-                ExprKind::Dynamic { sig, index } => {
+                ExprKind::Dynamic {
+                    signal: sig, index, ..
+                } => {
                     let addr = self.eval(index);
                     self.mem.push(MemWrite {
                         sig: *sig,
@@ -804,9 +828,10 @@ impl Exec {
             } => self.assign(lhs, rhs, *blocking),
             Stmt::If {
                 cond,
-                then,
-                els,
+                then_branch: then,
+                else_branch: els,
                 qualifier,
+                ..
             } => {
                 let c = self.eval(cond);
                 let parallel = matches!(qualifier, Qualifier::Unique | Qualifier::Unique0);
@@ -822,12 +847,13 @@ impl Exec {
                 );
             }
             Stmt::Case {
-                sel,
+                selector: sel,
                 items,
                 default,
                 kind,
                 qualifier,
                 full,
+                ..
             } => {
                 let s = self.eval(sel);
                 let labels: Vec<&ir::Expr> = items.iter().flat_map(|i| &i.labels).collect();
@@ -851,7 +877,7 @@ impl Exec {
                     self.tasks.push(to_node(&v));
                 }
             }
-            Stmt::Null => {}
+            _ => {}
         }
     }
 }

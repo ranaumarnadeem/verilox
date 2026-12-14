@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+# The names declared here are the Python API of verilox. Names that are not
+# declared here, and names that start with an underscore, are private.
+# String-valued kinds may gain new values in any release.
 from os import PathLike
 from typing import Literal, Optional, Sequence, Union, final
 
@@ -75,6 +78,9 @@ class Instance:
 
 @final
 class Design:
+    """Use a design, and the Dataflow made from it, on the thread that
+    compiled it; other threads get an error."""
+
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
     @property
@@ -91,7 +97,7 @@ class Design:
 
 @final
 class Driver:
-    target: str
+    signal: str
     kind: Literal["comb", "register", "latch", "memory", "initial"]
     origin: Literal["process", "connection", "cell", "memory", "input"]
     value: str

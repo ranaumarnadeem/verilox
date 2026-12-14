@@ -7,7 +7,7 @@ use verilox_const::{
     parse_decimal, parse_literal, Base as LitBase, Bit, LiteralError, LogicVec, MAX_WIDTH,
 };
 use verilox_diag::{Code, Diagnostic};
-use verilox_hir::ast;
+use verilox_hir::internal as ast;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::check::Res;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{HashMap, HashSet};
 
-use la_arena::Arena;
 use verilox_const::LogicVec;
 use verilox_diag::{Code, Diagnostic};
-use verilox_hir::{ast, DefKind, Definition, Library};
+use verilox_hir::internal as ast;
+use verilox_hir::{DefKind, Definition, Library};
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
@@ -14,8 +14,8 @@ use crate::lower::UNROLL_NODES;
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::{
-    Design, Direction, Instance, InstanceId, InstanceKind, Item, Options, Param, ParamValue, Port,
-    Scope, Signal, SignalKind,
+    Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, Options, Param,
+    ParamValue, Port, Scope, Signal, SignalKind,
 };
 
 const MAX_DEPTH: usize = 256;
@@ -105,7 +105,7 @@ pub(crate) struct Elab<'a> {
     pub lib: &'a Library,
     opts: &'a Options,
     pub diags: Vec<Diagnostic>,
-    pub instances: Arena<Instance>,
+    pub instances: Instances,
     pub frames: Vec<Frame>,
     pub unit: FrameId,
     packages: HashMap<String, Option<FrameId>>,
@@ -135,7 +135,7 @@ impl<'a> Elab<'a> {
             lib,
             opts,
             diags: Vec::new(),
-            instances: Arena::default(),
+            instances: Instances::default(),
             frames: vec![Frame::default()],
             unit: 0,
             packages: HashMap::new(),

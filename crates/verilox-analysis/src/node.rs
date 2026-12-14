@@ -5,13 +5,15 @@ use verilox_elab::{Design, SignalId, Value};
 /// A symbolic value: what a signal holds after a process runs, in terms of
 /// the values signals had when it started.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Node {
     /// Constant.
     Const(LogicVec),
     /// Bits `lsb..lsb + width` of a signal as the process found it.
+    #[non_exhaustive]
     Signal {
         /// The signal.
-        sig: SignalId,
+        signal: SignalId,
         /// Lowest bit.
         lsb: u32,
         /// Number of bits.
@@ -19,15 +21,17 @@ pub enum Node {
     },
     /// Bits of a signal at a position known only at run time, such as a
     /// memory read.
+    #[non_exhaustive]
     Dynamic {
         /// The signal.
-        sig: SignalId,
+        signal: SignalId,
         /// Position.
         index: Box<Node>,
         /// Number of bits.
         width: u32,
     },
     /// Operator, function call or concatenation applied to operands.
+    #[non_exhaustive]
     Op {
         /// Operator spelling (`&`, `==`, `{}`), or the function name.
         op: String,
@@ -35,6 +39,7 @@ pub enum Node {
         args: Vec<Node>,
     },
     /// Bits of another value.
+    #[non_exhaustive]
     Slice {
         /// The value.
         base: Box<Node>,
@@ -44,13 +49,14 @@ pub enum Node {
         width: u32,
     },
     /// `cond ? then : els`, from `?:`, `if` or `case`.
+    #[non_exhaustive]
     Mux {
         /// Condition.
         cond: Box<Node>,
         /// Value when true.
-        then: Box<Node>,
+        then_value: Box<Node>,
         /// Value when false.
-        els: Box<Node>,
+        else_value: Box<Node>,
         /// From a `unique` statement: the conditions exclude each other.
         parallel: bool,
     },
@@ -74,7 +80,10 @@ impl Node {
             }
             Node::Slice { base, .. } => base.visit(f),
             Node::Mux {
-                cond, then, els, ..
+                cond,
+                then_value: then,
+                else_value: els,
+                ..
             } => {
                 cond.visit(f);
                 then.visit(f);
@@ -87,7 +96,7 @@ impl Node {
     pub fn signals(&self) -> Vec<SignalId> {
         let mut out = Vec::new();
         self.visit(&mut |n| match n {
-            Node::Signal { sig, .. } | Node::Dynamic { sig, .. } => out.push(*sig),
+            Node::Signal { signal: sig, .. } | Node::Dynamic { signal: sig, .. } => out.push(*sig),
             _ => {}
         });
         out.sort();
@@ -117,8 +126,14 @@ impl Node {
     pub fn text(&self, name: &dyn Fn(SignalId, u32, u32) -> String) -> String {
         match self {
             Node::Const(v) => Value::Logic(v.clone()).display(),
-            Node::Signal { sig, lsb, width } => name(*sig, *lsb, *width),
-            Node::Dynamic { sig, index, .. } => {
+            Node::Signal {
+                signal: sig,
+                lsb,
+                width,
+            } => name(*sig, *lsb, *width),
+            Node::Dynamic {
+                signal: sig, index, ..
+            } => {
                 let base = name(*sig, 0, u32::MAX);
                 format!("{base}[{}]", index.text(name))
             }
@@ -146,8 +161,8 @@ impl Node {
             }
             Node::Mux {
                 cond,
-                then,
-                els,
+                then_value: then,
+                else_value: els,
                 parallel,
             } => {
                 let q = if *parallel { "unique " } else { "" };
@@ -173,8 +188,8 @@ fn is_operator(op: &str) -> bool {
 
 /// Full name of a signal with a bit range when it is not the whole signal.
 pub fn signal_name(design: &Design, sig: SignalId, lsb: u32, width: u32) -> String {
-    let inst = &design.instances[sig.inst];
-    let Some(s) = inst.signals.get(sig.index) else {
+    let inst = &design[sig.instance()];
+    let Some(s) = inst.signals.get(sig.index()) else {
         return format!("{}.?", inst.path);
     };
     let total =

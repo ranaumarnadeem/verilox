@@ -35,6 +35,7 @@ pub struct Define {
 
 /// Preprocessor settings.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct Options {
     /// Macros defined before the first file.
     pub defines: Vec<Define>,
@@ -86,6 +87,7 @@ pub struct PpToken {
 
 /// One macro expansion: the source map entry for its tokens.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Expansion {
     /// Macro name without the backtick.
     pub name: String,
@@ -173,6 +175,7 @@ impl TimeValue {
 
 /// A directive whose effect outlives its line.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EventKind {
     /// `` `include`` of a file.
     Include(FileId),
@@ -214,6 +217,7 @@ pub enum EventKind {
 
 /// A directive with its location and the output position it applies from.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Event {
     /// The directive keyword.
     pub span: Span,
@@ -227,10 +231,12 @@ pub struct Event {
 
 /// Result of [`preprocess`].
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Preprocessed {
     /// The file preprocessing started from.
     pub main: FileId,
     /// Every token in order, trivia, directive text and macro usages included.
+    #[doc(hidden)]
     pub tokens: Vec<PpToken>,
     /// Source map of macro expansions.
     pub expansions: Vec<Expansion>,

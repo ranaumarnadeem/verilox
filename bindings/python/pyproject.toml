@@ -19,4 +19,5 @@ classifiers = [
 Repository = "https://github.com/ranaumarnadeem/verilox"
 
 [tool.maturin]
-module-name = "verilox"
+module-name = "verilox._verilox"
+python-source = "python"

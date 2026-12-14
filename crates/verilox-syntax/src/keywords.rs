@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /// Keyword set, selected by `` `begin_keywords``.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum KeywordVersion {
     /// IEEE 1364-1995.
     V1364_1995,

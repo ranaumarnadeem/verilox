@@ -200,13 +200,13 @@ fn read_file_list(path: &Path, sources: &mut Sources) -> Result<(), String> {
 fn collect(args: &SourceArgs) -> Result<Sources, String> {
     let version = KeywordVersion::from_spec(&args.std)
         .ok_or_else(|| format!("unknown --std '{}'", args.std))?;
+    let mut options = Options::default();
+    options.defines = args.define.iter().map(|d| define(d)).collect();
+    options.include_dirs.clone_from(&args.include);
+    options.keyword_version = version;
     let mut sources = Sources {
         files: Vec::new(),
-        options: Options {
-            defines: args.define.iter().map(|d| define(d)).collect(),
-            include_dirs: args.include.clone(),
-            keyword_version: version,
-        },
+        options,
         strict: args.strict,
     };
     for list in &args.file_list {
@@ -259,16 +259,16 @@ struct Built {
 
 fn build(args: &DesignArgs) -> Result<Built, String> {
     let s = collect(&args.sources)?;
-    let c = verilox::compile(&verilox::Sources {
-        files: s.files,
-        libraries: args.library.clone(),
-        include_dirs: s.options.include_dirs,
-        defines: s.options.defines,
-        keywords: s.options.keyword_version,
-        strict: s.strict,
-        tops: args.top.clone(),
-        blackbox_unknown: args.blackbox_unknown,
-    })?;
+    let mut sources = verilox::Sources::default();
+    sources.files = s.files;
+    sources.libraries.clone_from(&args.library);
+    sources.include_dirs = s.options.include_dirs;
+    sources.defines = s.options.defines;
+    sources.keywords = s.options.keyword_version;
+    sources.strict = s.strict;
+    sources.tops.clone_from(&args.top);
+    sources.blackbox_unknown = args.blackbox_unknown;
+    let c = verilox::compile(&sources).map_err(|e| e.to_string())?;
     Ok(Built {
         db: c.db,
         diags: c.diagnostics,
@@ -291,8 +291,8 @@ fn elaborate(args: &ElabArgs) -> Result<bool, String> {
 fn hierarchy(args: &DesignArgs) -> Result<bool, String> {
     let b = build(args)?;
     for id in b.design.preorder() {
-        let inst = &b.design.instances[id];
-        let depth = std::iter::successors(inst.parent, |p| b.design.instances[*p].parent).count();
+        let inst = &b.design[id];
+        let depth = std::iter::successors(inst.parent, |p| b.design[*p].parent).count();
         println!("{}{} ({})", "  ".repeat(depth), inst.path, inst.definition);
     }
     let (e, w) = report(&b.db, &b.diags);
@@ -338,7 +338,7 @@ fn cone(args: &ConeArgs) -> Result<bool, String> {
             println!("{}", name(s));
         }
         for c in cells {
-            println!("cell {}", b.design.instances[c].path);
+            println!("cell {}", b.design[c].path);
         }
     }
     let (e, w) = report(&b.db, &b.diags);
@@ -394,13 +394,9 @@ fn run(command: &Command) -> Result<bool, String> {
         if mode == 2 {
             print!("{}", pp.expanded_text(&db));
         } else {
-            let tree = syntax::parse(
-                &db,
-                &pp,
-                &ParseOptions {
-                    strict: sources.strict,
-                },
-            );
+            let mut parse_options = ParseOptions::default();
+            parse_options.strict = sources.strict;
+            let tree = syntax::parse(&db, &pp, &parse_options);
             if mode == 1 {
                 print!("{}", tree.debug_tree());
             }

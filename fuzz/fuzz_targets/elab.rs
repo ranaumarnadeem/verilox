@@ -19,14 +19,10 @@ fn run(src: &str) -> String {
         parse: &tree,
         library: false,
     }]);
-    let design = verilox_elab::elaborate(
-        &lib,
-        &verilox_elab::Options {
-            tops: Vec::new(),
-            blackbox_unknown: true,
-            max_instances: Some(1_000),
-        },
-    );
+    let mut options = verilox_elab::Options::default();
+    options.blackbox_unknown = true;
+    options.max_instances = Some(1_000);
+    let design = verilox_elab::elaborate(&lib, &options);
     let df = verilox_analysis::analyze(&design);
     let loc = |s: verilox_span::Span| format!("{}:{}", s.start, s.end);
     let mut out = verilox_elab::to_text(&design);

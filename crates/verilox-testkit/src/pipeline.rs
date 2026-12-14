@@ -5,9 +5,10 @@ use std::fmt::Write as _;
 
 use verilox_diag::Diagnostic;
 use verilox_span::{FileId, SourceDb, Span};
+use verilox_syntax::internal::{lex, Role};
 use verilox_syntax::{
-    lex, parse, preprocess, Define, EventKind, KeywordVersion, Options, ParseOptions, Preprocessed,
-    Role, SyntaxKind,
+    parse, preprocess, Define, EventKind, KeywordVersion, Options, ParseOptions, Preprocessed,
+    SyntaxKind,
 };
 
 use crate::invariants::{render, Diag};
@@ -84,19 +85,26 @@ fn spans_in(main: FileId, spans: impl Iterator<Item = Span>) -> Vec<(usize, usiz
 
 /// Preprocessor options from the fixture header.
 pub fn options(fx: &Fixture) -> Options {
-    Options {
-        defines: fx
-            .directives
-            .defines
-            .iter()
-            .map(|d| Define {
-                name: d.name.clone(),
-                value: d.value.clone(),
-            })
-            .collect(),
-        include_dirs: fx.include_paths(),
-        keyword_version: KeywordVersion::default(),
-    }
+    let mut options = Options::default();
+    options.defines = fx
+        .directives
+        .defines
+        .iter()
+        .map(|d| Define {
+            name: d.name.clone(),
+            value: d.value.clone(),
+        })
+        .collect();
+    options.include_dirs = fx.include_paths();
+    options.keyword_version = KeywordVersion::default();
+    options
+}
+
+/// Parser options from the fixture header.
+pub fn parse_options(fx: &Fixture) -> ParseOptions {
+    let mut options = ParseOptions::default();
+    options.strict = fx.directives.strict;
+    options
 }
 
 /// Preprocesses a fixture: expanded text, then the macro expansions and the
@@ -192,6 +200,7 @@ fn render_events(db: &SourceDb, main: FileId, pp: &Preprocessed, body: &mut Stri
             EventKind::Pragma(n) => format!("pragma {n}"),
             EventKind::BeginKeywords(v) => format!("begin_keywords \"{}\"", v.spec()),
             EventKind::EndKeywords => "end_keywords".into(),
+            other => format!("{other:?}"),
         };
         let applies = pp.tokens[e.token.min(pp.tokens.len())..]
             .iter()
@@ -210,13 +219,7 @@ fn render_events(db: &SourceDb, main: FileId, pp: &Preprocessed, body: &mut Stri
 pub fn parse_fixture(fx: &Fixture) -> StageRun {
     let (mut db, main) = load(fx);
     let pp = preprocess(&mut db, main, &options(fx));
-    let tree = parse(
-        &db,
-        &pp,
-        &ParseOptions {
-            strict: fx.directives.strict,
-        },
-    );
+    let tree = parse(&db, &pp, &parse_options(fx));
     let mut all = pp.diagnostics.clone();
     all.extend(tree.diagnostics.iter().cloned());
     let ds = diags(&db, main, &all);
@@ -259,9 +262,7 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
             files.push((id, true));
         }
     }
-    let parse_opts = ParseOptions {
-        strict: fx.directives.strict,
-    };
+    let parse_opts = parse_options(fx);
     let mut pps = Vec::new();
     for &(f, _) in &files {
         pps.push(preprocess(&mut db, f, &opts));
@@ -282,14 +283,10 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
         None | Some("auto") => Vec::new(),
         Some(t) => vec![t.to_string()],
     };
-    let design = verilox_elab::elaborate(
-        &lib,
-        &verilox_elab::Options {
-            tops,
-            blackbox_unknown: fx.directives.blackbox,
-            max_instances: None,
-        },
-    );
+    let mut elab_options = verilox_elab::Options::default();
+    elab_options.tops = tops;
+    elab_options.blackbox_unknown = fx.directives.blackbox;
+    let design = verilox_elab::elaborate(&lib, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()
         .flat_map(|p| p.diagnostics.iter().cloned())
@@ -351,13 +348,7 @@ pub fn codegen_fixture(fx: &Fixture) -> StageRun {
     }
     let (mut db, main) = load(fx);
     let pp = preprocess(&mut db, main, &options(fx));
-    let tree = parse(
-        &db,
-        &pp,
-        &ParseOptions {
-            strict: fx.directives.strict,
-        },
-    );
+    let tree = parse(&db, &pp, &parse_options(fx));
     let mut all = pp.diagnostics.clone();
     all.extend(tree.diagnostics.iter().cloned());
     let ds = diags(&db, main, &all);

@@ -37,5 +37,5 @@ verilox cone --signal top.u_core.pc_q design.sv
 verilox emit --elaborated --top top design.sv > flat.sv
 ```
 
-`--dump-json` and `dataflow --json` write versioned JSON; the schemas are
-documented in `tests/reference/README.md`.
+`--dump-json` and `dataflow --json` write versioned JSON, described in
+[JSON output](json.md).

@@ -17,10 +17,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let files: Vec<PathBuf> = args.map(PathBuf::from).collect();
-    let compiled = match verilox::compile(&verilox::Sources {
-        files,
-        ..verilox::Sources::default()
-    }) {
+    let mut sources = verilox::Sources::default();
+    sources.files = files;
+    let compiled = match verilox::compile(&sources) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
@@ -35,16 +34,17 @@ fn main() -> ExitCode {
     let df = compiled.dataflow();
     let name = |s: SignalId, lsb: u32, w: u32| signal_name(design, s, lsb, w);
     for d in df.drivers_of(sig) {
-        println!("{} <- {}", name(d.sig, d.lsb, d.width), d.value.text(&name));
+        println!(
+            "{} <- {}",
+            name(d.signal, d.lsb, d.width),
+            d.value.text(&name)
+        );
     }
     let (sources, cells) = df.fan_in(sig);
     let sources: Vec<String> = sources.iter().map(|s| name(*s, 0, u32::MAX)).collect();
     println!("depends on: {}", sources.join(", "));
     if !cells.is_empty() {
-        let cells: Vec<&str> = cells
-            .iter()
-            .map(|c| design.instances[*c].path.as_str())
-            .collect();
+        let cells: Vec<&str> = cells.iter().map(|c| design[*c].path.as_str()).collect();
         println!("through cells: {}", cells.join(", "));
     }
     ExitCode::SUCCESS

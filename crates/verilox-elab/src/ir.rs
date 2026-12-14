@@ -11,15 +11,34 @@ use crate::InstanceId;
 /// [`Instance::signals`](crate::Instance::signals).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SignalId {
+    pub(crate) inst: InstanceId,
+    pub(crate) index: usize,
+}
+
+impl SignalId {
+    /// The signal at `index` in the signals of instance `instance`.
+    pub fn new(instance: InstanceId, index: usize) -> SignalId {
+        SignalId {
+            inst: instance,
+            index,
+        }
+    }
+
     /// Instance that declares the signal.
-    pub inst: InstanceId,
+    pub fn instance(self) -> InstanceId {
+        self.inst
+    }
+
     /// Index in the instance's signals.
-    pub index: usize,
+    pub fn index(self) -> usize {
+        self.index
+    }
 }
 
 /// Unary operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)] // each variant is named after its operator
+#[non_exhaustive]
 pub enum UnaryOp {
     Plus,
     Neg,
@@ -36,6 +55,7 @@ pub enum UnaryOp {
 /// Binary operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)] // each variant is named after its operator
+#[non_exhaustive]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -125,6 +145,7 @@ impl UnaryOp {
 
 /// An expression with resolved references.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Expr {
     /// What the expression is.
     pub kind: ExprKind,
@@ -138,21 +159,24 @@ pub struct Expr {
 
 /// Kinds of [`Expr`].
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum ExprKind {
     /// Constant, folded from literals, parameters and constant functions.
     Const(LogicVec),
     /// Bits `lsb..lsb + width` of a signal. Unpacked arrays are laid out
     /// with the leftmost element in the highest bits.
+    #[non_exhaustive]
     Signal {
         /// The signal.
-        sig: SignalId,
+        signal: SignalId,
         /// Lowest bit.
         lsb: u32,
     },
     /// A select of `width` bits at a position known only at run time.
+    #[non_exhaustive]
     Dynamic {
         /// The signal.
-        sig: SignalId,
+        signal: SignalId,
         /// Index expression as written.
         index: Box<Expr>,
     },
@@ -205,7 +229,9 @@ impl Expr {
     pub fn signals(&self) -> Vec<SignalId> {
         let mut out = Vec::new();
         self.visit(&mut |e| match &e.kind {
-            ExprKind::Signal { sig, .. } | ExprKind::Dynamic { sig, .. } => out.push(*sig),
+            ExprKind::Signal { signal: sig, .. } | ExprKind::Dynamic { signal: sig, .. } => {
+                out.push(*sig)
+            }
             _ => {}
         });
         out.sort();
@@ -242,6 +268,7 @@ pub enum CaseKind {
 
 /// One labelled branch of a `case`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CaseItem {
     /// Labels.
     pub labels: Vec<Expr>,
@@ -251,9 +278,11 @@ pub struct CaseItem {
 
 /// A procedural statement with resolved references.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Stmt {
     /// Assignment to the concatenation of targets, most significant first.
     /// Targets are `Signal`, `Dynamic` or `Local` expressions.
+    #[non_exhaustive]
     Assign {
         /// Targets.
         lhs: Vec<Expr>,
@@ -265,20 +294,22 @@ pub enum Stmt {
         span: Span,
     },
     /// `if`.
+    #[non_exhaustive]
     If {
         /// Condition.
         cond: Expr,
         /// Taken branch.
-        then: Box<Stmt>,
+        then_branch: Box<Stmt>,
         /// `else` branch.
-        els: Option<Box<Stmt>>,
+        else_branch: Option<Box<Stmt>>,
         /// Qualifier.
         qualifier: Qualifier,
     },
     /// `case`.
+    #[non_exhaustive]
     Case {
         /// Selector.
-        sel: Expr,
+        selector: Expr,
         /// Labelled branches in order.
         items: Vec<CaseItem>,
         /// `default` branch.
@@ -316,6 +347,7 @@ pub enum Edge {
 
 /// One event of a sensitivity list.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Event {
     /// Edge.
     pub edge: Edge,
@@ -325,6 +357,7 @@ pub struct Event {
 
 /// Kind of process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProcessKind {
     /// Continuous assignment, net declaration assignment or gate.
     Continuous,
@@ -342,8 +375,26 @@ pub enum ProcessKind {
     Final,
 }
 
+impl ProcessKind {
+    /// The keyword: `assign` for continuous assignments, otherwise
+    /// `always`, `always_comb`, `always_ff`, `always_latch`, `initial` or
+    /// `final`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProcessKind::Continuous => "assign",
+            ProcessKind::Always => "always",
+            ProcessKind::AlwaysComb => "always_comb",
+            ProcessKind::AlwaysFf => "always_ff",
+            ProcessKind::AlwaysLatch => "always_latch",
+            ProcessKind::Initial => "initial",
+            ProcessKind::Final => "final",
+        }
+    }
+}
+
 /// A continuous assignment or procedural block of an instance.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Process {
     /// Kind.
     pub kind: ProcessKind,
@@ -360,6 +411,7 @@ pub struct Process {
 
 /// A port connection of an instance, as an expression in the parent.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Connection {
     /// Port name; the position for unnamed black-box connections.
     pub port: String,

@@ -30,6 +30,7 @@ macro_rules! codes {
     ($($variant:ident => $code:literal, $desc:literal;)*) => {
         /// A stable diagnostic code.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[non_exhaustive]
         pub enum Code {
             $(#[doc = $desc] $variant,)*
         }
@@ -119,6 +120,7 @@ impl fmt::Display for Code {
 
 /// Extra context attached to a diagnostic.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Note {
     /// Where the note points, if anywhere.
     pub span: Option<Span>,
@@ -128,6 +130,7 @@ pub struct Note {
 
 /// One problem found in the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Diagnostic {
     /// Stable code.
     pub code: Code,

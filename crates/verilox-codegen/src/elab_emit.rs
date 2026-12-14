@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{HashMap, HashSet};
 
+use verilox_elab::internal::{items, Item};
 use verilox_elab::{
-    Base, Design, Direction, InstanceId, InstanceKind, Item, ParamValue, SignalKind, Ty, Value,
+    Base, Design, Direction, InstanceId, InstanceKind, ParamValue, SignalKind, Ty, Value,
 };
-use verilox_hir::{ast, DefKind, Library};
+use verilox_hir::internal as ast;
+use verilox_hir::{DefKind, Library};
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
@@ -112,7 +114,7 @@ struct Spec {
 fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) {
     let mut keys: Vec<(String, InstanceId)> = Vec::new();
     for id in design.preorder() {
-        let inst = &design.instances[id];
+        let inst = &design[id];
         if inst.kind == InstanceKind::Blackbox {
             continue;
         }
@@ -123,23 +125,18 @@ fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) 
     }
     let mut per_def: HashMap<&str, usize> = HashMap::new();
     for (_, id) in &keys {
-        *per_def
-            .entry(design.instances[*id].definition.as_str())
-            .or_default() += 1;
+        *per_def.entry(design[*id].definition.as_str()).or_default() += 1;
     }
     let mut used: HashMap<String, usize> = HashMap::new();
     let mut specs = Vec::new();
     let mut by_key: HashMap<String, String> = HashMap::new();
     for (key, id) in &keys {
-        let inst = &design.instances[*id];
+        let inst = &design[*id];
         let mut name = inst.definition.clone();
         if per_def.get(inst.definition.as_str()).copied().unwrap_or(0) > 1 {
             let mut suffix = String::new();
             for p in inst.params.iter().filter(|p| !p.local) {
-                let v = match &p.value {
-                    ParamValue::Value(v, _) => v.display(),
-                    ParamValue::Type(t) => t.display(),
-                };
+                let v = p.value.display();
                 suffix.push('_');
                 suffix.push_str(&p.name);
                 suffix.push('_');
@@ -159,7 +156,7 @@ fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) 
         specs.push(Spec { name, inst: *id });
     }
     let mut names = HashMap::new();
-    for (id, inst) in design.instances.iter() {
+    for (id, inst) in design.instances() {
         if let Some(n) = by_key.get(&inst.specialization()) {
             names.insert(id, n.clone());
         }
@@ -287,12 +284,12 @@ fn module(
     spec: &Spec,
     names: &HashMap<InstanceId, String>,
 ) {
-    let inst = &design.instances[spec.inst];
+    let inst = &design[spec.inst];
     let def = inst.definition.as_str();
     let mut known: HashSet<String> = inst.signals.iter().map(|s| s.name.clone()).collect();
     let mut child_at: HashMap<Span, InstanceId> = HashMap::new();
     for &c in &inst.children {
-        let child = &design.instances[c];
+        let child = &design[c];
         if let Some(rel) = child
             .path
             .strip_prefix(&inst.path)
@@ -364,6 +361,7 @@ fn module(
                     value_text(v)
                 )
             }
+            _ => continue,
         };
         push_text(p, &text, SyntaxKind::ParamDecl);
     }
@@ -424,7 +422,7 @@ fn module(
             SyntaxKind::DataDecl,
         );
     }
-    for item in &inst.items {
+    for item in items(inst) {
         let rename = ItemNames {
             known: &known,
             item,
@@ -438,7 +436,7 @@ fn module(
                         names
                             .get(c)
                             .cloned()
-                            .or_else(|| Some(design.instances[*c].definition.clone()))
+                            .or_else(|| Some(design[*c].definition.clone()))
                     });
                     let type_name = child.unwrap_or_else(|| {
                         ast::child(&item.node, SyntaxKind::TypeName)

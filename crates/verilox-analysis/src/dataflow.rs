@@ -11,35 +11,40 @@ use crate::node::{signal_name, Node};
 
 /// Where a driver comes from.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Origin {
     /// A process of an instance: its index in
     /// [`Instance::processes`](verilox_elab::Instance::processes).
+    #[non_exhaustive]
     Process {
         /// Instance.
-        inst: InstanceId,
+        instance: InstanceId,
         /// Process index.
         index: usize,
         /// Process kind.
         kind: ProcessKind,
     },
     /// An input port of `inst`, driven by its connection in the parent.
+    #[non_exhaustive]
     PortIn {
         /// Child instance.
-        inst: InstanceId,
+        instance: InstanceId,
         /// Port name.
         port: String,
     },
     /// A signal of the parent driven by output `port` of `inst`.
+    #[non_exhaustive]
     PortOut {
         /// Child instance.
-        inst: InstanceId,
+        instance: InstanceId,
         /// Port name.
         port: String,
     },
     /// A signal driven by output `port` of black-box cell `inst`.
+    #[non_exhaustive]
     Cell {
         /// Cell instance.
-        inst: InstanceId,
+        instance: InstanceId,
         /// Port name.
         port: String,
     },
@@ -51,6 +56,7 @@ pub enum Origin {
 
 /// What kind of logic a driver is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DriverKind {
     /// Combinational.
     Comb,
@@ -64,11 +70,26 @@ pub enum DriverKind {
     Initial,
 }
 
+impl DriverKind {
+    /// Name used in dumps: `comb`, `register`, `latch`, `memory` or
+    /// `initial`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DriverKind::Comb => "comb",
+            DriverKind::Register => "register",
+            DriverKind::Latch => "latch",
+            DriverKind::Memory => "memory",
+            DriverKind::Initial => "initial",
+        }
+    }
+}
+
 /// One driver of a bit range of a signal.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Driver {
     /// Driven signal.
-    pub sig: SignalId,
+    pub signal: SignalId,
     /// Lowest driven bit.
     pub lsb: u32,
     /// Number of driven bits.
@@ -85,15 +106,17 @@ pub struct Driver {
 
 /// A reset of a register.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Reset {
     /// Condition under which the reset applies.
-    pub cond: Node,
+    pub when: Node,
     /// Value loaded.
     pub value: Node,
 }
 
 /// An inferred register.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Register {
     /// Index of its driver in [`Dataflow::drivers`].
     pub driver: usize,
@@ -111,6 +134,7 @@ pub struct Register {
 
 /// An inferred latch.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Latch {
     /// Index of its driver in [`Dataflow::drivers`].
     pub driver: usize,
@@ -120,33 +144,36 @@ pub struct Latch {
 
 /// A write port of a memory.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct WritePort {
     /// Clock signal and edge.
     pub clock: Option<(SignalId, Edge)>,
     /// Conditions that must all hold to write.
     pub enables: Vec<Node>,
     /// Address.
-    pub addr: Node,
+    pub address: Node,
     /// Data.
     pub data: Node,
 }
 
 /// A read port of a memory.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ReadPort {
     /// Address.
-    pub addr: Node,
+    pub address: Node,
     /// Signal that receives the data.
-    pub dest: SignalId,
+    pub target: SignalId,
     /// Read on a clock edge rather than combinationally.
     pub synchronous: bool,
 }
 
 /// An unpacked array written through run-time addresses.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Memory {
     /// The array.
-    pub sig: SignalId,
+    pub signal: SignalId,
     /// Write ports.
     pub writes: Vec<WritePort>,
     /// Read ports.
@@ -155,6 +182,7 @@ pub struct Memory {
 
 /// Dataflow of an elaborated design.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct Dataflow {
     /// Every driver.
     pub drivers: Vec<Driver>,
@@ -204,8 +232,10 @@ fn is_cell_output(port: &str) -> bool {
 /// for driving through an output connection.
 fn targets(e: &verilox_elab::ir::Expr, out: &mut Vec<(SignalId, u32, u32)>) {
     match &e.kind {
-        ExprKind::Signal { sig, lsb } => out.push((*sig, *lsb, e.width)),
-        ExprKind::Dynamic { sig, .. } => out.push((*sig, 0, e.width)),
+        ExprKind::Signal {
+            signal: sig, lsb, ..
+        } => out.push((*sig, *lsb, e.width)),
+        ExprKind::Dynamic { signal: sig, .. } => out.push((*sig, 0, e.width)),
         ExprKind::Concat(v) => {
             for x in v {
                 targets(x, out);
@@ -252,7 +282,7 @@ impl Dataflow {
         let mut seen = BTreeSet::new();
         let mut stack: Vec<SignalId> = Vec::new();
         for d in self.drivers_of(sig) {
-            if let Origin::Cell { inst, .. } = d.origin {
+            if let Origin::Cell { instance: inst, .. } = d.origin {
                 cells.insert(inst);
             }
             stack.extend(d.value.signals());
@@ -271,7 +301,7 @@ impl Dataflow {
                 continue;
             }
             for d in ds {
-                if let Origin::Cell { inst, .. } = d.origin {
+                if let Origin::Cell { instance: inst, .. } = d.origin {
                     cells.insert(inst);
                 }
                 stack.extend(d.value.signals());
@@ -296,19 +326,19 @@ impl Dataflow {
                     .iter()
                     .any(|w| w.clock.is_some_and(|(c, _)| c == s))
                 {
-                    sinks.insert(m.sig);
+                    sinks.insert(m.signal);
                 }
             }
             for (inst, index) in self.events.get(&s).into_iter().flatten() {
                 for d in &self.drivers {
-                    if matches!(d.origin, Origin::Process { inst: i, index: x, .. } if i == *inst && x == *index)
+                    if matches!(d.origin, Origin::Process { instance: i, index: x, .. } if i == *inst && x == *index)
                     {
-                        sinks.insert(d.sig);
+                        sinks.insert(d.signal);
                     }
                 }
             }
             for d in self.readers_of(s) {
-                let t = d.sig;
+                let t = d.signal;
                 if matches!(d.kind, DriverKind::Register | DriverKind::Memory) {
                     sinks.insert(t);
                     continue;
@@ -326,13 +356,13 @@ impl Dataflow {
 fn top_ports(design: &Design, want: impl Fn(Direction) -> bool) -> BTreeSet<SignalId> {
     let mut out = BTreeSet::new();
     for &top in &design.tops {
-        let inst = &design.instances[top];
+        let inst = &design[top];
         for p in &inst.ports {
             if !want(p.direction) {
                 continue;
             }
             if let Some(index) = inst.signals.iter().position(|s| s.name == p.name) {
-                out.insert(SignalId { inst: top, index });
+                out.insert(SignalId::new(top, index));
             }
         }
     }
@@ -340,9 +370,9 @@ fn top_ports(design: &Design, want: impl Fn(Direction) -> bool) -> BTreeSet<Sign
 }
 
 fn total_width(design: &Design, sig: SignalId) -> u32 {
-    design.instances[sig.inst]
+    design[sig.instance()]
         .signals
-        .get(sig.index)
+        .get(sig.index())
         .map(|s| {
             s.ty.unpacked_sizes()
                 .iter()
@@ -371,7 +401,7 @@ pub fn analyze(design: &Design) -> Dataflow {
     let mut event_users: Vec<(SignalId, InstanceId, usize)> = Vec::new();
     let mut proc_reads = BTreeSet::new();
     for &id in &order {
-        let inst = &design.instances[id];
+        let inst = &design[id];
         for (index, p) in inst.processes.iter().enumerate() {
             let out: Outcome = exec::run(p);
             let edge = is_edge_triggered(p);
@@ -388,12 +418,12 @@ pub fn analyze(design: &Design) -> Dataflow {
                     _ => DriverKind::Comb,
                 };
                 df.drivers.push(Driver {
-                    sig,
+                    signal: sig,
                     lsb: seg.lsb,
                     width: seg.width,
                     value: seg.node,
                     origin: Origin::Process {
-                        inst: id,
+                        instance: id,
                         index,
                         kind: p.kind,
                     },
@@ -406,7 +436,7 @@ pub fn analyze(design: &Design) -> Dataflow {
                 mem_writes.entry(w.sig).or_default().push(WritePort {
                     clock,
                     enables: w.conds,
-                    addr: w.addr,
+                    address: w.addr,
                     data: w.data,
                 });
             }
@@ -428,19 +458,19 @@ pub fn analyze(design: &Design) -> Dataflow {
             args: writes
                 .iter()
                 .flat_map(|w| {
-                    [w.addr.clone(), w.data.clone()]
+                    [w.address.clone(), w.data.clone()]
                         .into_iter()
                         .chain(w.enables.clone())
                 })
                 .collect(),
         };
-        let span = design.instances[sig.inst]
+        let span = design[sig.instance()]
             .signals
-            .get(sig.index)
+            .get(sig.index())
             .map(|s| s.span)
-            .unwrap_or(design.instances[sig.inst].span);
+            .unwrap_or(design[sig.instance()].span);
         df.drivers.push(Driver {
-            sig: *sig,
+            signal: *sig,
             lsb: 0,
             width: total_width(design, *sig),
             value,
@@ -450,7 +480,7 @@ pub fn analyze(design: &Design) -> Dataflow {
         });
     }
     for &top in &design.tops {
-        let inst = &design.instances[top];
+        let inst = &design[top];
         for p in &inst.ports {
             if !matches!(p.direction, Direction::In | Direction::InOut) {
                 continue;
@@ -458,9 +488,9 @@ pub fn analyze(design: &Design) -> Dataflow {
             let Some(index) = inst.signals.iter().position(|s| s.name == p.name) else {
                 continue;
             };
-            let sig = SignalId { inst: top, index };
+            let sig = SignalId::new(top, index);
             df.drivers.push(Driver {
-                sig,
+                signal: sig,
                 lsb: 0,
                 width: total_width(design, sig),
                 value: Node::Unknown(Vec::new()),
@@ -471,7 +501,7 @@ pub fn analyze(design: &Design) -> Dataflow {
         }
     }
     for (i, d) in df.drivers.iter().enumerate() {
-        df.by_sig.entry(d.sig).or_default().push(i);
+        df.by_sig.entry(d.signal).or_default().push(i);
         for s in d.value.signals() {
             df.readers.entry(s).or_default().insert(i);
         }
@@ -487,7 +517,7 @@ pub fn analyze(design: &Design) -> Dataflow {
 }
 
 fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
-    let inst = &design.instances[id];
+    let inst = &design[id];
     for c in &inst.connections {
         let Some(port) = inst.port(&c.port) else {
             continue;
@@ -495,16 +525,16 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
         let Some(index) = inst.signals.iter().position(|s| s.name == c.port) else {
             continue;
         };
-        let child_sig = SignalId { inst: id, index };
+        let child_sig = SignalId::new(id, index);
         let Some(expr) = &c.expr else { continue };
         match port.direction {
             Direction::In | Direction::InOut | Direction::Ref => df.drivers.push(Driver {
-                sig: child_sig,
+                signal: child_sig,
                 lsb: 0,
                 width: total_width(design, child_sig),
                 value: exec::pure(expr),
                 origin: Origin::PortIn {
-                    inst: id,
+                    instance: id,
                     port: c.port.clone(),
                 },
                 kind: DriverKind::Comb,
@@ -521,7 +551,7 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                     top = lo;
                     let value = slice(
                         Node::Signal {
-                            sig: child_sig,
+                            signal: child_sig,
                             lsb: 0,
                             width: child_w,
                         },
@@ -530,12 +560,12 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                         total.max(child_w),
                     );
                     df.drivers.push(Driver {
-                        sig,
+                        signal: sig,
                         lsb,
                         width,
                         value,
                         origin: Origin::PortOut {
-                            inst: id,
+                            instance: id,
                             port: c.port.clone(),
                         },
                         kind: DriverKind::Comb,
@@ -549,7 +579,7 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
 }
 
 fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
-    let inst = &design.instances[id];
+    let inst = &design[id];
     let named = inst
         .connections
         .iter()
@@ -585,7 +615,7 @@ fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
         targets(expr, &mut parts);
         for (sig, lsb, width) in parts {
             df.drivers.push(Driver {
-                sig,
+                signal: sig,
                 lsb,
                 width,
                 value: Node::Op {
@@ -593,7 +623,7 @@ fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                     args: inputs.clone(),
                 },
                 origin: Origin::Cell {
-                    inst: id,
+                    instance: id,
                     port: c.port.clone(),
                 },
                 kind: if sequential {
@@ -616,10 +646,15 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         if d.kind != DriverKind::Register {
             continue;
         }
-        let Origin::Process { inst, index, .. } = d.origin else {
+        let Origin::Process {
+            instance: inst,
+            index,
+            ..
+        } = d.origin
+        else {
             continue;
         };
-        let Some(p) = design.instances[inst].processes.get(index) else {
+        let Some(p) = design[inst].processes.get(index) else {
             continue;
         };
         let edges: Vec<(SignalId, Edge)> = event_signals(p)
@@ -630,7 +665,10 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         let mut async_reset = None;
         let mut reset_sig = None;
         if let Node::Mux {
-            cond, then, els, ..
+            cond,
+            then_value: then,
+            else_value: els,
+            ..
         } = &node
         {
             let cs = cond.signals();
@@ -641,7 +679,7 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
             {
                 reset_sig = cs.first().copied();
                 async_reset = Some(Reset {
-                    cond: (**cond).clone(),
+                    when: (**cond).clone(),
                     value: (**then).clone(),
                 });
                 node = (**els).clone();
@@ -650,13 +688,17 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         let clock = edges.iter().find(|(s, _)| Some(*s) != reset_sig).copied();
         let mut sync_reset = None;
         if let Node::Mux {
-            cond, then, els, ..
+            cond,
+            then_value: then,
+            else_value: els,
+            ..
         } = &node
         {
             let cs = cond.signals();
-            if is_const(then) && !matches!(**els, Node::Hold) && cs.len() == 1 && cs[0] != d.sig {
+            if is_const(then) && !matches!(**els, Node::Hold) && cs.len() == 1 && cs[0] != d.signal
+            {
                 sync_reset = Some(Reset {
-                    cond: (**cond).clone(),
+                    when: (**cond).clone(),
                     value: (**then).clone(),
                 });
                 node = (**els).clone();
@@ -666,13 +708,19 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         loop {
             match node {
                 Node::Mux {
-                    cond, then, els, ..
+                    cond,
+                    then_value: then,
+                    else_value: els,
+                    ..
                 } if *els == Node::Hold => {
                     enables.push(*cond);
                     node = *then;
                 }
                 Node::Mux {
-                    cond, then, els, ..
+                    cond,
+                    then_value: then,
+                    else_value: els,
+                    ..
                 } if *then == Node::Hold => {
                     enables.push(Node::Op {
                         op: "!".into(),
@@ -720,11 +768,14 @@ fn infer_memories(df: &mut Dataflow, writes: BTreeMap<SignalId, Vec<WritePort>>)
             continue;
         }
         d.value.visit(&mut |n| {
-            if let Node::Dynamic { sig, index, .. } = n {
+            if let Node::Dynamic {
+                signal: sig, index, ..
+            } = n
+            {
                 if let Some(r) = reads.get_mut(sig) {
                     r.push(ReadPort {
-                        addr: (**index).clone(),
-                        dest: d.sig,
+                        address: (**index).clone(),
+                        target: d.signal,
                         synchronous: d.kind == DriverKind::Register,
                     });
                 }
@@ -733,7 +784,7 @@ fn infer_memories(df: &mut Dataflow, writes: BTreeMap<SignalId, Vec<WritePort>>)
     }
     for (sig, w) in writes {
         df.memories.push(Memory {
-            sig,
+            signal: sig,
             writes: w,
             reads: reads.remove(&sig).unwrap_or_default(),
         });
@@ -796,7 +847,11 @@ fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
                 continue;
             }
             let process = match d.origin {
-                Origin::Process { inst, index, .. } => Some((inst, index)),
+                Origin::Process {
+                    instance: inst,
+                    index,
+                    ..
+                } => Some((inst, index)),
                 _ => None,
             };
             ranges.push(DrivenRange {
@@ -822,17 +877,17 @@ fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
         diags.push(Diagnostic::new(
             Code::LatchInferred,
             d.span,
-            format!("latch inferred for '{}'", name(d.sig)),
+            format!("latch inferred for '{}'", name(d.signal)),
         ));
     }
     let tops_in = top_ports(design, |d| d == Direction::In);
     for &id in &design.preorder() {
-        let inst = &design.instances[id];
+        let inst = &design[id];
         if inst.kind == InstanceKind::Blackbox {
             continue;
         }
         for (index, s) in inst.signals.iter().enumerate() {
-            let sig = SignalId { inst: id, index };
+            let sig = SignalId::new(id, index);
             let driven = df.by_sig.contains_key(&sig);
             let read = df.readers.contains_key(&sig)
                 || df.events.contains_key(&sig)
@@ -899,10 +954,12 @@ fn bit_loop(design: &Design, df: &Dataflow, scc: &[SignalId]) -> bool {
             }
             let mut reads = Vec::new();
             d.value.visit(&mut |n| match n {
-                Node::Signal { sig, lsb, width } if base.contains_key(sig) => {
-                    reads.push((*sig, *lsb, *width))
-                }
-                Node::Dynamic { sig, .. } if base.contains_key(sig) => {
+                Node::Signal {
+                    signal: sig,
+                    lsb,
+                    width,
+                } if base.contains_key(sig) => reads.push((*sig, *lsb, *width)),
+                Node::Dynamic { signal: sig, .. } if base.contains_key(sig) => {
                     reads.push((*sig, 0, u32::MAX))
                 }
                 _ => {}
@@ -956,7 +1013,7 @@ fn comb_loops(df: &Dataflow) -> Vec<Vec<SignalId>> {
             continue;
         }
         for s in d.value.signals() {
-            succ.entry(s).or_default().insert(d.sig);
+            succ.entry(s).or_default().insert(d.signal);
         }
     }
     let nodes: Vec<SignalId> = succ.keys().copied().collect();

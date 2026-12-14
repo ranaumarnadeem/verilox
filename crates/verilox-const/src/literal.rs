@@ -43,6 +43,7 @@ pub struct Literal {
 
 /// An error in the digits or size of an integer literal.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LiteralError {
     /// The size was zero.
     ZeroSize,
