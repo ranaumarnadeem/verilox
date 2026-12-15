@@ -8,6 +8,7 @@ mod dump;
 mod exec;
 mod fsm;
 mod graph;
+mod index;
 mod node;
 
 pub use dataflow::{

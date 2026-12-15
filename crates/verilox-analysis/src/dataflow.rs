@@ -7,6 +7,7 @@ use verilox_elab::{Design, Direction, InstanceId, InstanceKind, SignalId};
 use verilox_span::Span;
 
 use crate::exec::{self, slice, Outcome};
+use crate::index::{Lists, Numbers};
 use crate::node::{signal_name, Node};
 
 /// Where a driver comes from.
@@ -195,8 +196,10 @@ pub struct Dataflow {
     /// Diagnostics: multiple drivers, latches, loops, undriven and unused
     /// signals.
     pub diagnostics: Vec<Diagnostic>,
-    by_sig: HashMap<SignalId, Vec<usize>>,
-    readers: HashMap<SignalId, BTreeSet<usize>>,
+    numbers: Numbers,
+    /// Drivers of each signal and drivers that read it, by signal number.
+    by_sig: Lists,
+    readers: Lists,
     events: HashMap<SignalId, BTreeSet<(InstanceId, usize)>>,
     proc_reads: BTreeSet<SignalId>,
 }
@@ -248,19 +251,19 @@ fn targets(e: &verilox_elab::ir::Expr, out: &mut Vec<(SignalId, u32, u32)>) {
 impl Dataflow {
     /// Drivers of a signal, in order.
     pub fn drivers_of(&self, sig: SignalId) -> impl Iterator<Item = &Driver> {
-        self.by_sig
-            .get(&sig)
-            .into_iter()
-            .flatten()
-            .filter_map(|&i| self.drivers.get(i))
+        self.listed(&self.by_sig, sig)
     }
 
     /// Drivers whose value reads `sig`.
     pub fn readers_of(&self, sig: SignalId) -> impl Iterator<Item = &Driver> {
-        self.readers
-            .get(&sig)
+        self.listed(&self.readers, sig)
+    }
+
+    fn listed<'a>(&'a self, lists: &'a Lists, sig: SignalId) -> impl Iterator<Item = &'a Driver> {
+        self.numbers
+            .get(sig)
             .into_iter()
-            .flatten()
+            .flat_map(|n| lists.of(n))
             .filter_map(|&i| self.drivers.get(i))
     }
 
@@ -367,6 +370,14 @@ fn top_ports(design: &Design, want: impl Fn(Direction) -> bool) -> BTreeSet<Sign
         }
     }
     out
+}
+
+/// Every signal of the design, in the order of [`Numbers`].
+fn signal_ids(design: &Design) -> Vec<SignalId> {
+    design
+        .instances()
+        .flat_map(|(id, inst)| (0..inst.signals.len()).map(move |i| SignalId::new(id, i)))
+        .collect()
 }
 
 fn total_width(design: &Design, sig: SignalId) -> u32 {
@@ -500,19 +511,26 @@ pub fn analyze(design: &Design) -> Dataflow {
             });
         }
     }
+    df.drivers.shrink_to_fit();
+    df.numbers = Numbers::new(design);
+    let mut driven = Vec::with_capacity(df.drivers.len());
+    let mut read = Vec::with_capacity(df.drivers.len());
     for (i, d) in df.drivers.iter().enumerate() {
-        df.by_sig.entry(d.signal).or_default().push(i);
+        driven.extend(df.numbers.get(d.signal).map(|n| (n, i)));
         for s in d.value.signals() {
-            df.readers.entry(s).or_default().insert(i);
+            read.extend(df.numbers.get(s).map(|n| (n, i)));
         }
     }
+    df.by_sig = Lists::new(df.numbers.len(), &driven);
+    df.readers = Lists::new(df.numbers.len(), &read);
+    drop((driven, read));
     for (s, inst, index) in event_users {
         df.events.entry(s).or_default().insert((inst, index));
     }
     df.proc_reads = proc_reads;
     infer_registers(design, &mut df);
     infer_memories(&mut df, mem_writes);
-    check(design, &mut df, &task_reads);
+    check(design, &mut df, &order, &task_reads);
     df
 }
 
@@ -834,14 +852,18 @@ fn overlap(ranges: &mut [DrivenRange]) -> Option<usize> {
     hit
 }
 
-fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
+fn check(
+    design: &Design,
+    df: &mut Dataflow,
+    order: &[InstanceId],
+    task_reads: &BTreeSet<SignalId>,
+) {
     let name = |s: SignalId| signal_name(design, s, 0, u32::MAX);
     let mut diags = Vec::new();
-    let mut driven: Vec<(&SignalId, &Vec<usize>)> = df.by_sig.iter().collect();
-    driven.sort_unstable_by_key(|(s, _)| **s);
-    for (sig, idx) in driven {
-        let mut ranges: Vec<DrivenRange> = Vec::new();
-        for &i in idx {
+    let mut ranges: Vec<DrivenRange> = Vec::new();
+    for (n, sig) in signal_ids(design).into_iter().enumerate() {
+        ranges.clear();
+        for &i in df.by_sig.of(n) {
             let d = &df.drivers[i];
             if matches!(d.kind, DriverKind::Initial | DriverKind::Memory) || d.value.has_z() {
                 continue;
@@ -865,7 +887,7 @@ fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
             diags.push(Diagnostic::new(
                 Code::MultiDriver,
                 df.drivers[i].span,
-                format!("'{}' has more than one driver", name(*sig)),
+                format!("'{}' has more than one driver", name(sig)),
             ));
         }
     }
@@ -881,15 +903,15 @@ fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
         ));
     }
     let tops_in = top_ports(design, |d| d == Direction::In);
-    for &id in &design.preorder() {
+    for &id in order {
         let inst = &design[id];
         if inst.kind == InstanceKind::Blackbox {
             continue;
         }
         for (index, s) in inst.signals.iter().enumerate() {
             let sig = SignalId::new(id, index);
-            let driven = df.by_sig.contains_key(&sig);
-            let read = df.readers.contains_key(&sig)
+            let driven = df.drivers_of(sig).next().is_some();
+            let read = df.readers_of(sig).next().is_some()
                 || df.events.contains_key(&sig)
                 || df.proc_reads.contains(&sig)
                 || task_reads.contains(&sig);
@@ -910,7 +932,7 @@ fn check(design: &Design, df: &mut Dataflow, task_reads: &BTreeSet<SignalId>) {
             }
         }
     }
-    for scc in comb_loops(df) {
+    for scc in comb_loops(design, df) {
         if !bit_loop(design, df, &scc) {
             continue;
         }
@@ -1006,79 +1028,68 @@ fn bit_loop(design: &Design, df: &Dataflow, scc: &[SignalId]) -> bool {
 
 /// Strongly connected components of the combinational dependency graph
 /// that form loops (Tarjan's algorithm, iterative).
-fn comb_loops(df: &Dataflow) -> Vec<Vec<SignalId>> {
-    let mut succ: BTreeMap<SignalId, BTreeSet<SignalId>> = BTreeMap::new();
-    for d in &df.drivers {
-        if d.kind != DriverKind::Comb || d.origin == Origin::External {
-            continue;
-        }
-        for s in d.value.signals() {
-            succ.entry(s).or_default().insert(d.signal);
-        }
-    }
-    let nodes: Vec<SignalId> = succ.keys().copied().collect();
-    let mut index: HashMap<SignalId, usize> = HashMap::new();
-    let mut low: HashMap<SignalId, usize> = HashMap::new();
-    let mut on_stack: BTreeSet<SignalId> = BTreeSet::new();
-    let mut stack: Vec<SignalId> = Vec::new();
+fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
+    let sigs = signal_ids(design);
+    let comb = |s: usize| {
+        df.readers.of(s).iter().filter_map(|&i| {
+            let d = &df.drivers[i];
+            let comb = d.kind == DriverKind::Comb && d.origin != Origin::External;
+            df.numbers.get(d.signal).filter(|_| comb)
+        })
+    };
+    let successors = |s: usize| {
+        let mut out: Vec<usize> = comb(s).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    };
+    let mut index: Vec<Option<usize>> = vec![None; sigs.len()];
+    let mut low = vec![0; sigs.len()];
+    let mut on_stack = vec![false; sigs.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut work: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut next = 0;
     let mut out = Vec::new();
-    for &root in &nodes {
-        if index.contains_key(&root) {
+    for root in 0..sigs.len() {
+        if index[root].is_some() {
             continue;
         }
-        let mut work: Vec<(SignalId, Vec<SignalId>)> = Vec::new();
-        index.insert(root, next);
-        low.insert(root, next);
-        next += 1;
-        stack.push(root);
-        on_stack.insert(root);
-        work.push((
-            root,
-            succ.get(&root)
-                .map(|s| s.iter().copied().collect())
-                .unwrap_or_default(),
-        ));
-        while let Some((v, mut rest)) = work.pop() {
+        let mut enter = Some(root);
+        loop {
+            if let Some(v) = enter.take() {
+                index[v] = Some(next);
+                low[v] = next;
+                next += 1;
+                stack.push(v);
+                on_stack[v] = true;
+                work.push((v, successors(v)));
+            }
+            let Some((v, rest)) = work.last_mut() else {
+                break;
+            };
+            let v = *v;
             if let Some(w) = rest.pop() {
-                work.push((v, rest));
-                if let std::collections::hash_map::Entry::Vacant(e) = index.entry(w) {
-                    e.insert(next);
-                    low.insert(w, next);
-                    next += 1;
-                    stack.push(w);
-                    on_stack.insert(w);
-                    work.push((
-                        w,
-                        succ.get(&w)
-                            .map(|s| s.iter().copied().collect())
-                            .unwrap_or_default(),
-                    ));
-                } else if on_stack.contains(&w) {
-                    let lw = index[&w];
-                    if let Some(lv) = low.get_mut(&v) {
-                        *lv = (*lv).min(lw);
-                    }
+                match index[w] {
+                    None => enter = Some(w),
+                    Some(i) if on_stack[w] => low[v] = low[v].min(i),
+                    Some(_) => {}
                 }
                 continue;
             }
+            work.pop();
             if let Some((parent, _)) = work.last() {
-                let lv = low[&v];
-                if let Some(lp) = low.get_mut(parent) {
-                    *lp = (*lp).min(lv);
-                }
+                low[*parent] = low[*parent].min(low[v]);
             }
-            if low[&v] == index[&v] {
+            if index[v] == Some(low[v]) {
                 let mut comp = Vec::new();
                 while let Some(w) = stack.pop() {
-                    on_stack.remove(&w);
-                    comp.push(w);
+                    on_stack[w] = false;
+                    comp.push(sigs[w]);
                     if w == v {
                         break;
                     }
                 }
-                let self_loop = succ.get(&v).is_some_and(|s| s.contains(&v));
-                if comp.len() > 1 || self_loop {
+                if comp.len() > 1 || comb(v).any(|w| w == v) {
                     comp.sort();
                     out.push(comp);
                 }
