@@ -3,6 +3,7 @@
 extension importable as `verilox`: python -m unittest discover tests"""
 
 import ast
+import gc
 import json
 import unittest
 from pathlib import Path
@@ -39,6 +40,29 @@ class Compile(unittest.TestCase):
         self.assertEqual((q.width, q.signed), (4, False))
         with self.assertRaises(KeyError):
             d.signal("top.nope")
+
+    def test_paths_lead_back(self):
+        d = verilox.compile([fixture("elab/equal_instances.sv")], top=["top"])
+        self.assertEqual(len(d.instances()), 7)
+        for i in d.instances():
+            self.assertEqual(d.instance(i.path).path, i.path)
+            for s in i.signals:
+                self.assertEqual(d.signal(s.path).path, s.path)
+        self.assertEqual(d.signal("top.p1.g[1].t").name, "g[1].t")
+        for path in ("top", "top.p1.t", "top.p1.g[1].u", "p1.y", ""):
+            with self.assertRaises(KeyError):
+                d.signal(path)
+
+    def test_instance_outlives_its_design(self):
+        src = [fixture("elab/equal_instances.sv")]
+        i = verilox.compile(src).instance("top.p1")
+        gc.collect()
+        self.assertEqual((i.name, i.definition, i.kind), ("p1", "pair", "module"))
+        self.assertEqual(i.parent, "top")
+        self.assertEqual(i.children, ["top.p1.g[0].u", "top.p1.g[1].u"])
+        self.assertEqual([p.name for p in i.ports], ["a", "y"])
+        self.assertEqual(i.signals[-1].path, "top.p1.g[1].t")
+        self.assertEqual(repr(i), "<Instance top.p1 (pair)>")
 
     def test_diagnostics(self):
         d = verilox.compile([fixture("preprocess/error_undefined_macro.sv")])

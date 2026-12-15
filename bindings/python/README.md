@@ -32,7 +32,8 @@ pip install "verilox~=0.5.0"
 
 The names declared in the type stub are the API; other names, and names
 that start with an underscore, are private. Use a `Design`, and the
-`Dataflow` made from it, on the thread that compiled it.
+`Instance` and `Dataflow` objects made from it, on the thread that
+compiled it.
 
 Build and test from a checkout:
 

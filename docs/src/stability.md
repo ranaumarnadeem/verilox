@@ -57,7 +57,8 @@ a `0.5.z` release with a changelog entry.
 The stub is the API: names it does not declare, and names that start with
 an underscore, are private. Value classes may gain attributes, and kind
 strings such as `Driver.kind` may gain values. A `Design`, and the
-`Dataflow` made from it, must be used on the thread that compiled it.
+`Instance` and `Dataflow` objects made from it, must be used on the thread
+that compiled it.
 
 PyPI does not treat `0.y` as a major version, so pin compatible releases:
 

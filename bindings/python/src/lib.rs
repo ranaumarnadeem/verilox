@@ -2,7 +2,7 @@
 //! Python bindings: compiled designs stay in Rust behind handles, queries
 //! return small value objects
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ use pyo3::types::PyDict;
 use verilox::analysis::{self, Node, Origin};
 use verilox::diag::Severity;
 use verilox::elab::ir::Edge;
-use verilox::elab::{self, Direction, SignalId};
+use verilox::elab::{self, Direction, InstanceId, SignalId};
 use verilox::span::{SourceDb, Span};
 use verilox::syntax::{Define, KeywordVersion};
 use verilox::value::LogicVec;
@@ -105,53 +105,94 @@ impl Signal {
     }
 }
 
-/// One instance of the elaborated hierarchy.
+/// One instance of the elaborated hierarchy. Its attributes are read from
+/// the design when asked for.
 #[pyclass(module = "verilox", frozen)]
-#[derive(Clone)]
 struct Instance {
-    #[pyo3(get)]
-    path: String,
-    #[pyo3(get)]
-    name: String,
-    #[pyo3(get)]
-    definition: String,
-    #[pyo3(get)]
-    kind: &'static str,
-    #[pyo3(get)]
-    parent: Option<String>,
-    #[pyo3(get)]
-    children: Vec<String>,
-    #[pyo3(get)]
-    ports: Vec<Port>,
-    #[pyo3(get)]
-    signals: Vec<Signal>,
-    params: Vec<(String, String, bool)>,
+    design: Py<Design>,
+    id: InstanceId,
+}
+
+impl Instance {
+    fn read<T>(&self, py: Python<'_>, f: impl FnOnce(&elab::Design, &elab::Instance) -> T) -> T {
+        let design = &self.design.borrow(py).c.design;
+        f(design, &design[self.id])
+    }
+
+    fn params<'py>(&self, py: Python<'py>, local: bool) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        self.read(py, |_, inst| {
+            for p in inst.params.iter().filter(|p| p.local == local) {
+                d.set_item(&p.name, p.value.display())?;
+            }
+            Ok(d)
+        })
+    }
 }
 
 #[pymethods]
 impl Instance {
+    #[getter]
+    fn path(&self, py: Python<'_>) -> String {
+        self.read(py, |_, inst| inst.path.clone())
+    }
+
+    #[getter]
+    fn name(&self, py: Python<'_>) -> String {
+        self.read(py, |_, inst| inst.name.clone())
+    }
+
+    #[getter]
+    fn definition(&self, py: Python<'_>) -> String {
+        self.read(py, |_, inst| inst.definition.clone())
+    }
+
+    #[getter]
+    fn kind(&self, py: Python<'_>) -> &'static str {
+        self.read(py, |_, inst| inst.kind.as_str())
+    }
+
+    #[getter]
+    fn parent(&self, py: Python<'_>) -> Option<String> {
+        self.read(py, |d, inst| inst.parent.map(|p| d[p].path.clone()))
+    }
+
+    #[getter]
+    fn children(&self, py: Python<'_>) -> Vec<String> {
+        self.read(py, |d, inst| {
+            let children = inst.children.iter();
+            children.map(|c| d[*c].path.clone()).collect()
+        })
+    }
+
+    #[getter]
+    fn ports(&self, py: Python<'_>) -> Vec<Port> {
+        self.read(py, |_, inst| inst.ports.iter().map(port).collect())
+    }
+
+    #[getter]
+    fn signals(&self, py: Python<'_>) -> Vec<Signal> {
+        self.read(py, |_, inst| {
+            inst.signals.iter().map(|s| signal(inst, s)).collect()
+        })
+    }
+
     /// Parameters overridable from outside, in declaration order.
     #[getter]
     fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new(py);
-        for (name, value, _) in self.params.iter().filter(|p| !p.2) {
-            d.set_item(name, value)?;
-        }
-        Ok(d)
+        self.params(py, false)
     }
 
     /// Local parameters, in declaration order.
     #[getter]
     fn localparams<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new(py);
-        for (name, value, _) in self.params.iter().filter(|p| p.2) {
-            d.set_item(name, value)?;
-        }
-        Ok(d)
+        self.params(py, true)
     }
 
-    fn __repr__(&self) -> String {
-        format!("<Instance {} ({})>", self.path, self.definition)
+    fn __repr__(&self, py: Python<'_>) -> String {
+        self.read(py, |_, inst| {
+            format!("<Instance {} ({})>", inst.path, inst.definition)
+        })
     }
 }
 
@@ -172,70 +213,54 @@ fn signal(inst: &elab::Instance, s: &elab::Signal) -> Signal {
     }
 }
 
-fn instance(design: &elab::Design, id: elab::InstanceId) -> Instance {
-    let inst = &design[id];
-    Instance {
-        path: inst.path.clone(),
-        name: inst.name.clone(),
-        definition: inst.definition.clone(),
-        kind: inst.kind.as_str(),
-        parent: inst.parent.map(|p| design[p].path.clone()),
-        children: inst
-            .children
-            .iter()
-            .map(|c| design[*c].path.clone())
-            .collect(),
-        ports: inst
-            .ports
-            .iter()
-            .map(|p| Port {
-                name: p.name.clone(),
-                direction: match p.direction {
-                    Direction::In => "input",
-                    Direction::Out => "output",
-                    Direction::InOut => "inout",
-                    Direction::Ref => "ref",
-                    Direction::Interface => "interface",
-                },
-                width: p.ty.as_ref().map(total_width),
-            })
-            .collect(),
-        signals: inst.signals.iter().map(|s| signal(inst, s)).collect(),
-        params: inst
-            .params
-            .iter()
-            .map(|p| (p.name.clone(), p.value.display(), p.local))
-            .collect(),
+fn port(p: &elab::Port) -> Port {
+    Port {
+        name: p.name.clone(),
+        direction: match p.direction {
+            Direction::In => "input",
+            Direction::Out => "output",
+            Direction::InOut => "inout",
+            Direction::Ref => "ref",
+            Direction::Interface => "interface",
+        },
+        width: p.ty.as_ref().map(total_width),
     }
 }
 
-/// A preprocessed, parsed and elaborated design. Use it, and the dataflow
-/// made from it, on the thread that compiled it.
+/// A preprocessed, parsed and elaborated design. Use it, and the instances
+/// and dataflow made from it, on the thread that compiled it.
 #[pyclass(module = "verilox", unsendable)]
 struct Design {
     c: verilox::Compiled,
-    by_path: OnceCell<HashMap<String, SignalId>>,
+    instances: OnceCell<HashMap<String, InstanceId>>,
+    /// Signals by name, of the instances signals were looked up in.
+    signals: RefCell<HashMap<InstanceId, HashMap<String, usize>>>,
 }
 
 impl Design {
-    fn signal_id(&self, path: &str) -> PyResult<SignalId> {
-        let index = self.by_path.get_or_init(|| {
-            let d = &self.c.design;
-            let mut m = HashMap::new();
-            for (id, inst) in d.instances() {
-                for (index, s) in inst.signals.iter().enumerate() {
-                    m.insert(
-                        format!("{}.{}", inst.path, s.name),
-                        SignalId::new(id, index),
-                    );
-                }
+    fn instance_id(&self, path: &str) -> Option<InstanceId> {
+        let by_path = self.instances.get_or_init(|| {
+            let mut by_path = HashMap::new();
+            for (id, inst) in self.c.design.instances() {
+                by_path.entry(inst.path.clone()).or_insert(id);
             }
-            m
+            by_path
         });
-        index
-            .get(path)
-            .copied()
-            .or_else(|| self.c.design.find_signal(path))
+        by_path.get(path).copied()
+    }
+
+    fn signal_id(&self, path: &str) -> PyResult<SignalId> {
+        let mut signals = self.signals.borrow_mut();
+        path.rmatch_indices('.')
+            .find_map(|(dot, _)| {
+                let id = self.instance_id(&path[..dot])?;
+                let by_name = signals.entry(id).or_insert_with(|| {
+                    let all = self.c.design[id].signals.iter().enumerate();
+                    all.map(|(i, s)| (s.name.clone(), i)).collect()
+                });
+                let index = by_name.get(&path[dot + 1..])?;
+                Some(SignalId::new(id, *index))
+            })
             .ok_or_else(|| PyKeyError::new_err(format!("no signal '{path}' in the design")))
     }
 
@@ -273,15 +298,22 @@ impl Design {
     }
 
     /// Every instance, parents before children.
-    fn instances(&self) -> Vec<Instance> {
-        let d = &self.c.design;
-        d.preorder().into_iter().map(|id| instance(d, id)).collect()
+    fn instances(slf: &Bound<'_, Self>) -> Vec<Instance> {
+        let ids = slf.borrow().c.design.preorder();
+        ids.into_iter()
+            .map(|id| Instance {
+                design: slf.clone().unbind(),
+                id,
+            })
+            .collect()
     }
 
     /// The instance at a hierarchical path, or `None`.
-    fn instance(&self, path: &str) -> Option<Instance> {
-        let d = &self.c.design;
-        d.find(path).map(|id| instance(d, id))
+    fn instance(slf: &Bound<'_, Self>, path: &str) -> Option<Instance> {
+        Some(Instance {
+            id: slf.borrow().instance_id(path)?,
+            design: slf.clone().unbind(),
+        })
     }
 
     /// The signal at a hierarchical path, such as `top.u0.y`.
@@ -689,7 +721,8 @@ fn compile(
     let c = verilox::compile(&sources).map_err(|e| PyOSError::new_err(e.to_string()))?;
     Ok(Design {
         c,
-        by_path: OnceCell::new(),
+        instances: OnceCell::new(),
+        signals: RefCell::default(),
     })
 }
 

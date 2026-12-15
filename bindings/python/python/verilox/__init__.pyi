@@ -64,6 +64,10 @@ class Signal:
 
 @final
 class Instance:
+    """Reads its attributes from the design when asked for, and keeps the
+    design in memory. `ports`, `signals` and `children` are built anew on
+    each access."""
+
     path: str
     name: str
     definition: str
@@ -79,8 +83,8 @@ class Instance:
 
 @final
 class Design:
-    """Use a design, and the Dataflow made from it, on the thread that
-    compiled it; other threads get an error."""
+    """Use a design, and the Instance and Dataflow objects made from it, on
+    the thread that compiled it; other threads get an error."""
 
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
