@@ -154,15 +154,20 @@ impl Elab<'_> {
 
     /// An instance above the current one named `n`, by instance or
     /// definition name (LRM 23.8).
-    fn upward(&self, n: &str) -> Option<Res> {
-        let mut cur = self.current();
-        while let Some(id) = cur {
+    fn upward(&mut self, n: &str) -> Option<Res> {
+        for k in (0..self.stack.len()).rev() {
+            let id = self.stack[k].id;
             let inst = &self.instances[id];
-            if inst.name == n || inst.definition == n {
+            if inst.definition == n {
+                self.unique_below(k + 1);
                 return Some(Res::Instance(id, None));
             }
-            cur = inst.parent;
+            if inst.name == n {
+                self.unique_below(k);
+                return Some(Res::Instance(id, None));
+            }
         }
+        self.not_above(n);
         None
     }
 
@@ -188,17 +193,20 @@ impl Elab<'_> {
                     }
                 }
                 let sym = self
-                    .inst_frames
-                    .get(&id)
-                    .and_then(|f| self.frames[*f].names.get(name).cloned());
+                    .inst_frame(id)
+                    .and_then(|f| self.frames[f].names.get(name).cloned());
                 match sym {
                     Some(Sym::Signal { ty, id }) => Res::Signal { ty, dir, id },
                     Some(Sym::Modport) => Res::Instance(id, Some(name.to_string())),
                     Some(s) => res_of(s),
-                    None => Res::Missing(format!(
-                        "'{name}' is not declared in '{}'",
-                        self.instances[id].path
-                    )),
+                    None => {
+                        // The message names the full path.
+                        self.unique_below(0);
+                        Res::Missing(format!(
+                            "'{name}' is not declared in '{}'",
+                            self.instances[id].path
+                        ))
+                    }
                 }
             }
             Res::Block(f) => match self.frames[f].names.get(name).cloned() {

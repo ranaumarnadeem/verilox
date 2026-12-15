@@ -7,7 +7,8 @@ use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
 /// Elaborates from every uninstantiated module, black-boxing undefined
-/// ones, then runs the dataflow analysis and both emitters.
+/// ones, with and without copying equal instances, then runs the dataflow
+/// analysis and both emitters.
 fn run(src: &str) -> String {
     let mut db = SourceDb::new();
     let file = db.add("fuzz.sv", src);
@@ -23,6 +24,11 @@ fn run(src: &str) -> String {
     options.blackbox_unknown = true;
     options.max_instances = Some(1_000);
     let design = verilox_elab::elaborate(&lib, &options);
+    let each = verilox_elab::internal::elaborate_each(&lib, &options);
+    assert!(
+        format!("{design:?}") == format!("{each:?}"),
+        "a copied instance differs"
+    );
     let df = verilox_analysis::analyze(&design);
     let loc = |s: verilox_span::Span| format!("{}:{}", s.start, s.end);
     let mut out = verilox_elab::to_text(&design);

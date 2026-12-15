@@ -240,6 +240,32 @@ impl Expr {
         }
     }
 
+    pub(crate) fn visit_signals_mut(&mut self, f: &mut impl FnMut(&mut SignalId)) {
+        match &mut self.kind {
+            ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::LocalBits { .. } => {}
+            ExprKind::Signal { signal, .. } => f(signal),
+            ExprKind::Dynamic { signal, index, .. } => {
+                f(signal);
+                index.visit_signals_mut(f);
+            }
+            ExprKind::Unary(_, a) | ExprKind::Replicate(_, a) => a.visit_signals_mut(f),
+            ExprKind::Binary(_, a, b) => {
+                a.visit_signals_mut(f);
+                b.visit_signals_mut(f);
+            }
+            ExprKind::Cond(c, a, b) => {
+                c.visit_signals_mut(f);
+                a.visit_signals_mut(f);
+                b.visit_signals_mut(f);
+            }
+            ExprKind::Concat(v) | ExprKind::Call(_, v) | ExprKind::Opaque(v) => {
+                for e in v {
+                    e.visit_signals_mut(f);
+                }
+            }
+        }
+    }
+
     /// Signals read by the expression.
     pub fn signals(&self) -> Vec<SignalId> {
         let mut out = Vec::new();
@@ -352,6 +378,61 @@ pub enum Stmt {
     Null,
 }
 
+impl Stmt {
+    pub(crate) fn visit_signals_mut(&mut self, f: &mut impl FnMut(&mut SignalId)) {
+        match self {
+            Stmt::Assign { lhs, rhs, .. } => {
+                for e in lhs {
+                    e.visit_signals_mut(f);
+                }
+                rhs.visit_signals_mut(f);
+            }
+            Stmt::If {
+                cond,
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                cond.visit_signals_mut(f);
+                then_branch.visit_signals_mut(f);
+                if let Some(s) = else_branch {
+                    s.visit_signals_mut(f);
+                }
+            }
+            Stmt::Case {
+                selector,
+                items,
+                default,
+                ..
+            } => {
+                selector.visit_signals_mut(f);
+                for item in items {
+                    for e in &mut item.labels {
+                        e.visit_signals_mut(f);
+                    }
+                    item.body.visit_signals_mut(f);
+                }
+                if let Some(s) = default {
+                    s.visit_signals_mut(f);
+                }
+            }
+            Stmt::Block(v) => {
+                for s in v {
+                    s.visit_signals_mut(f);
+                }
+            }
+            Stmt::Loop(s) => s.visit_signals_mut(f),
+            Stmt::Call(_, v) => {
+                for e in v {
+                    e.visit_signals_mut(f);
+                }
+            }
+            Stmt::Return(Some(e)) => e.visit_signals_mut(f),
+            Stmt::Return(None) | Stmt::Null => {}
+        }
+    }
+}
+
 /// Edge of an event control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
@@ -462,6 +543,15 @@ pub struct Process {
     pub span: Span,
 }
 
+impl Process {
+    pub(crate) fn visit_signals_mut(&mut self, f: &mut impl FnMut(&mut SignalId)) {
+        for e in &mut self.events {
+            e.expr.visit_signals_mut(f);
+        }
+        self.body.visit_signals_mut(f);
+    }
+}
+
 /// A port connection of an instance, as an expression in the parent.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -470,6 +560,6 @@ pub struct Connection {
     pub port: String,
     /// Connected expression; `None` when left open.
     pub expr: Option<Expr>,
-    /// Source location.
+    /// The connection, or the instantiation when it has none for the port.
     pub span: Span,
 }

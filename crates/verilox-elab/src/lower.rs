@@ -364,12 +364,19 @@ fn qualifier(node: &SyntaxNode) -> Qualifier {
 }
 
 impl Elab<'_> {
-    fn span_or(&self, n: &SyntaxNode, dflt: Span) -> Span {
+    fn span_of(&self, n: &SyntaxNode) -> Option<Span> {
         match self.cur_unit {
             Some(u) => self.lib.span_in(u, n),
             None => self.lib.span(n),
         }
-        .unwrap_or(dflt)
+    }
+
+    fn span_or(&self, n: &SyntaxNode, dflt: Span) -> Span {
+        self.span_of(n).unwrap_or(dflt)
+    }
+
+    fn span_or_own(&mut self, n: &SyntaxNode, cur: InstanceId) -> Span {
+        self.span_of(n).unwrap_or_else(|| self.own_span(cur))
     }
 
     fn opaque(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Expr {
@@ -1197,7 +1204,7 @@ impl Elab<'_> {
             return Vec::new();
         };
         self.cur_unit = self.lib.unit_of(node);
-        let dflt = self.span_or(node, self.instances[cur].span);
+        let dflt = self.span_or_own(node, cur);
         let scope = env.scope_name();
         let continuous = |body: Stmt, span: Span| Process {
             kind: ProcessKind::Continuous,
@@ -1508,7 +1515,7 @@ impl Elab<'_> {
         let saved_unit = self.cur_unit;
         self.cur_unit = self.lib.unit_of(f);
         let saved_ret = self.fn_result.replace(ret.clone());
-        let span = self.span_or(f, self.instances[cur].span);
+        let span = self.span_or_own(f, cur);
         let items: Vec<SyntaxNode> = f
             .children()
             .filter(|c| {
@@ -1891,9 +1898,8 @@ impl Elab<'_> {
         conns: &std::collections::HashMap<String, Conn>,
         ids: &[InstanceId],
     ) {
-        let Some(cur) = self.current() else { return };
-        let dflt = self.instances[cur].span;
         let Some(&first) = ids.first() else { return };
+        let dflt = self.instances[first].span;
         self.cur_unit = conns
             .values()
             .find_map(|c| c.expr.as_ref())
@@ -1964,7 +1970,7 @@ impl Elab<'_> {
     ) {
         let Some(cur) = self.current() else { return };
         self.cur_unit = self.lib.unit_of(hier);
-        let dflt = self.span_or(hier, self.instances[cur].span);
+        let dflt = self.span_or_own(hier, cur);
         let Some(list) = ast::child(hier, SyntaxKind::ArgList) else {
             return;
         };

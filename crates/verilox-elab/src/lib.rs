@@ -7,6 +7,7 @@ mod dump;
 mod elab;
 mod eval;
 pub mod ir;
+mod list;
 mod lower;
 mod scope;
 mod ty;
@@ -14,7 +15,7 @@ mod ty;
 use std::fmt;
 use std::ops::{Index, IndexMut};
 
-use la_arena::{Arena, Idx};
+use la_arena::{Arena, Idx, RawIdx};
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
 use verilox_span::Span;
@@ -22,6 +23,7 @@ use verilox_syntax::SyntaxNode;
 
 pub use dump::{to_json, to_text};
 pub use ir::SignalId;
+pub use list::List;
 pub use scope::Modport;
 pub use ty::{Base, Member, Ty, Value};
 
@@ -43,6 +45,10 @@ impl fmt::Debug for InstanceId {
 impl InstanceId {
     fn slot(self) -> usize {
         u32::from(self.0.into_raw()) as usize
+    }
+
+    fn from_slot(slot: usize) -> InstanceId {
+        InstanceId(Idx::from_raw(RawIdx::from(slot as u32)))
     }
 }
 
@@ -268,16 +274,16 @@ pub struct Instance {
     /// Child instances in elaboration order.
     pub children: Vec<InstanceId>,
     /// Parameters in declaration order.
-    pub params: Vec<Param>,
+    pub params: List<Param>,
     /// Ports in declaration order.
-    pub ports: Vec<Port>,
+    pub ports: List<Port>,
     /// Generate blocks in elaboration order.
-    pub scopes: Vec<Scope>,
+    pub scopes: List<Scope>,
     /// Nets and variables in declaration order.
-    pub signals: Vec<Signal>,
+    pub signals: List<Signal>,
     /// Modports of an interface.
-    pub modports: Vec<Modport>,
-    pub(crate) items: Vec<Item>,
+    pub modports: List<Modport>,
+    pub(crate) items: List<Item>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// The functions the processes call, each lowered once.
@@ -388,13 +394,27 @@ impl Design {
 
 /// Elaborates the definitions of `lib`.
 pub fn elaborate(lib: &Library, options: &Options) -> Design {
-    elab::Elab::new(lib, options).run()
+    elab::Elab::new(lib, options, true).run()
 }
 
 /// Items that sibling crates use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
+    use verilox_hir::Library;
+
+    use crate::{Design, InstanceId, Options};
+
     pub use crate::Item;
+
+    /// [`elaborate`](crate::elaborate) without copying equal instances.
+    pub fn elaborate_each(lib: &Library, options: &Options) -> Design {
+        crate::elab::Elab::new(lib, options, false).run()
+    }
+
+    /// Position of an instance in [`Design::instances`].
+    pub fn position(id: InstanceId) -> usize {
+        id.slot()
+    }
 
     /// Items of the body of `inst`, generate blocks unrolled.
     pub fn items(inst: &crate::Instance) -> &[Item] {

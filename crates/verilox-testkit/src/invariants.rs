@@ -12,6 +12,7 @@
 //! | [`spans_in_bounds`] | lex, parse, and every diagnostic |
 //! | [`parallel_matches_serial`] | every stage, whole fixture set at once |
 //! | [`crate::check_diagnostics`] | every stage |
+//! | [`copies_match`] | designs of elab, dataflow and codegen |
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread;
@@ -190,6 +191,31 @@ pub fn for_each_active(
         }
     }
     problems
+}
+
+/// Elaborates with and without copying equal instances; both must give the
+/// same design.
+pub fn copies_match(
+    lib: &verilox_hir::Library,
+    options: &verilox_elab::Options,
+) -> Result<verilox_elab::Design, String> {
+    let design = verilox_elab::elaborate(lib, options);
+    let each = verilox_elab::internal::elaborate_each(lib, options);
+    let pairs = each.instances().zip(design.instances());
+    for ((_, a), (_, b)) in pairs {
+        let (a, b) = (format!("{a:#?}"), format!("{b:#?}"));
+        if a != b {
+            return Err(format!("{}\n{a}\n{b}", first_difference(&a, &b)));
+        }
+    }
+    let rest = |d: &verilox_elab::Design| {
+        format!("{} {:?} {:?}", d.instances().len(), d.tops, d.diagnostics)
+    };
+    let (a, b) = (rest(&each), rest(&design));
+    if a != b {
+        return Err(format!("{}\n{a}\n{b}", first_difference(&a, &b)));
+    }
+    Ok(design)
 }
 
 /// Describes the first position where `a` and `b` differ.

@@ -9,6 +9,7 @@ use verilox_hir::{Input, Library};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 use verilox_testkit::corpus_root;
+use verilox_testkit::invariants::copies_match;
 
 /// Files that must exist after fetching. Paths are relative to `corpus/`.
 const REQUIRED: &[&str] = &[
@@ -107,7 +108,10 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
     let mut elab_options = verilox_elab::Options::default();
     elab_options.tops.clone_from(&d.tops);
     elab_options.blackbox_unknown = d.blackbox_unknown;
-    let design = verilox_elab::elaborate(&lib, &elab_options);
+    let design = match copies_match(&lib, &elab_options) {
+        Ok(design) => design,
+        Err(e) => return (vec![e], 0),
+    };
     let all: Vec<&Diagnostic> = pps
         .iter()
         .flat_map(|p| &p.diagnostics)

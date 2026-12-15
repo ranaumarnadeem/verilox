@@ -1,0 +1,63 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: two equal pairs of equal instances keep their own paths and signals; names that reach into the last one resolve
+input_file: tests/fixtures/elab/equal_instances.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  port output z: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var z: logic[3:0] width 4
+  var w0: logic[3:0]$[0:1] width 4 unpacked [2]
+  var w1: logic[3:0]$[0:1] width 4 unpacked [2]
+top.p0 (module pair)
+  port input a: logic[3:0]
+  port output y: logic[3:0]$[0:1]
+  scope g[0]
+  scope g[1]
+  net a: logic[3:0] width 4
+  var y: logic[3:0]$[0:1] width 4 unpacked [2]
+  var g[0].t: logic[3:0] width 4
+  var g[1].t: logic[3:0] width 4
+top.p0.g[0].u (module leaf)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var n: logic[3:0] width 4
+top.p0.g[1].u (module leaf)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var n: logic[3:0] width 4
+top.p1 (module pair)
+  port input a: logic[3:0]
+  port output y: logic[3:0]$[0:1]
+  scope g[0]
+  scope g[1]
+  net a: logic[3:0] width 4
+  var y: logic[3:0]$[0:1] width 4 unpacked [2]
+  var g[0].t: logic[3:0] width 4
+  var g[1].t: logic[3:0] width 4
+top.p1.g[0].u (module leaf)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var n: logic[3:0] width 4
+top.p1.g[1].u (module leaf)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var n: logic[3:0] width 4
+-- specializations --
+top: 1
+pair: 2
+leaf: 4

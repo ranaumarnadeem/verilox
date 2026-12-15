@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+mod share;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -15,16 +17,17 @@ use crate::lower::UNROLL_NODES;
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::{
-    Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, Options, Param,
+    Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, List, Options, Param,
     ParamValue, Port, Scope, Signal, SignalKind,
 };
+use share::{Context, Copied, Finished};
 
 const MAX_DEPTH: usize = 256;
 const MAX_ITERATIONS: usize = 1 << 16;
 const MAX_INSTANCES: usize = 1 << 20;
 
 /// A parameter override value, evaluated where the override is written.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum OvrVal {
     Value(Value, Ty),
     Type(Ty),
@@ -60,6 +63,7 @@ pub(crate) struct InstState {
     pub id: InstanceId,
     pub nettype_none: bool,
     key: String,
+    context: Context,
     overrides: Vec<Override>,
     used: Vec<bool>,
     positional: usize,
@@ -110,7 +114,12 @@ pub(crate) struct Elab<'a> {
     pub frames: Vec<Frame>,
     pub unit: FrameId,
     packages: HashMap<String, Option<FrameId>>,
-    pub inst_frames: HashMap<InstanceId, FrameId>,
+    inst_frames: HashMap<InstanceId, FrameId>,
+    /// Copy equal instances instead of elaborating each.
+    share: bool,
+    finished: HashMap<String, Vec<Finished>>,
+    /// In order of where the copies start.
+    copies: Vec<Copied>,
     pub stack: Vec<InstState>,
     blackboxed: HashSet<String>,
     loop_blocks: usize,
@@ -136,7 +145,7 @@ pub(crate) struct Elab<'a> {
 }
 
 impl<'a> Elab<'a> {
-    pub fn new(lib: &'a Library, opts: &'a Options) -> Elab<'a> {
+    pub fn new(lib: &'a Library, opts: &'a Options, share: bool) -> Elab<'a> {
         Elab {
             lib,
             opts,
@@ -146,6 +155,9 @@ impl<'a> Elab<'a> {
             unit: 0,
             packages: HashMap::new(),
             inst_frames: HashMap::new(),
+            share,
+            finished: HashMap::new(),
+            copies: Vec::new(),
             stack: Vec::new(),
             blackboxed: HashSet::new(),
             loop_blocks: 0,
@@ -362,7 +374,7 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn instantiate(&mut self, s: Spawn) -> InstanceId {
+    fn instantiate(&mut self, mut s: Spawn) -> InstanceId {
         let def = s.def;
         let kind = if def.kind == DefKind::Interface {
             InstanceKind::Interface
@@ -373,19 +385,26 @@ impl<'a> Elab<'a> {
             .span
             .or_else(|| self.lib.span(&def.node))
             .unwrap_or(Span::new(def.file, 0, 0));
+        if let Some(id) = self.copy_equal(&s, span) {
+            if let Some(p) = s.parent {
+                self.instances[p].children.push(id);
+            }
+            return id;
+        }
+        let loop_blocks = self.loop_blocks;
         let id = self.instances.alloc(Instance {
-            name: s.name,
-            path: s.path,
+            name: s.name.clone(),
+            path: s.path.clone(),
             definition: def.name.clone(),
             kind,
             parent: s.parent,
             children: Vec::new(),
-            params: Vec::new(),
-            ports: Vec::new(),
-            scopes: Vec::new(),
-            signals: Vec::new(),
-            modports: Vec::new(),
-            items: Vec::new(),
+            params: List::default(),
+            ports: List::default(),
+            scopes: List::default(),
+            signals: List::default(),
+            modports: List::default(),
+            items: List::default(),
             processes: Vec::new(),
             functions: Vec::new(),
             connections: Vec::new(),
@@ -407,15 +426,20 @@ impl<'a> Elab<'a> {
             id,
             nettype_none: def.default_nettype == "none",
             key: String::new(),
+            context: Context {
+                unique: !s.inherited.is_empty(),
+                height: 1,
+                ..Context::default()
+            },
             used: vec![false; s.overrides.len()],
-            overrides: s.overrides,
+            overrides: std::mem::take(&mut s.overrides),
             positional: 0,
             has_port_list: ast::child(&node, SyntaxKind::ParamPortList).is_some(),
             pending: Vec::new(),
             checks: Vec::new(),
             blackboxes: Vec::new(),
             defparams: Vec::new(),
-            inherited: s.inherited,
+            inherited: std::mem::take(&mut s.inherited),
             port_order: Vec::new(),
             port_dirs: HashMap::new(),
             signal_index: HashMap::new(),
@@ -491,7 +515,9 @@ impl<'a> Elab<'a> {
         for (env, hier, ids) in blackboxes {
             self.lower_blackbox_connections(&env, &hier, &ids);
         }
-        self.stack.pop();
+        if let Some(st) = self.stack.pop() {
+            self.finish(st, s, loop_blocks);
+        }
         self.unroll_left = parent_unroll;
         id
     }
@@ -509,6 +535,7 @@ impl<'a> Elab<'a> {
             let def = &self.instances[id].definition;
             let message = format!("instantiation of '{def}' recurses without end");
             self.diag(Code::RecursiveInst, Some(span), message);
+            self.unique_below(0);
         }
         recursive
     }
@@ -522,6 +549,9 @@ impl<'a> Elab<'a> {
             .filter(|(_, u)| !**u)
             .map(|(o, _)| o.clone())
             .collect();
+        if !unused.is_empty() {
+            self.this_unique();
+        }
         for o in unused {
             match (&o.name, o.pos) {
                 (Some(n), _) => self.diag(
@@ -627,6 +657,9 @@ impl<'a> Elab<'a> {
                 let Some(mut path) = member_path(target) else {
                     continue;
                 };
+                if path.len() > 2 {
+                    self.this_unique();
+                }
                 let span = self.lib.span(&a);
                 let inst_name = self.current().map(|id| self.instances[id].name.clone());
                 if path.len() > 2 && inst_name.as_deref() == path.first().map(String::as_str) {
@@ -732,6 +765,7 @@ impl<'a> Elab<'a> {
             }
         }
         if let Some(span) = err {
+            self.this_unique();
             self.diag(
                 Code::ParamLocal,
                 span,
@@ -831,7 +865,7 @@ impl<'a> Elab<'a> {
 
     fn push_param(&mut self, name: String, value: ParamValue, local: bool, span: Option<Span>) {
         let Some(id) = self.current() else { return };
-        let span = span.unwrap_or(self.instances[id].span);
+        let span = span.unwrap_or_else(|| self.own_span(id));
         self.instances[id].params.push(Param {
             name,
             value,
@@ -999,7 +1033,7 @@ impl<'a> Elab<'a> {
             self.define(env, name.to_string(), Sym::Signal { ty, id: None });
             return;
         };
-        let span = span.unwrap_or(self.instances[id].span);
+        let span = span.unwrap_or_else(|| self.own_span(id));
         let inst = &mut self.instances[id];
         let next = inst.signals.len();
         let index = match self.stack.last_mut() {
@@ -1044,7 +1078,7 @@ impl<'a> Elab<'a> {
 
     fn add_port(&mut self, name: String, direction: Direction, ty: Option<Ty>, span: Option<Span>) {
         let Some(id) = self.current() else { return };
-        let span = span.unwrap_or(self.instances[id].span);
+        let span = span.unwrap_or_else(|| self.own_span(id));
         self.instances[id].ports.push(Port {
             name,
             direction,
@@ -1203,7 +1237,8 @@ impl<'a> Elab<'a> {
 
     fn add_scope(&mut self, env: &Env, node: &SyntaxNode) {
         let Some(id) = self.current() else { return };
-        let span = self.lib.span(node).unwrap_or(self.instances[id].span);
+        let span = self.lib.span(node);
+        let span = span.unwrap_or_else(|| self.own_span(id));
         self.instances[id].scopes.push(Scope {
             name: env.scope_name(),
             span,
@@ -1485,10 +1520,14 @@ impl<'a> Elab<'a> {
         Some(out)
     }
 
+    fn max_instances(&self) -> usize {
+        self.opts.max_instances.unwrap_or(MAX_INSTANCES)
+    }
+
     /// Whether `n` more instances or loop generate blocks fit the design's
     /// budget; reports once when they do not.
     fn room_for(&mut self, n: usize, span: Option<Span>) -> bool {
-        let max = self.opts.max_instances.unwrap_or(MAX_INSTANCES);
+        let max = self.max_instances();
         let used = self.instances.len().saturating_add(self.loop_blocks);
         if used.saturating_add(n) <= max {
             return true;
@@ -1533,12 +1572,12 @@ impl<'a> Elab<'a> {
                 kind: InstanceKind::Blackbox,
                 parent: Some(parent),
                 children: Vec::new(),
-                params: Vec::new(),
-                ports: Vec::new(),
-                scopes: Vec::new(),
-                signals: Vec::new(),
-                modports: Vec::new(),
-                items: Vec::new(),
+                params: List::default(),
+                ports: List::default(),
+                scopes: List::default(),
+                signals: List::default(),
+                modports: List::default(),
+                items: List::default(),
                 processes: Vec::new(),
                 functions: Vec::new(),
                 connections: Vec::new(),
