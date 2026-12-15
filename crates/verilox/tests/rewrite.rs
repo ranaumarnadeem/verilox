@@ -527,3 +527,41 @@ endmodule
 "
     );
 }
+
+/// Every edit that adds or removes lines, on an ANSI and a non-ANSI module.
+fn edit_lines(test: &str, src: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let (_dir, c) = compile(test, &[("t.sv", src)])?;
+    let mut r = Rewriter::new();
+    for m in ["ansi", "classic", "bare"] {
+        r.add_port(&c, m, Direction::In, "logic [1:0]", "extra")?;
+        r.insert(&c, m, "logic t;\n\nassign t = 1'b0;")?;
+    }
+    r.remove_port(&c, "ansi", "b")?;
+    r.remove_port(&c, "classic", "b")?;
+    r.rename(&c, "ansi", "a", "din")?;
+    Ok(only(r, &c)?)
+}
+
+#[test]
+fn edits_use_the_line_ending_of_the_file() {
+    let src = "\
+module ansi (
+  input  logic a, // data
+  input  logic b,
+  output logic y
+);
+  assign y = a;
+endmodule
+module classic (a, b, y);
+  input a; // data
+  input b;
+  output y;
+  assign y = a;
+endmodule
+module bare; endmodule
+";
+    let lf = edit_lines("lf", src).unwrap();
+    assert!(!lf.contains('\r'));
+    let crlf = edit_lines("crlf", &src.replace('\n', "\r\n")).unwrap();
+    assert_eq!(crlf, lf.replace('\n', "\r\n"));
+}

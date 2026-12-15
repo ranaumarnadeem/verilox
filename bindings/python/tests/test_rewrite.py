@@ -28,8 +28,8 @@ class Rewrite(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         root = Path(self.dir.name)
-        (root / "child.sv").write_text(CHILD)
-        (root / "top.sv").write_text(TOP)
+        (root / "child.sv").write_text(CHILD, newline="\n")
+        (root / "top.sv").write_text(TOP, newline="\n")
         self.design = verilox.compile([str(root / "child.sv"), str(root / "top.sv")])
 
     def tearDown(self):
@@ -57,6 +57,16 @@ class Rewrite(unittest.TestCase):
             "module child (\n  input  logic a, // data\n  input logic [3:0] b\n);\n"
             "  assign y = a;\n  logic t;\nendmodule\n",
         )
+
+    def test_crlf_file_keeps_its_line_endings(self):
+        path = Path(self.dir.name) / "child.sv"
+        path.write_text(CHILD, newline="\r\n")
+        r = verilox.Rewriter(verilox.compile([str(path)]))
+        r.insert("child", "logic t;")
+        for p, text in r.finish():
+            Path(p).write_text(text, newline="")
+        expected = CHILD.replace("endmodule", "  logic t;\nendmodule")
+        self.assertEqual(path.read_bytes(), expected.replace("\n", "\r\n").encode())
 
     def test_refused_edits_raise_value_error(self):
         r = verilox.Rewriter(self.design)

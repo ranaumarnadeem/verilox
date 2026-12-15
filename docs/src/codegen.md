@@ -54,7 +54,9 @@ Yosys's own reading of a source it can parse.
 `verilox::rewrite::Rewriter` (`verilox.Rewriter` in Python) changes the
 source files of a compiled design and leaves every byte it does not touch
 as it was, comments and alignment included. It collects edits and
-`finish` returns each changed file's new text; it writes nothing.
+`finish` returns each changed file's new text; it writes nothing. Added
+lines use the line ending of the file. In Python, write the text back with
+`newline=""`, or Windows changes the line endings again.
 
 - `rename(module, old, new)` renames a name declared in the module: the
   declaration, every reference that resolves to it (a local of the same

@@ -376,7 +376,8 @@ impl Rewriter {
     }
 
     /// Applies the edits and returns every changed file with its new text,
-    /// in the order the files were loaded.
+    /// in the order the files were loaded. Added lines end like the file's
+    /// first line.
     pub fn finish(mut self, c: &Compiled) -> Result<Vec<(PathBuf, String)>, RewriteError> {
         let ports = std::mem::take(&mut self.ports);
         let mut modules: Vec<&str> = Vec::new();
@@ -403,11 +404,17 @@ impl Rewriter {
                 return Err(RewriteError::Overlap(path));
             }
             let src = c.db.file(file).text();
+            let crlf = src.find('\n').is_some_and(|i| src[..i].ends_with('\r'));
             let mut text = String::with_capacity(src.len());
             let mut pos = 0;
             for e in &edits {
                 text.push_str(&src[pos..e.start]);
-                text.push_str(&e.text);
+                let added = e.text.replace("\r\n", "\n");
+                text.push_str(&if crlf {
+                    added.replace('\n', "\r\n")
+                } else {
+                    added
+                });
                 pos = e.end;
             }
             text.push_str(&src[pos..]);
@@ -470,7 +477,9 @@ impl Rewriter {
                     || "  ".to_string(),
                     |s| indent_at(src, s.start as usize).to_string(),
                 );
-            let at = src[end..].find('\n').map_or(end, |i| end + i);
+            let at = src[end..].find('\n').map_or(end, |i| {
+                end + src[end..end + i].trim_end_matches('\r').len()
+            });
             let text: String = new
                 .iter()
                 .map(|p| format!("\n{indent}{};", p.decl))
