@@ -427,6 +427,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-078 | `elab/error_const_function_steps` | 13.4.3 | 2 | constant functions with endless for and while loops stop after the step budget; E-ELAB-LIMIT |
 | EL-079 | `elab/error_const_function_nested_steps` | 13.4.3 | 2 | nested constant function calls share one step budget; E-ELAB-LIMIT once |
 | EL-080 | `elab/const_function_scopes` | 13.4.3 | 2 | equal constant function calls in different instances see each instance's parameters |
+| EL-081 | `elab/recursive_body_parameter` | 23.10, 27.5 | 2 | recursion that ends by a parameter declared in the module body |
 
 ### 8.5 Dataflow
 

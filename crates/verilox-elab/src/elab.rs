@@ -447,18 +447,13 @@ impl<'a> Elab<'a> {
             }
         }
 
-        let key = self.instances[id].specialization();
-        let n = self.stack.len();
-        let recursive = n > MAX_DEPTH || self.stack[..n - 1].iter().any(|st| st.key == key);
-        if let Some(st) = self.stack.last_mut() {
-            st.key = key;
-        }
-        if recursive {
-            self.diag(
-                Code::RecursiveInst,
-                Some(span),
-                format!("instantiation of '{}' recurses without end", def.name),
-            );
+        // Parameters declared in the body are known only after its items.
+        let body_params = def.kind == DefKind::Module
+            && !self.stack.last().is_some_and(|st| st.has_port_list)
+            && body
+                .iter()
+                .any(|c| ast::has_token(c, SyntaxKind::KwParameter));
+        if !body_params && self.recurses(id, span) {
             self.stack.pop();
             self.unroll_left = parent_unroll;
             return id;
@@ -467,6 +462,11 @@ impl<'a> Elab<'a> {
         self.items(&env, body, true);
         self.unused_overrides(&def.name);
         self.finish_ports(&env);
+        if body_params && self.recurses(id, span) {
+            self.stack.pop();
+            self.unroll_left = parent_unroll;
+            return id;
+        }
         let pending = self
             .stack
             .last_mut()
@@ -494,6 +494,23 @@ impl<'a> Elab<'a> {
         self.stack.pop();
         self.unroll_left = parent_unroll;
         id
+    }
+
+    /// Whether an instance above is of the same definition with the same
+    /// parameter values, or too many are above; reports it.
+    fn recurses(&mut self, id: InstanceId, span: Span) -> bool {
+        let key = self.instances[id].specialization();
+        let n = self.stack.len();
+        let recursive = n > MAX_DEPTH || self.stack[..n - 1].iter().any(|st| st.key == key);
+        if let Some(st) = self.stack.last_mut() {
+            st.key = key;
+        }
+        if recursive {
+            let def = &self.instances[id].definition;
+            let message = format!("instantiation of '{def}' recurses without end");
+            self.diag(Code::RecursiveInst, Some(span), message);
+        }
+        recursive
     }
 
     fn unused_overrides(&mut self, def: &str) {

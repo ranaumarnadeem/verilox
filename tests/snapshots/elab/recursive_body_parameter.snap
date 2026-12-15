@@ -1,0 +1,75 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "chain instantiates itself with a smaller N, a parameter declared in the module body, until N is 0"
+input_file: tests/fixtures/elab/recursive_body_parameter.v
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic
+  port output y0: logic
+  port output y1: logic
+  net a: logic width 1
+  net y0: logic width 1
+  net y1: logic width 1
+top.u0 (module chain)
+  param N = 2
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+  net g.t: logic width 1
+top.u0.g.u (module chain)
+  param N = 1
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+  net g.t: logic width 1
+top.u0.g.u.g.u (module chain)
+  param N = 0
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+top.u1 (module chain)
+  param N = 3
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+  net g.t: logic width 1
+top.u1.g.u (module chain)
+  param N = 2
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+  net g.t: logic width 1
+top.u1.g.u.g.u (module chain)
+  param N = 1
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+  net g.t: logic width 1
+top.u1.g.u.g.u.g.u (module chain)
+  param N = 0
+  port input a: logic
+  port output y: logic
+  scope g
+  net a: logic width 1
+  net y: logic width 1
+-- specializations --
+top: 1
+chain N=2: 2
+chain N=1: 2
+chain N=0: 2
+chain N=3: 1
