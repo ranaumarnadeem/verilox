@@ -2,6 +2,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use verilox_const::{
     parse_decimal, parse_literal, Base as LitBase, Bit, LiteralError, LogicVec, MAX_WIDTH,
@@ -836,7 +837,7 @@ impl Elab<'_> {
                 Sym::Const {
                     value: Value::Array(v),
                     ty,
-                } => (v, ty),
+                } => (v, Ty::clone(&ty)),
                 _ => return None,
             },
             SelectExpr => {
@@ -1013,7 +1014,8 @@ impl Elab<'_> {
     pub(crate) fn expr_ty(&mut self, env: &Env, e: &SyntaxNode) -> Option<Ty> {
         match e.kind() {
             SyntaxKind::NameExpr => match self.lookup_expr(env, e) {
-                Some(Sym::Const { ty, .. } | Sym::Signal { ty, .. }) => Some(ty),
+                Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),
+                Some(Sym::Signal { ty, .. }) => Some(ty),
                 Some(_) => None,
                 None => match self.resolve(env, e) {
                     Some(Res::Signal { ty, .. }) => Some(ty),
@@ -1074,7 +1076,7 @@ impl Elab<'_> {
         u32::try_from(self.eval_self(env, sub.get(2)?).as_i64()?).ok()
     }
 
-    fn sys_args(&self, e: &SyntaxNode) -> Vec<SyntaxNode> {
+    pub(crate) fn sys_args(&self, e: &SyntaxNode) -> Vec<SyntaxNode> {
         ast::child(e, SyntaxKind::ArgList)
             .map(|l| {
                 l.children()
@@ -1092,7 +1094,8 @@ impl Elab<'_> {
             SyntaxKind::DataType => Some(self.resolve_type(env, a)),
             SyntaxKind::NameExpr => match self.lookup_expr(env, a) {
                 Some(Sym::Type(t)) => Some(t),
-                Some(Sym::Const { ty, .. } | Sym::Signal { ty, .. }) => Some(ty),
+                Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),
+                Some(Sym::Signal { ty, .. }) => Some(ty),
                 _ => self.expr_ty(env, a),
             },
             _ => self.expr_ty(env, a).or_else(|| {
@@ -1355,7 +1358,7 @@ impl Elab<'_> {
                 name.clone(),
                 Sym::Const {
                     value,
-                    ty: ty.clone(),
+                    ty: Rc::new(ty.clone()),
                 },
             );
         }
@@ -1363,7 +1366,7 @@ impl Elab<'_> {
             fname.to_string(),
             Sym::Const {
                 value: Value::Logic(LogicVec::xs(ret_ty.width().max(1))),
-                ty: ret_ty.clone(),
+                ty: Rc::new(ret_ty.clone()),
             },
         );
         // LRM 13.4.3: a constant function has no side effects and reads only
@@ -1614,7 +1617,7 @@ impl Elab<'_> {
                             name,
                             Sym::Const {
                                 value,
-                                ty: ty.clone(),
+                                ty: Rc::new(ty.clone()),
                             },
                         );
                     }
@@ -1713,7 +1716,13 @@ impl Elab<'_> {
                         if let (Some(name), Some(v)) = (ast::name_of(&init), sub.first()) {
                             let value = self.eval_to(env, v, &ty);
                             if let Some(f) = env.locals.last_mut() {
-                                f.names.insert(name, Sym::Const { value, ty });
+                                f.names.insert(
+                                    name,
+                                    Sym::Const {
+                                        value,
+                                        ty: Rc::new(ty),
+                                    },
+                                );
                             }
                         }
                     } else if let (Some(l), Some(r)) = (sub.first(), sub.get(1)) {

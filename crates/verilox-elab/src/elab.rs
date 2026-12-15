@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use verilox_const::LogicVec;
 use verilox_diag::{Code, Diagnostic};
@@ -577,20 +578,18 @@ impl<'a> Elab<'a> {
         if check {
             st.checks.push((env.clone(), node.clone()));
         }
-        let mut consts: Vec<(String, Value)> = Vec::new();
+        let mut consts: BTreeMap<String, Value> = BTreeMap::new();
         for &f in env.frames.iter().skip(2) {
             for (name, sym) in &self.frames[f].names {
                 if let Sym::Const { value, .. } = sym {
-                    consts.retain(|(n, _)| n != name);
-                    consts.push((name.clone(), value.clone()));
+                    consts.insert(name.clone(), value.clone());
                 }
             }
         }
-        consts.sort_by(|a, b| a.0.cmp(&b.0));
         self.instances[id].items.push(Item {
             node: node.clone(),
             scope: env.scope_name(),
-            consts,
+            consts: consts.into_iter().collect(),
         });
     }
 
@@ -804,7 +803,7 @@ impl<'a> Elab<'a> {
                 name.clone(),
                 Sym::Const {
                     value: value.clone(),
-                    ty: ty.clone(),
+                    ty: Rc::new(ty.clone()),
                 },
             );
             if record {
@@ -885,6 +884,7 @@ impl<'a> Elab<'a> {
         }
         let mut elem = ty.clone();
         elem.unpacked.clear();
+        let elem = Rc::new(elem);
         for (n, v) in &ty.enum_values {
             self.define(
                 env,
@@ -1268,7 +1268,7 @@ impl<'a> Elab<'a> {
             }
             let gv_sym = Sym::Const {
                 value: Value::Logic(LogicVec::from_i64(32, val, true)),
-                ty: Ty::integer(),
+                ty: Rc::new(Ty::integer()),
             };
             let frame = self.new_frame();
             self.frames[frame].names.insert(gv.clone(), gv_sym.clone());

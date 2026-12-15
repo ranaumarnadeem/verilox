@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::Code;
@@ -384,11 +385,7 @@ impl Elab<'_> {
                 ) {
                     return false;
                 }
-                let args: Vec<SyntaxNode> = e
-                    .descendants()
-                    .filter(|n| n.kind() == SyntaxKind::OrderedArg)
-                    .flat_map(|a| ast::exprs(&a))
-                    .collect();
+                let args = self.sys_args(e);
                 args.iter().all(|a| self.is_const(env, a))
             }
             SyntaxKind::CallExpr => {
@@ -989,7 +986,13 @@ impl Elab<'_> {
                 None => self.eval_typed(env, &x),
             };
             if let Some(f) = env.locals.last_mut() {
-                f.names.insert(n, Sym::Const { value, ty });
+                f.names.insert(
+                    n,
+                    Sym::Const {
+                        value,
+                        ty: Rc::new(ty),
+                    },
+                );
             }
         }
     }

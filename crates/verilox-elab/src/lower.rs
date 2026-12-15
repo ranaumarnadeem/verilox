@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::rc::Rc;
+
 use verilox_const::LogicVec;
 use verilox_hir::internal as ast;
 use verilox_span::Span;
@@ -1803,7 +1805,13 @@ impl Elab<'_> {
             };
             if let (Some(n), Some(f)) = (name, env.locals.last_mut()) {
                 vars.push(n.clone());
-                f.names.insert(n, Sym::Const { value, ty });
+                f.names.insert(
+                    n,
+                    Sym::Const {
+                        value,
+                        ty: Rc::new(ty),
+                    },
+                );
             }
         }
         let cond = s

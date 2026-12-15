@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use verilox_syntax::SyntaxNode;
 
@@ -14,9 +15,10 @@ pub(crate) type FrameId = usize;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Sym {
     /// Parameter, localparam, genvar, enum constant, or constant function local.
+    /// The constants of one enum share its type.
     Const {
         value: Value,
-        ty: Ty,
+        ty: Rc<Ty>,
     },
     Type(Ty),
     /// Function with the frames of the scope that declares it.

@@ -395,6 +395,48 @@ fn runaway_generate_loop_stops_with_an_error() {
 }
 
 #[test]
+fn large_enum_range_declares_every_constant() {
+    let text = "module top (output logic [15:0] y);
+  typedef enum logic [15:0] {S[20000]} big_e;
+  big_e s;
+  assign s = S19999;
+  assign y = s;
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let top = &design[design.tops[0]];
+    let s = top.signals.iter().find(|s| s.name == "s").unwrap();
+    assert_eq!(s.ty.enum_values.len(), 20_000);
+    let df = verilox_analysis::analyze(&design);
+    assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
+}
+
+fn run_nested_system_calls(n: usize) {
+    let text = format!(
+        "module top (input logic [3:0] a, output logic [3:0] y);
+  for (genvar i = 0; i < 4; i++) begin : g
+    assign y[i] = {}a[i]{};
+  end
+endmodule
+",
+        "$signed(".repeat(n),
+        ")".repeat(n)
+    );
+    let design = elaborate_text(text, verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    assert_eq!(design[design.tops[0]].processes.len(), 4);
+}
+
+#[test]
+fn deeply_nested_system_calls() {
+    let worker = std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(|| run_nested_system_calls(300));
+    assert!(worker.is_ok_and(|h| h.join().is_ok()));
+}
+
+#[test]
 fn unnamed_generate_loops_inside_a_long_loop() {
     let text = "module top (input logic a);
   for (genvar i = 0; i < 5000; i++) begin : g
