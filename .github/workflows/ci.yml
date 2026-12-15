@@ -83,8 +83,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Crate LICENSE and NOTICE match the root files
-        # crates.io packages only contain files from the crate directory.
+      - name: Package LICENSE and NOTICE match the root files
+        # Crates and wheels only contain files from their own directory.
         run: |
           status=0
           for crate in crates/*/; do
@@ -92,6 +92,9 @@ jobs:
             for f in LICENSE NOTICE; do
               cmp "$f" "${crate}${f}" || status=1
             done
+          done
+          for f in LICENSE NOTICE; do
+            cmp "$f" "bindings/python/$f" || status=1
           done
           exit $status
       - name: SPDX line in every source file

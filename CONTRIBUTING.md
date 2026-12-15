@@ -150,12 +150,17 @@ release X.Y.Z:
 4. `git tag -a vX.Y.Z -m "verilox X.Y.Z"` and `git push origin vX.Y.Z`.
 
 The Release workflow checks that the tag is on `main` and matches the
-workspace version and the changelog, then publishes the crates in dependency
-order. It authenticates through crates.io trusted publishing: each crate lists
-this repository, the `release.yml` workflow and the `release` environment as
-its trusted publisher, so no API token is stored anywhere. A new crate needs
-one manual publish before it can be added. The workflow does not publish the
-Python package.
+workspace version, the Python package version and the changelog, then
+publishes the crates in dependency order. It also builds abi3 wheels (Linux
+x86_64 and aarch64, macOS x86_64 and arm64, Windows x64) and an sdist, installs
+them on each runner OS, and publishes them to PyPI once the crates are out.
+Running the workflow by hand builds and tests the wheels without publishing.
+
+Both registries use trusted publishing, so no API token is stored anywhere:
+each crate on crates.io and the `verilox` project on PyPI list this
+repository, the `release.yml` workflow and the `release` environment as their
+trusted publisher. A new crate needs one manual publish before it can be
+added; on PyPI a pending publisher creates the project on the first release.
 
 ## License
 
