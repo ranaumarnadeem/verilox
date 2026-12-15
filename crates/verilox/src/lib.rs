@@ -15,6 +15,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+pub mod rewrite;
+
 pub use verilox_analysis as analysis;
 pub use verilox_codegen as codegen;
 pub use verilox_const as value;

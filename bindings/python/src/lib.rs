@@ -566,6 +566,86 @@ impl Dataflow {
     }
 }
 
+/// Edits to the source files of a design that keep formatting and comments.
+/// A refused edit raises `ValueError` and records nothing.
+#[pyclass(module = "verilox", unsendable)]
+struct Rewriter {
+    design: Py<Design>,
+    inner: verilox::rewrite::Rewriter,
+}
+
+fn refused(e: verilox::rewrite::RewriteError) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+#[pymethods]
+impl Rewriter {
+    #[new]
+    fn new(design: Py<Design>) -> Rewriter {
+        Rewriter {
+            design,
+            inner: verilox::rewrite::Rewriter::new(),
+        }
+    }
+
+    /// Renames `old`, declared in `module`, with its references, and its
+    /// connections in instances when it is a port or parameter.
+    fn rename(&mut self, py: Python<'_>, module: &str, old: &str, new: &str) -> PyResult<()> {
+        let d = self.design.borrow(py);
+        self.inner.rename(&d.c, module, old, new).map_err(refused)
+    }
+
+    /// Adds a port in the header's style; `ty` is the data type text or "".
+    fn add_port(
+        &mut self,
+        py: Python<'_>,
+        module: &str,
+        direction: &str,
+        ty: &str,
+        name: &str,
+    ) -> PyResult<()> {
+        let direction = match direction {
+            "input" => Direction::In,
+            "output" => Direction::Out,
+            "inout" => Direction::InOut,
+            "ref" => Direction::Ref,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown port direction '{direction}'"
+                )))
+            }
+        };
+        let d = self.design.borrow(py);
+        self.inner
+            .add_port(&d.c, module, direction, ty, name)
+            .map_err(refused)
+    }
+
+    /// Removes a port, its declaration and its named connections.
+    fn remove_port(&mut self, py: Python<'_>, module: &str, name: &str) -> PyResult<()> {
+        let d = self.design.borrow(py);
+        self.inner.remove_port(&d.c, module, name).map_err(refused)
+    }
+
+    /// Inserts module items before the end of `module`.
+    fn insert(&mut self, py: Python<'_>, module: &str, text: &str) -> PyResult<()> {
+        let d = self.design.borrow(py);
+        self.inner.insert(&d.c, module, text).map_err(refused)
+    }
+
+    /// Applies the edits and returns `(path, text)` for every changed file.
+    /// Writes nothing; the rewriter is empty afterwards.
+    fn finish(&mut self, py: Python<'_>) -> PyResult<Vec<(String, String)>> {
+        let d = self.design.borrow(py);
+        let edits = std::mem::take(&mut self.inner);
+        let files = edits.finish(&d.c).map_err(refused)?;
+        Ok(files
+            .into_iter()
+            .map(|(p, t)| (p.to_string_lossy().into_owned(), t))
+            .collect())
+    }
+}
+
 /// Preprocesses, parses and elaborates `files`. Design errors are
 /// diagnostics on the result; an unreadable file raises `OSError`.
 #[pyfunction]
@@ -628,5 +708,6 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Register>()?;
     m.add_class::<StateMachine>()?;
     m.add_class::<Transition>()?;
+    m.add_class::<Rewriter>()?;
     Ok(())
 }

@@ -48,3 +48,45 @@ across the hierarchy, interfaces and loops that do not unroll have no
 RTLIL form yet: each is reported as `E-RTLIL-UNSUPPORTED` and written as
 x. `scripts/equiv.sh <file> <top> rtlil` proves the output equivalent to
 Yosys's own reading of a source it can parse.
+
+## Editing source files
+
+`verilox::rewrite::Rewriter` (`verilox.Rewriter` in Python) changes the
+source files of a compiled design and leaves every byte it does not touch
+as it was, comments and alignment included. It collects edits and
+`finish` returns each changed file's new text; it writes nothing.
+
+- `rename(module, old, new)` renames a name declared in the module: the
+  declaration, every reference that resolves to it (a local of the same
+  name in a function or block shadows it), end labels, hierarchical
+  references from other modules (`u.old`, `g[0].u.old`, `module.old`,
+  `defparam`s), and for a port or parameter the named connections and
+  overrides in every instance. An implicit connection `.old` becomes
+  `.new(old)`.
+- `add_port(module, direction, type, name)` appends a port in the
+  header's style: inline or one per line, ANSI, or a non-ANSI list entry
+  with its declaration.
+- `remove_port(module, name)` removes the port, its non-ANSI declaration
+  and its named connections. Uses inside the module stay for you to edit.
+- `insert(module, text)` adds items before `endmodule`, indented like the
+  module's last item.
+
+```rust
+use verilox::rewrite::Rewriter;
+
+let mut r = Rewriter::new();
+r.rename(&compiled, "fifo", "wr_en", "push")?;
+r.add_port(&compiled, "fifo", verilox::elab::Direction::Out, "logic", "full")?;
+for (path, text) in r.finish(&compiled)? {
+    std::fs::write(path, text)?;
+}
+```
+
+Each call checks its edit and refuses it with a `RewriteError`, recording
+nothing: a new name that is taken or already used, a type or item that
+does not parse, an instance that connects the module by position or with
+`.*` where the edit needs names, text that comes from a macro body, or two
+edits of the same text. A name written as a macro argument is renamed at
+the macro's use. Names inside verification constructs, which verilox does
+not parse, are renamed by spelling; a hierarchical path there is followed
+when it has no index selects.

@@ -8,6 +8,7 @@
 | `getTerms()`: signals and their widths | `signals` in the dataflow JSON, or `verilox elab --dump-json` |
 | `VerilogDataflowOptimizer.resolveConstant()` | constants are folded during elaboration |
 | `ASTCodeGenerator().visit(ast)` | `verilox emit`, normalized; `verilox emit --elaborated` |
+| Edit the AST, then regenerate | `verilox::rewrite::Rewriter`: edits the source text, formatting kept |
 | `VerilogControlflowAnalyzer` (FSMs) | `verilox fsm`, or `state_machines` in the dataflow JSON |
 
 Differences to expect:
@@ -37,6 +38,7 @@ and reports, per destination signal, where their source sets differ.
 | `getBinddict()` | `dataflow.drivers(path)` for each signal |
 | `VerilogControlflowAnalyzer` | `dataflow.state_machines()` |
 | `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit(elaborated=True)` |
+| Edit the AST, then regenerate | `verilox.Rewriter(design)` |
 
 The Python package has no syntax-tree API. `compile` raises `OSError` only
 when a file cannot be read; everything wrong with the design is a
@@ -80,4 +82,17 @@ Code generation, as written or with parameters applied:
 
 ```python
 print(design.emit(elaborated=True))
+```
+
+Pyverilog edits a design by changing its tree and generating the code
+again, which loses comments and layout. `Rewriter` edits the source text
+instead and returns each changed file:
+
+```python
+rewriter = verilox.Rewriter(design)
+rewriter.rename("top", "next", "state_next")
+rewriter.add_port("top", "output", "logic", "idle")
+rewriter.insert("top", "assign idle = state == IDLE;")
+for path, text in rewriter.finish():
+    print(text)
 ```

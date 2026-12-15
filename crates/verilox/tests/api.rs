@@ -2,6 +2,7 @@
 //! The signatures of the entry points and the auto traits of the value
 //! types: changing either stops this file from compiling.
 
+use verilox::rewrite::RewriteError;
 use verilox::span::{FileId, SourceDb, Span};
 use verilox::syntax::SyntaxNode;
 use verilox::{analysis, codegen, diag, elab, hir, syntax, value};
@@ -29,7 +30,11 @@ fn entry_points_keep_their_signatures() {
     let _: fn(&SyntaxNode) -> String = codegen::emit;
     let _: fn(&elab::Design, &hir::Library) -> String = codegen::emit_elaborated;
     let _: fn(&syntax::Parse, &syntax::Preprocessed, FileId) -> String = codegen::reprint;
+    let _: Finish = verilox::rewrite::Rewriter::finish;
 }
+
+type Finish = fn(verilox::rewrite::Rewriter, &verilox::Compiled) -> Result<Edited, RewriteError>;
+type Edited = Vec<(std::path::PathBuf, String)>;
 
 fn send_sync<T: Send + Sync + 'static>() {}
 
@@ -59,4 +64,6 @@ fn value_types_are_send_and_sync() {
     send_sync::<analysis::Driver>();
     send_sync::<analysis::Node>();
     send_sync::<analysis::StateMachine>();
+    send_sync::<verilox::rewrite::Rewriter>();
+    send_sync::<verilox::rewrite::RewriteError>();
 }

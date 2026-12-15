@@ -12,7 +12,9 @@ pub mod internal {
 use std::collections::HashMap;
 
 use verilox_span::{FileId, Span};
-use verilox_syntax::{EventKind, Parse, Preprocessed, SyntaxKind, SyntaxNode, SyntaxToken};
+use verilox_syntax::{
+    EventKind, Expansion, Parse, Preprocessed, SyntaxKind, SyntaxNode, SyntaxToken,
+};
 
 /// Kind of a design unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,14 +61,21 @@ pub struct Unit {
     pub library: bool,
     starts: Vec<u32>,
     spans: Vec<Span>,
+    /// Tokens produced by macro expansions, by index, with the outermost
+    /// expansion that produced them.
+    expanded: Vec<(u32, u32)>,
+    expansions: Vec<Expansion>,
 }
 
 impl Unit {
-    /// Source location of a tree token starting at `offset`. Tree tokens are
-    /// the preprocessed tokens in order, so offsets map one to one.
+    /// Index of the tree token starting at `offset`. Tree tokens are the
+    /// preprocessed tokens in order, so offsets map one to one.
+    fn index_at(&self, offset: u32) -> Option<usize> {
+        self.starts.binary_search(&offset).ok()
+    }
+
     fn span_at(&self, offset: u32) -> Option<Span> {
-        let i = self.starts.binary_search(&offset).ok()?;
-        self.spans.get(i).copied()
+        self.spans.get(self.index_at(offset)?).copied()
     }
 }
 
@@ -107,12 +116,27 @@ impl Library {
                 starts.push(offset);
                 offset = offset.saturating_add(t.span.len() as u32);
             }
+            let outermost = |mut e: usize| {
+                while let Some(p) = input.pp.expansions.get(e).and_then(|x| x.parent) {
+                    e = p.index();
+                }
+                e as u32
+            };
+            let expanded = input
+                .pp
+                .tokens
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| Some((i as u32, outermost(t.expansion?.index()))))
+                .collect();
             lib.units.push(Unit {
                 file: input.file,
                 root: root.clone(),
                 library: input.library,
                 starts,
                 spans: input.pp.tokens.iter().map(|t| t.span).collect(),
+                expanded,
+                expansions: input.pp.expansions.clone(),
             });
             for node in root.children() {
                 let kind = match node.kind() {
@@ -183,6 +207,17 @@ impl Library {
         let root = tok.parent_ancestors().last()?;
         let unit = self.units.iter().find(|u| u.root == root)?;
         unit.span_at(u32::from(tok.text_range().start()))
+    }
+
+    /// The outermost macro expansion that produced a token, or `None` for
+    /// text written in a source file. The text of a macro argument lies
+    /// inside the expansion's `use_span`.
+    pub fn token_expansion(&self, tok: &SyntaxToken) -> Option<&Expansion> {
+        let root = tok.parent_ancestors().last()?;
+        let unit = self.units.iter().find(|u| u.root == root)?;
+        let i = unit.index_at(u32::from(tok.text_range().start()))? as u32;
+        let k = unit.expanded.binary_search_by_key(&i, |&(t, _)| t).ok()?;
+        unit.expansions.get(unit.expanded[k].1 as usize)
     }
 
     /// The definition named `name`.

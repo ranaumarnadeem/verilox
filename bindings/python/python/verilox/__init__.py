@@ -9,6 +9,7 @@ from ._verilox import (
     Instance,
     Port,
     Register,
+    Rewriter,
     Signal,
     StateMachine,
     Transition,
@@ -29,4 +30,5 @@ __all__ = [
     "Register",
     "StateMachine",
     "Transition",
+    "Rewriter",
 ]

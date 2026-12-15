@@ -39,6 +39,10 @@ class Guide(unittest.TestCase):
         self.assertIn("top.state: IDLE -> RUN when top.start", text)
         self.assertIn("top.state: WAIT -> IDLE when always", text)
         self.assertIn("module top", text)
+        self.assertIn("  output logic busy,\n  output logic idle\n);", text)
+        self.assertIn("    state_next = state;", text)
+        self.assertIn("    else state <= state_next;", text)
+        self.assertIn("  assign idle = state == IDLE;\nendmodule", text)
 
 
 if __name__ == "__main__":
