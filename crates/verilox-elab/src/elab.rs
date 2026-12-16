@@ -147,6 +147,7 @@ pub(crate) struct Elab<'a> {
     /// Syntax nodes the procedural `for` loops being lowered may still
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
+    pub jumps: crate::lower::Jumps,
     /// Finished constant function calls by function and argument hash.
     pub calls: HashMap<(SyntaxNode, u64), Vec<ConstCall>>,
     /// Outside names read by the constant function calls in progress,
@@ -156,7 +157,9 @@ pub(crate) struct Elab<'a> {
     pub steps_left: Option<u64>,
     /// Functions lowered into an instance's `functions`, by declaration,
     /// with the name its calls use.
-    pub lowered_fns: HashMap<(InstanceId, SyntaxNode), String>,
+    /// Names of lowered functions by instance, declaration and the values of
+    /// the arguments they are lowered for.
+    pub lowered_fns: HashMap<(InstanceId, SyntaxNode, String), String>,
     /// Result type of the function body being lowered.
     pub fn_result: Option<Ty>,
 }
@@ -187,6 +190,7 @@ impl<'a> Elab<'a> {
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
             unroll_left: None,
+            jumps: crate::lower::Jumps::default(),
             calls: HashMap::new(),
             reads: Vec::new(),
             steps_left: None,
@@ -380,8 +384,9 @@ impl<'a> Elab<'a> {
             .find(name)
             .filter(|d| d.kind == DefKind::Package)?
             .clone();
-        self.packages.insert(name.to_string(), None);
+        // Inserted first, so that the package can name its own items.
         let frame = self.new_frame();
+        self.packages.insert(name.to_string(), Some(frame));
         let env = Env {
             frames: vec![self.unit, frame],
             type_prefix: format!("{name}::"),
@@ -391,7 +396,6 @@ impl<'a> Elab<'a> {
         let items: Vec<SyntaxNode> = def.node.children().collect();
         self.items(&env, items, false);
         self.stack = saved;
-        self.packages.insert(name.to_string(), Some(frame));
         Some(frame)
     }
 
@@ -985,7 +989,7 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn with_unpacked(&mut self, env: &Env, node: &SyntaxNode, mut ty: Ty) -> Ty {
+    pub(crate) fn with_unpacked(&mut self, env: &Env, node: &SyntaxNode, mut ty: Ty) -> Ty {
         for d in ast::children(node, SyntaxKind::UnpackedDim) {
             if let Some(r) = self.dim_range(env, &d) {
                 ty.unpacked.push(r);

@@ -135,6 +135,8 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                     "clock": w.clock.map(|(c, _)| name(c)),
                     "enables": w.enables.iter().map(text).collect::<Vec<_>>(),
                     "address": text(&w.address),
+                    "lsb": w.lsb,
+                    "width": w.width,
                     "data": text(&w.data),
                 })).collect::<Vec<_>>(),
                 "reads": m.reads.iter().map(|r| json!({

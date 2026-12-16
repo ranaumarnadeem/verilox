@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
-use verilox_elab::ir::{self, CaseItem, CaseKind, ExprKind, Qualifier, Stmt};
-use verilox_elab::SignalId;
+use verilox_elab::ir::{self, CaseItem, CaseKind, Edge, ExprKind, Qualifier, Stmt};
+use verilox_elab::{Design, SignalId};
 
 use crate::node::Node;
 
@@ -42,6 +42,11 @@ enum Kind {
         index: V,
         width: u32,
     },
+    Select {
+        base: V,
+        index: V,
+        width: u32,
+    },
     Op {
         op: String,
         args: Vec<V>,
@@ -75,6 +80,9 @@ fn val(kind: Kind) -> V {
             args.iter().fold(1, |n: usize, a| n.saturating_add(a.size))
         }
         Kind::Slice { base, .. } => base.size.saturating_add(1),
+        Kind::Select { base, index, .. } => {
+            1usize.saturating_add(base.size).saturating_add(index.size)
+        }
         Kind::Mux {
             cond, then, els, ..
         } => 1usize
@@ -99,6 +107,11 @@ fn to_node(v: &V) -> Node {
         },
         Kind::Dynamic { sig, index, width } => Node::Dynamic {
             signal: *sig,
+            index: Box::new(to_node(index)),
+            width: *width,
+        },
+        Kind::Select { base, index, width } => Node::Select {
+            base: Box::new(to_node(base)),
             index: Box::new(to_node(index)),
             width: *width,
         },
@@ -144,11 +157,14 @@ pub(crate) struct Seg {
     pub node: Node,
 }
 
-/// A write through a run-time index, such as `mem[addr] <= data`.
+/// A write through a run-time index, such as `mem[addr] <= data`, to bits
+/// `lsb..lsb + width` of the word.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MemWrite {
     pub sig: SignalId,
     pub addr: Node,
+    pub lsb: u32,
+    pub width: u32,
     pub data: Node,
     pub conds: Vec<Node>,
 }
@@ -240,6 +256,14 @@ fn fold_op(op: &str, args: &[V]) -> Option<V> {
     let truths: Vec<Option<bool>> = args.iter().map(truth).collect();
     match op {
         "!" if truths.len() == 1 => truths[0].map(|b| bit(!b)),
+        "&&" | "||" if args.len() == 2 && truths.contains(&Some(op == "&&")) => {
+            let other = usize::from(truths[0] == Some(op == "&&"));
+            let other = &args[other];
+            (is_bool(other) || truth(other).is_some()).then(|| match truth(other) {
+                Some(t) => bit(t),
+                None => Rc::clone(other),
+            })
+        }
         "&&" if truths.contains(&Some(false)) => Some(bit(false)),
         "||" if truths.contains(&Some(true)) => Some(bit(true)),
         _ if args.len() == 2 => match (&args[0].kind, &args[1].kind) {
@@ -302,8 +326,12 @@ pub(crate) fn pure(e: &ir::Expr) -> Node {
 }
 
 /// Runs a process symbolically.
-pub(crate) fn run(p: &ir::Process) -> Outcome {
-    let mut ex = Exec::default();
+pub(crate) fn run(design: &Design, p: &ir::Process) -> Outcome {
+    let mut ex = Exec {
+        design: Some(design),
+        clocked: p.events.iter().any(|e| e.edge != Edge::Any),
+        ..Exec::default()
+    };
     ex.stmt(&p.body);
     let mut keys: Vec<Key> = ex.blk.keys().chain(ex.nba.keys()).cloned().collect();
     keys.sort();
@@ -342,6 +370,10 @@ pub(crate) fn run(p: &ir::Process) -> Outcome {
 /// this it becomes `Unknown` over the bit ranges it reads, which keeps its
 /// dependencies, and over `hold` or a `z` constant when it has them.
 const MAX_NODES: usize = 1 << 16;
+
+/// Most positions a write through a run-time index is split into; past this
+/// the variable becomes `Unknown` over its old value, the index and the data.
+const MAX_POSITIONS: usize = 64;
 
 /// What a value reads, in the order a walk of its tree meets it: bit ranges
 /// without repeats, whether some path holds, and the first `z` constant.
@@ -404,6 +436,10 @@ impl Gather {
                 }
             }
             Kind::Slice { base, .. } => self.walk(base),
+            Kind::Select { base, index, .. } => {
+                self.walk(base);
+                self.walk(index);
+            }
             Kind::Mux {
                 cond, then, els, ..
             } => {
@@ -501,6 +537,37 @@ fn bits(segs: &[Piece], lo: u32, hi: u32) -> Option<V> {
     })
 }
 
+/// Bits `lsb..lsb + width` from segments, and from `missing` where there is
+/// none.
+fn pieces(segs: Option<&Vec<Piece>>, lsb: u32, width: u32, missing: &dyn Fn(u32, u32) -> V) -> V {
+    let hi = lsb.saturating_add(width);
+    let mut out = Vec::new();
+    let mut pos = hi;
+    for s in segs.into_iter().flatten().rev() {
+        let s_hi = s.lsb.saturating_add(s.width);
+        if s.lsb >= pos || s_hi <= lsb {
+            continue;
+        }
+        let o_hi = s_hi.min(pos);
+        let o_lo = s.lsb.max(lsb);
+        if o_hi < pos {
+            out.push(missing(o_hi, pos - o_hi));
+        }
+        out.push(cut(Rc::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.width));
+        pos = o_lo;
+    }
+    if pos > lsb {
+        out.push(missing(lsb, pos - lsb));
+    }
+    match <[V; 1]>::try_from(out) {
+        Ok([one]) => one,
+        Err(args) => val(Kind::Op {
+            op: "{}".into(),
+            args,
+        }),
+    }
+}
+
 /// `cond ? x : y`, `Hold` for a missing side, capped like a written value.
 fn mux(cond: &V, x: Option<V>, y: Option<V>, parallel: bool) -> V {
     let x = x.unwrap_or_else(|| val(Kind::Hold));
@@ -518,6 +585,84 @@ fn mux(cond: &V, x: Option<V>, y: Option<V>, parallel: bool) -> V {
         els: y,
         parallel,
     })
+}
+
+/// Whether a value is 0 or 1.
+fn is_bool(v: &V) -> bool {
+    match &v.kind {
+        Kind::Const(c) => c.width() == 1,
+        Kind::Signal { width, .. } | Kind::Slice { width, .. } => *width == 1,
+        Kind::Dynamic { width, .. } | Kind::Select { width, .. } => *width == 1,
+        Kind::Op { op, args } => match op.as_str() {
+            "!" | "&&" | "||" | "==" | "!=" | "===" | "!==" | "==?" | "!=?" => true,
+            "<" | "<=" | ">" | ">=" => true,
+            "~" => args.iter().all(is_bool),
+            "&" | "|" | "^" | "~^" => args.len() == 1 || args.iter().all(is_bool),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// The operands of a chain of `||`.
+fn alternatives(v: &V, out: &mut Vec<V>) {
+    match &v.kind {
+        Kind::Op { op, args } if op == "||" => args.iter().for_each(|a| alternatives(a, out)),
+        _ if truth(v) == Some(false) || out.contains(v) => {}
+        _ => out.push(Rc::clone(v)),
+    }
+}
+
+fn any_of(parts: Vec<V>) -> V {
+    if parts.iter().any(|p| truth(p) == Some(true)) {
+        return bit(true);
+    }
+    let join = |a, b| {
+        val(Kind::Op {
+            op: "||".into(),
+            args: vec![a, b],
+        })
+    };
+    parts.into_iter().reduce(join).unwrap_or_else(|| bit(false))
+}
+
+/// `cond ? x : y` for a flag of a `break`, `continue` or `disable`. A flag
+/// only ever gets set, so `x` is `y` with more ways to be set.
+fn flag_mux(cond: &V, x: Option<V>, y: Option<V>) -> V {
+    let y = y.unwrap_or_else(|| bit(false));
+    let x = x.unwrap_or_else(|| Rc::clone(&y));
+    let parts = |v: &V| {
+        let mut out = Vec::new();
+        alternatives(v, &mut out);
+        out
+    };
+    let (before, after) = (parts(&y), parts(&x));
+    let raised = truth(&x) == Some(true);
+    if !is_bool(cond) || !(raised || before.iter().all(|p| after.contains(p))) {
+        return mux(cond, Some(x), Some(y), false);
+    }
+    if let Kind::Op { op, args } = &cond.kind {
+        let skipped = op == "!"
+            && args
+                .iter()
+                .all(|a| parts(a).iter().all(|p| before.contains(p)));
+        if skipped {
+            return x;
+        }
+    }
+    let mut all = before;
+    let more: Vec<V> = after.into_iter().filter(|p| !all.contains(p)).collect();
+    if !more.is_empty() {
+        let new = any_of(more);
+        all.push(match truth(&new) {
+            Some(true) => Rc::clone(cond),
+            _ => val(Kind::Op {
+                op: "&&".into(),
+                args: vec![Rc::clone(cond), new],
+            }),
+        });
+    }
+    any_of(all)
 }
 
 /// Whether two states hold the very same segments for a variable, which
@@ -573,6 +718,9 @@ fn merge(cond: &V, pre: &State, mut a: State, mut b: State, parallel: bool) -> S
             let v = match (na, nb) {
                 (None, None) => continue,
                 (Some(x), Some(y)) if x == y => x,
+                (x, y) if matches!(&key, Key::Local(n) if n.starts_with('$')) => {
+                    flag_mux(cond, x, y)
+                }
                 (x, y) => mux(cond, x, y, parallel),
             };
             segs.push(Piece {
@@ -586,8 +734,42 @@ fn merge(cond: &V, pre: &State, mut a: State, mut b: State, parallel: bool) -> S
     out
 }
 
+/// A target or operand behind run-time indexes: `width` bits from
+/// `bias` plus `stride * index` for every index.
+struct Place {
+    key: Key,
+    /// Width of the variable.
+    total: u32,
+    bias: i64,
+    runs: Vec<Run>,
+    /// Lowest bit selected within what the indexes select.
+    inner: u32,
+    /// Width of what the first index selects.
+    word: u32,
+}
+
+struct Run {
+    index: V,
+    /// Width of the index expression.
+    width: u32,
+    signed: bool,
+    stride: i64,
+}
+
+impl Run {
+    /// Whether the index can have the value `k`.
+    fn reaches(&self, k: i64) -> bool {
+        let bits = self.width.min(62) - u32::from(self.signed && self.width > 0);
+        let top = 1i64 << bits;
+        k < top && k >= if self.signed { -top } else { 0 }
+    }
+}
+
 #[derive(Default)]
-struct Exec {
+struct Exec<'a> {
+    design: Option<&'a Design>,
+    /// Whether the process runs on a clock edge.
+    clocked: bool,
     blk: State,
     nba: State,
     path: Vec<V>,
@@ -596,7 +778,231 @@ struct Exec {
     reads: BTreeSet<SignalId>,
 }
 
-impl Exec {
+impl Exec<'_> {
+    fn total(&self, sig: SignalId) -> u32 {
+        self.design
+            .map_or(0, |d| crate::dataflow::total_width(d, sig))
+    }
+
+    fn place(&mut self, e: &ir::Expr) -> Option<Place> {
+        let at = |key, total, lsb: u32| Place {
+            key,
+            total,
+            bias: i64::from(lsb),
+            runs: Vec::new(),
+            inner: 0,
+            word: 0,
+        };
+        let (base, index, stride, bias) = match &e.kind {
+            ExprKind::Signal { signal, lsb, .. } => {
+                return Some(at(Key::Sig(*signal), self.total(*signal), *lsb))
+            }
+            ExprKind::Local(name) => return Some(at(Key::Local(name.clone()), e.width, 0)),
+            ExprKind::LocalBits { name, lsb, .. } => {
+                let total = lsb.saturating_add(e.width);
+                return Some(at(Key::Local(name.clone()), total, *lsb));
+            }
+            ExprKind::Slice { base, lsb, .. } => {
+                let mut p = self.place(base)?;
+                p.bias += i64::from(*lsb);
+                p.inner = p.inner.saturating_add(*lsb);
+                return Some(p);
+            }
+            ExprKind::Dynamic {
+                signal,
+                index,
+                stride,
+                bias,
+                ..
+            } => (
+                at(Key::Sig(*signal), self.total(*signal), 0),
+                index,
+                stride,
+                bias,
+            ),
+            ExprKind::Select {
+                base,
+                index,
+                stride,
+                bias,
+                ..
+            } => (self.place(base)?, index, stride, bias),
+            _ => return None,
+        };
+        let mut p = base;
+        p.bias += bias;
+        let run = Run {
+            index: self.eval(index),
+            width: index.width,
+            signed: index.signed,
+            stride: *stride,
+        };
+        if p.runs.is_empty() {
+            p.word = e.width;
+            p.inner = 0;
+        }
+        let known = match &run.index.kind {
+            Kind::Const(c) => c.to_i64(),
+            _ => None,
+        };
+        match known {
+            Some(k) if !p.runs.is_empty() || !self.clocked => {
+                p.bias = p.bias.saturating_add(k.saturating_mul(*stride))
+            }
+            _ => p.runs.push(run),
+        }
+        Some(p)
+    }
+
+    /// Writes `width` bits at a place behind run-time indexes. In a clocked
+    /// process that is a write to a memory; elsewhere the variable's value
+    /// changes at every position the index can take.
+    fn write_place(&mut self, p: Place, width: u32, v: V, blocking: bool) {
+        let Place {
+            key,
+            total,
+            bias,
+            runs,
+            inner,
+            word,
+        } = p;
+        if let (Key::Sig(sig), Some(first), true) = (&key, runs.first(), self.clocked) {
+            let (lsb, width, data) = match &runs[1..] {
+                [] => (inner, width, v),
+                more => {
+                    let mut args = vec![v];
+                    args.extend(more.iter().map(|r| Rc::clone(&r.index)));
+                    (0, word, val(Kind::Unknown(args)))
+                }
+            };
+            self.mem.push(MemWrite {
+                sig: *sig,
+                addr: to_node(&first.index),
+                lsb,
+                width,
+                data: to_node(&data),
+                conds: self.path.iter().map(to_node).collect(),
+            });
+            return;
+        }
+        let inside = |at: i64| {
+            let at = u32::try_from(at).ok()?;
+            (at.checked_add(width)? <= total).then_some(at)
+        };
+        let write_to = |me: &mut Self, at: u32, w: u32, v: V| {
+            let state = if blocking { &mut me.blk } else { &mut me.nba };
+            write(state, key.clone(), at, w, v);
+        };
+        let run = match runs.as_slice() {
+            [] => {
+                if let Some(at) = inside(bias) {
+                    write_to(self, at, width, v);
+                }
+                return;
+            }
+            [run] => run,
+            _ => {
+                let old = self.pending(&key, 0, total, blocking);
+                let mut args = vec![old, v];
+                args.extend(runs.iter().map(|r| Rc::clone(&r.index)));
+                write_to(self, 0, total, val(Kind::Unknown(args)));
+                return;
+            }
+        };
+        let step = run.stride.saturating_abs().max(1);
+        let positions: Vec<(u32, i64)> = (0..)
+            .map(|j| bias.rem_euclid(step) + j * step)
+            .take_while(|&at| at < i64::from(total))
+            .filter_map(|at| {
+                let k = (at - bias) / run.stride.signum() / step;
+                let at = inside(at)?;
+                run.reaches(k).then_some((at, k))
+            })
+            .take(MAX_POSITIONS + 1)
+            .collect();
+        if positions.len() > MAX_POSITIONS {
+            let old = self.pending(&key, 0, total, blocking);
+            let args = vec![old, Rc::clone(&run.index), v];
+            write_to(self, 0, total, val(Kind::Unknown(args)));
+            return;
+        }
+        for (at, k) in positions {
+            let here = LogicVec::from_i64(run.width.max(1), k, run.signed);
+            let hit = fold(val(Kind::Op {
+                op: "==".into(),
+                args: vec![Rc::clone(&run.index), val(Kind::Const(here))],
+            }));
+            let old = self.pending(&key, at, width, blocking);
+            write_to(
+                self,
+                at,
+                width,
+                mux(&hit, Some(Rc::clone(&v)), Some(old), false),
+            );
+        }
+    }
+
+    /// The value bits have so far from this process, `hold` where it has
+    /// not assigned them.
+    fn pending(&self, key: &Key, lsb: u32, width: u32, blocking: bool) -> V {
+        let state = if blocking { &self.blk } else { &self.nba };
+        pieces(state.get(key), lsb, width, &|_, _| match key {
+            Key::Sig(_) => val(Kind::Hold),
+            Key::Local(_) => val(Kind::Unknown(Vec::new())),
+        })
+    }
+
+    fn select(&mut self, e: &ir::Expr) -> V {
+        let (index, base) = match &e.kind {
+            ExprKind::Dynamic { signal, index, .. } => {
+                self.reads.insert(*signal);
+                if !self.blk.contains_key(&Key::Sig(*signal)) {
+                    let index = self.eval(index);
+                    if !matches!(index.kind, Kind::Const(_)) {
+                        return val(Kind::Dynamic {
+                            sig: *signal,
+                            index,
+                            width: e.width,
+                        });
+                    }
+                }
+                let total = self.total(*signal);
+                (index, self.read(&Key::Sig(*signal), 0, total))
+            }
+            ExprKind::Select { base, index, .. } => (index, self.eval(base)),
+            _ => return val(Kind::Unknown(Vec::new())),
+        };
+        let (from, stride, bias) = match &e.kind {
+            ExprKind::Dynamic {
+                signal,
+                stride,
+                bias,
+                ..
+            } => (self.total(*signal), *stride, *bias),
+            ExprKind::Select {
+                base, stride, bias, ..
+            } => (base.width, *stride, *bias),
+            _ => (0, 0, 0),
+        };
+        let index = self.eval(index);
+        if let Kind::Const(c) = &index.kind {
+            let at = c
+                .to_i64()
+                .and_then(|k| k.checked_mul(stride)?.checked_add(bias))
+                .and_then(|at| u32::try_from(at).ok())
+                .filter(|at| at.checked_add(e.width).is_some_and(|hi| hi <= from));
+            return match at {
+                Some(at) => cut(base, at, e.width, from),
+                None => val(Kind::Const(LogicVec::xs(e.width))),
+            };
+        }
+        val(Kind::Select {
+            base,
+            index,
+            width: e.width,
+        })
+    }
+
     fn eval(&mut self, e: &ir::Expr) -> V {
         match &e.kind {
             ExprKind::Const(v) => val(Kind::Const(v.clone())),
@@ -606,13 +1012,11 @@ impl Exec {
                 self.reads.insert(*sig);
                 self.read(&Key::Sig(*sig), *lsb, e.width)
             }
-            ExprKind::Dynamic {
-                signal: sig, index, ..
-            } => val(Kind::Dynamic {
-                sig: *sig,
-                index: self.eval(index),
-                width: e.width,
-            }),
+            ExprKind::Dynamic { .. } | ExprKind::Select { .. } => self.select(e),
+            ExprKind::Slice { base, lsb, .. } => {
+                let v = self.eval(base);
+                cut(v, *lsb, e.width, base.width)
+            }
             ExprKind::Local(n) => self.read(&Key::Local(n.clone()), 0, e.width),
             ExprKind::LocalBits { name, lsb, .. } => {
                 self.read(&Key::Local(name.clone()), *lsb, e.width)
@@ -685,38 +1089,7 @@ impl Exec {
             }),
             Key::Local(_) => val(Kind::Unknown(Vec::new())),
         };
-        let Some(segs) = self.blk.get(key) else {
-            return orig(lsb, width);
-        };
-        let hi = lsb.saturating_add(width);
-        let mut pieces = Vec::new();
-        let mut pos = hi;
-        for s in segs.iter().rev() {
-            let s_hi = s.lsb.saturating_add(s.width);
-            if s.lsb >= pos || s_hi <= lsb {
-                continue;
-            }
-            let o_hi = s_hi.min(pos);
-            let o_lo = s.lsb.max(lsb);
-            if o_hi < pos {
-                pieces.push(orig(o_hi, pos - o_hi));
-            }
-            pieces.push(cut(Rc::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.width));
-            pos = o_lo;
-        }
-        if pos > lsb {
-            pieces.push(orig(lsb, pos - lsb));
-        }
-        if pieces.len() == 1 {
-            pieces
-                .pop()
-                .unwrap_or_else(|| val(Kind::Unknown(Vec::new())))
-        } else {
-            val(Kind::Op {
-                op: "{}".into(),
-                args: pieces,
-            })
-        }
+        pieces(self.blk.get(key), lsb, width, &orig)
     }
 
     fn assign(&mut self, lhs: &[ir::Expr], rhs: &ir::Expr, blocking: bool) {
@@ -745,16 +1118,10 @@ impl Exec {
                 ExprKind::LocalBits { name, lsb, .. } => {
                     write(state, Key::Local(name.clone()), *lsb, w, part)
                 }
-                ExprKind::Dynamic {
-                    signal: sig, index, ..
-                } => {
-                    let addr = self.eval(index);
-                    self.mem.push(MemWrite {
-                        sig: *sig,
-                        addr: to_node(&addr),
-                        data: to_node(&part),
-                        conds: self.path.iter().map(to_node).collect(),
-                    });
+                ExprKind::Dynamic { .. } | ExprKind::Select { .. } | ExprKind::Slice { .. } => {
+                    if let Some(p) = self.place(t) {
+                        self.write_place(p, w, part, blocking);
+                    }
                 }
                 _ => {}
             }

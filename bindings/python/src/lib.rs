@@ -579,6 +579,8 @@ struct WritePort {
     edge: Option<&'static str>,
     enables: Vec<String>,
     address: String,
+    lsb: u32,
+    width: u32,
     data: String,
 }
 
@@ -788,6 +790,8 @@ impl Dataflow {
             edge: w.clock.map(|(_, e)| edge(e)),
             enables: texts(design, &w.enables),
             address: text(design, &w.address),
+            lsb: w.lsb,
+            width: w.width,
             data: text(design, &w.data),
         };
         let read = |r: &analysis::ReadPort| ReadPort {

@@ -16,13 +16,18 @@ signals had before the process ran.
   with `always_latch`); in a clocked process it is the register's enable.
 - Constant conditions from parameters are folded, so branches a
   configuration turns off do not show up as dependencies.
+- `break`, `continue` and `disable` of an enclosing block guard the
+  statements they skip.
+- A combinational write at a run-time index changes every element the index
+  can name, each when the index has its value.
 - A `case` is complete when its labels cover every selector value, or when
   it is `unique`, `priority` or marked `(* full_case *)`.
 
 Registers are reported with their clock, asynchronous reset (a condition on
 a signal of the sensitivity list that loads a constant), synchronous reset,
 enables and next value. Unpacked arrays written through a run-time index in
-a clocked process are reported as memories with their write and read ports.
+a clocked process are reported as memories with their write and read ports;
+a write port has the bits of the word it writes, for byte enables.
 
 ## State machines
 

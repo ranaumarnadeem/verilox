@@ -140,9 +140,10 @@ fn const_truth(n: &Node) -> Option<bool> {
 /// Whether the value is one bit wide, so that its truth is its value.
 fn is_bool(n: &Node) -> bool {
     match n {
-        Node::Signal { width, .. } | Node::Slice { width, .. } | Node::Dynamic { width, .. } => {
-            *width == 1
-        }
+        Node::Signal { width, .. }
+        | Node::Slice { width, .. }
+        | Node::Dynamic { width, .. }
+        | Node::Select { width, .. } => *width == 1,
         Node::Const(v) => v.width() == 1,
         Node::Op { op, args } => {
             matches!(

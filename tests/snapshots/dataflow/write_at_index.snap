@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a combinational write at a run-time index changes every element the index can name; no memory
+input_file: tests/fixtures/dataflow/write_at_index.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.set
+  comb input
+  read by top.d
+top.i
+  comb input
+  read by top.d
+top.q
+  comb input
+  read by top.d
+top.d
+  [0] comb always_comb @11:3 <- (top.set ? ((top.i == 1'b0) ? 1'b1 : top.q[0]) : top.q[0])
+  [1] comb always_comb @11:3 <- (top.set ? ((top.i == 1'b1) ? 1'b1 : top.q[1]) : top.q[1])
+  [3:2] comb always_comb @11:3 <- top.q[3:2]
+-- cones --
+fan-out of top.set: top.d
+fan-out of top.i: top.d
+fan-out of top.q: top.d
+fan-in of top.d: top.set, top.i, top.q

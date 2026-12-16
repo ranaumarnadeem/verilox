@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: case inside with range labels compares with both bounds
+input_file: tests/fixtures/dataflow/case_inside_range.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.op
+  comb input
+  read by top.y
+top.y
+  comb always_comb @6:3 <- ((((top.op >= 2) && (top.op <= 4)) || (top.op == 9)) ? 1'b1 : 1'b0)
+-- cones --
+fan-out of top.op: top.y
+fan-in of top.y: top.op

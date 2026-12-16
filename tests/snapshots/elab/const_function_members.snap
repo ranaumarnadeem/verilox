@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a constant function assigns members, part selects, elements and concatenations of its variables; A=11 B=52 C=8'hA5 D=4 E=9"
+input_file: tests/fixtures/elab/const_function_members.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam R = 64'hb00000034
+  localparam A = 11
+  localparam B = 52
+  localparam C = 8'd165
+  localparam D = 4
+  localparam E = 9
+-- specializations --
+top: 1

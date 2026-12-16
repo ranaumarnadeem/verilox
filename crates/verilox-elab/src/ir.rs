@@ -172,12 +172,14 @@ pub enum ExprKind {
         /// Lowest bit.
         lsb: u32,
     },
-    /// A select of `width` bits at a position known only at run time.
+    /// A select of `width` bits of a signal at a position known only at run
+    /// time.
     #[non_exhaustive]
     Dynamic {
         /// The signal.
         signal: SignalId,
-        /// Index expression as written.
+        /// Index expression as written; indexes of several unpacked
+        /// dimensions are combined into one.
         index: Box<Expr>,
         /// Lowest selected bit of the signal: `bias + stride * index`.
         stride: i64,
@@ -193,6 +195,26 @@ pub enum ExprKind {
         name: String,
         /// Lowest bit.
         lsb: u32,
+    },
+    /// Bits `lsb..lsb + width` of a value.
+    #[non_exhaustive]
+    Slice {
+        /// The value.
+        base: Box<Expr>,
+        /// Lowest bit.
+        lsb: u32,
+    },
+    /// `width` bits of a value at a position known only at run time.
+    #[non_exhaustive]
+    Select {
+        /// The value.
+        base: Box<Expr>,
+        /// Index expression as written.
+        index: Box<Expr>,
+        /// Lowest selected bit of the value: `bias + stride * index`.
+        stride: i64,
+        /// See `stride`.
+        bias: i64,
     },
     /// Unary operation.
     Unary(UnaryOp, Box<Expr>),
@@ -222,6 +244,11 @@ impl Expr {
             | ExprKind::Local(_)
             | ExprKind::LocalBits { .. } => {}
             ExprKind::Dynamic { index, .. } => index.visit(f),
+            ExprKind::Slice { base, .. } => base.visit(f),
+            ExprKind::Select { base, index, .. } => {
+                base.visit(f);
+                index.visit(f);
+            }
             ExprKind::Unary(_, a) | ExprKind::Replicate(_, a) => a.visit(f),
             ExprKind::Binary(_, a, b) => {
                 a.visit(f);
@@ -246,6 +273,11 @@ impl Expr {
             ExprKind::Signal { signal, .. } => f(signal),
             ExprKind::Dynamic { signal, index, .. } => {
                 f(signal);
+                index.visit_signals_mut(f);
+            }
+            ExprKind::Slice { base, .. } => base.visit_signals_mut(f),
+            ExprKind::Select { base, index, .. } => {
+                base.visit_signals_mut(f);
                 index.visit_signals_mut(f);
             }
             ExprKind::Unary(_, a) | ExprKind::Replicate(_, a) => a.visit_signals_mut(f),
@@ -322,7 +354,9 @@ pub struct CaseItem {
 #[non_exhaustive]
 pub enum Stmt {
     /// Assignment to the concatenation of targets, most significant first.
-    /// Targets are `Signal`, `Dynamic` or `Local` expressions.
+    /// Targets are `Signal`, `Dynamic`, `Local` and `LocalBits` expressions,
+    /// or a `Slice` or `Select` of a target. A constant target is a select
+    /// outside the signal, which nothing is written to.
     #[non_exhaustive]
     Assign {
         /// Targets.

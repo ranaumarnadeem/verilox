@@ -153,6 +153,10 @@ pub struct WritePort {
     pub enables: Vec<Node>,
     /// Address.
     pub address: Node,
+    /// Lowest bit of the word that is written.
+    pub lsb: u32,
+    /// Number of bits written.
+    pub width: u32,
     /// Data.
     pub data: Node,
 }
@@ -239,6 +243,7 @@ fn targets(e: &verilox_elab::ir::Expr, out: &mut Vec<(SignalId, u32, u32)>) {
             signal: sig, lsb, ..
         } => out.push((*sig, *lsb, e.width)),
         ExprKind::Dynamic { signal: sig, .. } => out.push((*sig, 0, e.width)),
+        ExprKind::Slice { base, .. } | ExprKind::Select { base, .. } => targets(base, out),
         ExprKind::Concat(v) => {
             for x in v {
                 targets(x, out);
@@ -380,7 +385,7 @@ fn signal_ids(design: &Design) -> Vec<SignalId> {
         .collect()
 }
 
-fn total_width(design: &Design, sig: SignalId) -> u32 {
+pub(crate) fn total_width(design: &Design, sig: SignalId) -> u32 {
     design[sig.instance()]
         .signals
         .get(sig.index())
@@ -415,7 +420,7 @@ struct Found {
 
 fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
     for (index, p) in design[id].processes.iter().enumerate() {
-        let out: Outcome = exec::run(p);
+        let out: Outcome = exec::run(design, p);
         let edge = is_edge_triggered(p);
         for (s, _) in event_signals(p) {
             found.event_users.push((s, id, index));
@@ -449,6 +454,8 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
                 clock,
                 enables: w.conds,
                 address: w.addr,
+                lsb: w.lsb,
+                width: w.width,
                 data: w.data,
             });
         }

@@ -13,6 +13,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::check::Res;
 use crate::elab::{fit, to_f64, truth, Elab};
+use crate::lower::{flatten, total_width, Picked};
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{dim_size, Base, Member, Ty, Value};
 
@@ -1046,10 +1047,11 @@ impl Elab<'_> {
                 if !part {
                     return Some(select_elem(&t));
                 }
-                if t.unpacked.is_empty() {
-                    return None;
-                }
                 let n = self.shape_of_slice(env, e)?;
+                if t.unpacked.is_empty() {
+                    let width = select_elem(&t).width().saturating_mul(n);
+                    return Some(Ty::logic(width, false));
+                }
                 let mut s = t;
                 s.name = None;
                 if let Some(first) = s.unpacked.first_mut() {
@@ -1463,88 +1465,116 @@ impl Elab<'_> {
         );
     }
 
-    fn assign_var(&mut self, env: &mut Env, lhs: &SyntaxNode, rhs: &SyntaxNode, op: SyntaxKind) {
-        use SyntaxKind::*;
-        let (name, select) = match lhs.kind() {
-            NameExpr => (ast::path_segments(lhs).pop(), None),
-            SelectExpr => {
-                let base = ast::exprs(lhs).into_iter().next();
-                (
-                    base.and_then(|b| ast::path_segments(&b).pop()),
-                    Some(lhs.clone()),
-                )
+    /// The bits of a variable of a constant function that an assignment
+    /// target names; `None` for bits outside it.
+    fn const_place(&mut self, env: &Env, target: &SyntaxNode) -> Option<ConstPlace> {
+        match target.kind() {
+            SyntaxKind::NameExpr => {
+                let name = ast::path_segments(target).pop()?;
+                let (_, ty) = local(env, &name)?;
+                let ty = Ty::clone(ty);
+                Some(ConstPlace { name, lsb: 0, ty })
             }
-            _ => (None, None),
-        };
-        let Some(name) = name else { return };
-        let Some(Sym::Const { value, ty }) = self.lookup(env, &name) else {
-            return;
-        };
-        let new = if op == Eq {
-            match &select {
-                None => self.eval_to(env, rhs, &ty),
-                Some(sel) => {
-                    let Value::Logic(old) = value else { return };
-                    let Some(i) = ast::exprs(sel)
-                        .get(1)
-                        .and_then(|x| self.eval_self(env, x).as_i64())
-                    else {
-                        return;
-                    };
-                    let (msb, lsb) = ty.msb_lsb();
-                    let off = if msb >= lsb { i - lsb } else { lsb - i };
-                    let elem = select_elem(&ty);
-                    let ew = elem.width();
-                    let Value::Logic(bits) = self.eval_to(env, rhs, &elem) else {
-                        return;
-                    };
-                    let mut out = old;
-                    for b in 0..ew {
-                        if let Ok(pos) = u32::try_from(off * i64::from(ew) + i64::from(b)) {
-                            out.set(pos, bits.get(b));
-                        }
+            SyntaxKind::ParenExpr => {
+                let inner = ast::exprs(target).into_iter().next()?;
+                self.const_place(env, &inner)
+            }
+            SyntaxKind::MemberExpr => {
+                let base = ast::exprs(target).into_iter().next()?;
+                let mut place = self.const_place(env, &base)?;
+                let name = ast::name_of(target)?;
+                let member = place.ty.members.iter().find(|m| m.name == name)?.clone();
+                place.lsb = place.lsb.checked_add(member.offset)?;
+                place.ty = member.ty;
+                Some(place)
+            }
+            SyntaxKind::SelectExpr => {
+                let sub = ast::exprs(target);
+                let mut place = self.const_place(env, sub.first()?)?;
+                match self.pick(env, target, &sub, &place.ty)? {
+                    Picked::Fixed { lsb, ty, .. } => {
+                        place.lsb = place.lsb.checked_add(lsb)?;
+                        place.ty = ty;
+                        Some(place)
                     }
-                    Value::Logic(out)
+                    _ => None,
                 }
             }
-        } else {
-            let Value::Logic(old) = value else { return };
-            let s = Shape {
-                width: ty.width().max(1),
-                signed: ty.signed,
+            _ => None,
+        }
+    }
+
+    fn assign_var(&mut self, env: &mut Env, lhs: &SyntaxNode, rhs: &SyntaxNode, op: SyntaxKind) {
+        use SyntaxKind::*;
+        if let (NameExpr, Eq) = (lhs.kind(), op) {
+            let Some(name) = ast::path_segments(lhs).pop() else {
+                return;
             };
-            let r = self.eval_at(env, rhs, s);
-            let v = match op {
-                PlusEq => old.add(&r),
-                MinusEq => old.sub(&r),
-                StarEq => old.mul(&r),
-                SlashEq => old.div(&r),
-                PercentEq => old.rem(&r),
-                AmpEq => old.and(&r),
-                PipeEq => old.or(&r),
-                CaretEq => old.xor(&r),
-                ShlEq => old.shl(&r),
-                ShrEq => old.shr(&r),
-                AShlEq => old.ashl(&r),
-                _ => old.ashr(&r),
+            if let Some(Sym::Const { ty, .. }) = self.lookup(env, &name) {
+                let value = self.eval_to(env, rhs, &ty);
+                set_var(env, &name, value);
+            }
+            return;
+        }
+        if lhs.kind() == ConcatExpr && op == Eq {
+            let parts = ast::exprs(lhs);
+            let places: Vec<_> = parts.iter().map(|p| self.const_place(env, p)).collect();
+            let width = |p: &Option<ConstPlace>| p.as_ref().map_or(0, |p| total_width(&p.ty));
+            let total = places.iter().map(width).fold(0, u32::saturating_add);
+            let value = self.eval_to(env, rhs, &Ty::logic(total.max(1), false));
+            let (Some(bits), true) = (flatten(&value), places.iter().all(Option::is_some)) else {
+                return;
             };
-            Value::Logic(v)
+            let mut top = total;
+            for place in places.into_iter().flatten() {
+                let w = total_width(&place.ty);
+                top -= w;
+                write_place(env, &place, &bits.part_select(Some(i64::from(top)), w));
+            }
+            return;
+        }
+        let Some(place) = self.const_place(env, lhs) else {
+            return;
         };
-        set_var(env, &name, new);
+        let value = if op == Eq {
+            flatten(&self.eval_to(env, rhs, &place.ty))
+        } else {
+            read_place(env, &place).map(|old| {
+                let old = old.with_signed(place.ty.signed);
+                let shape = Shape {
+                    width: old.width().max(1),
+                    signed: place.ty.signed,
+                };
+                let r = self.eval_at(env, rhs, shape);
+                match op {
+                    PlusEq => old.add(&r),
+                    MinusEq => old.sub(&r),
+                    StarEq => old.mul(&r),
+                    SlashEq => old.div(&r),
+                    PercentEq => old.rem(&r),
+                    AmpEq => old.and(&r),
+                    PipeEq => old.or(&r),
+                    CaretEq => old.xor(&r),
+                    ShlEq => old.shl(&r),
+                    ShrEq => old.shr(&r),
+                    AShlEq => old.ashl(&r),
+                    _ => old.ashr(&r),
+                }
+            })
+        };
+        if let Some(bits) = value {
+            write_place(env, &place, &bits);
+        }
     }
 
     fn incdec(&mut self, env: &mut Env, e: &SyntaxNode) {
         let Some(target) = ast::exprs(e).into_iter().next() else {
             return;
         };
-        let Some(name) = ast::path_segments(&target).pop() else {
+        let Some(place) = self.const_place(env, &target) else {
             return;
         };
-        let Some(Sym::Const {
-            value: Value::Logic(v),
-            ..
-        }) = self.lookup(env, &name)
-        else {
+        let Some(v) = read_place(env, &place) else {
             return;
         };
         let one = LogicVec::from_u64(v.width(), 1, v.is_signed());
@@ -1553,7 +1583,7 @@ impl Elab<'_> {
         } else {
             v.sub(&one)
         };
-        set_var(env, &name, Value::Logic(new));
+        write_place(env, &place, &new);
     }
 
     /// Runs a step expression such as `i++` or `i = i + 1` on `env`'s
@@ -1602,15 +1632,20 @@ impl Elab<'_> {
                     Some(dt) => self.resolve_type(env, &dt),
                     None => Ty::logic(1, false),
                 };
+                let base = ty;
                 for d in ast::children(s, Declarator) {
                     let Some(name) = ast::name_of(&d) else {
                         continue;
                     };
+                    let mut ty = self.with_unpacked(env, &d, base.clone());
+                    let count = ty.unpacked_sizes();
+                    let count = count.iter().copied().fold(1, u32::saturating_mul);
+                    if count > MAX_LOCAL_ELEMENTS {
+                        ty = base.clone();
+                    }
                     let value = match ast::exprs(&d).into_iter().next() {
                         Some(init) => self.eval_to(env, &init, &ty),
-                        None if ty.is_real() => Value::Real(0.0),
-                        None if ty.is_string() => Value::Str(String::new()),
-                        None => Value::Logic(fit(&LogicVec::xs(ty.width().max(1)), &ty)),
+                        None => unset(&ty),
                     };
                     if let Some(f) = env.locals.last_mut() {
                         f.names.insert(
@@ -2016,6 +2051,111 @@ impl Elab<'_> {
 
 /// Element type selected by one index: the next unpacked dimension, or the
 /// next packed one.
+/// Bits of a variable of a constant function: those of a value of type `ty`
+/// from bit `lsb` of the variable.
+struct ConstPlace {
+    name: String,
+    lsb: u32,
+    ty: Ty,
+}
+
+/// Most elements of an array in a constant function: each read copies it.
+const MAX_LOCAL_ELEMENTS: u32 = 1 << 12;
+
+/// The value of a variable that has none yet: x, or 0 for a 2-state type.
+fn unset(ty: &Ty) -> Value {
+    if ty.unpacked.is_empty() {
+        return match ty {
+            t if t.is_real() => Value::Real(0.0),
+            t if t.is_string() => Value::Str(String::new()),
+            t => Value::Logic(fit(&LogicVec::xs(t.width().max(1)), t)),
+        };
+    }
+    let count = ty.unpacked_sizes().first().copied().unwrap_or(0);
+    let elem = unset(&select_elem(ty));
+    Value::Array((0..count).map(|_| elem.clone()).collect())
+}
+
+fn local<'e>(env: &'e Env, name: &str) -> Option<(&'e Value, &'e Rc<Ty>)> {
+    env.locals
+        .iter()
+        .rev()
+        .find_map(|f| match f.names.get(name) {
+            Some(Sym::Const { value, ty }) => Some((value, ty)),
+            _ => None,
+        })
+}
+
+/// Position in an array of `count` elements, the leftmost in the highest
+/// bits, of the one that holds bits `lsb..lsb + width`, and the first of
+/// those bits in it.
+fn element_at(count: usize, each: u32, lsb: u32, width: u32) -> Option<(usize, u32)> {
+    let (k, at) = (lsb.checked_div(each)?, lsb.checked_rem(each)?);
+    if at.checked_add(width)? > each {
+        return None;
+    }
+    Some((count.checked_sub(1)?.checked_sub(k as usize)?, at))
+}
+
+fn load(value: &Value, ty: &Ty, lsb: u32, width: u32) -> Option<LogicVec> {
+    if let Value::Array(items) = value {
+        let elem = select_elem(ty);
+        if let Some((i, at)) = element_at(items.len(), total_width(&elem), lsb, width) {
+            return load(items.get(i)?, &elem, at, width);
+        }
+    }
+    Some(flatten(value)?.part_select(Some(i64::from(lsb)), width))
+}
+
+fn store(value: &mut Value, ty: &Ty, lsb: u32, bits: &LogicVec) {
+    if let Value::Array(items) = value {
+        let elem = select_elem(ty);
+        let at = element_at(items.len(), total_width(&elem), lsb, bits.width());
+        if let Some((item, at)) = at.and_then(|(i, at)| Some((items.get_mut(i)?, at))) {
+            return store(item, &elem, at, bits);
+        }
+    }
+    let Some(mut all) = flatten(value) else {
+        return;
+    };
+    for k in 0..bits.width() {
+        let at = lsb.saturating_add(k);
+        if at < all.width() {
+            all.set(at, bits.get(k));
+        }
+    }
+    *value = unflatten(&all, ty);
+}
+
+fn read_place(env: &Env, place: &ConstPlace) -> Option<LogicVec> {
+    let (value, ty) = local(env, &place.name)?;
+    load(value, ty, place.lsb, total_width(&place.ty))
+}
+
+fn write_place(env: &mut Env, place: &ConstPlace, bits: &LogicVec) {
+    for f in env.locals.iter_mut().rev() {
+        if let Some(Sym::Const { value, ty }) = f.names.get_mut(&place.name) {
+            store(value, ty, place.lsb, bits);
+            return;
+        }
+    }
+}
+
+/// The value of type `ty` with these bits, the reverse of `flatten`.
+fn unflatten(bits: &LogicVec, ty: &Ty) -> Value {
+    if ty.unpacked.is_empty() {
+        return Value::Logic(bits.clone().with_signed(ty.signed));
+    }
+    let elem = select_elem(ty);
+    let width = total_width(&elem);
+    let count = ty.unpacked_sizes().first().copied().unwrap_or(0);
+    let item = |k: u32| {
+        let at = i64::from(count - 1 - k) * i64::from(width);
+        unflatten(&bits.part_select(Some(at), width), &elem)
+    };
+    Value::Array((0..count).map(item).collect())
+}
+
 pub(crate) fn select_elem(t: &Ty) -> Ty {
     let mut e = t.clone();
     e.name = None;
@@ -2027,7 +2167,7 @@ pub(crate) fn select_elem(t: &Ty) -> Ty {
         e.packed.remove(0);
         e.signed = false;
         e.enum_values.clear();
-        if e.packed.is_empty() {
+        if e.packed.is_empty() && e.members.is_empty() {
             return Ty::logic(e.elem_width, false);
         }
         return e;

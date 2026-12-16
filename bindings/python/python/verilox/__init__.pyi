@@ -192,10 +192,14 @@ class Latch:
 
 @final
 class WritePort:
+    """Writes the `width` bits from `lsb` up of the word at `address`."""
+
     clock: Optional[str]
     edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
     enables: list[str]
     address: str
+    lsb: int
+    width: int
     data: str
 
 @final

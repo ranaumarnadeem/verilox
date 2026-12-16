@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "break skips the later iterations, continue the rest of one, and the loop variable keeps its value"
+input_file: tests/fixtures/dataflow/loop_jumps.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.first, top.y
+top.b
+  comb input
+  read by top.y
+top.first
+  comb always_comb @6:3 <- (!((top.a[0] || top.a[1]) || top.a[2]) ? 3 : (!(top.a[0] || top.a[1]) ? 2 : (!top.a[0] ? 1 : 0)))[1:0]
+top.y
+  [0] comb always_comb @11:3 <- (!top.b[0] ? top.a[0] : 1'b0)
+  [1] comb always_comb @11:3 <- (!top.b[1] ? top.a[1] : 1'b0)
+  [2] comb always_comb @11:3 <- (!top.b[2] ? top.a[2] : 1'b0)
+-- cones --
+fan-out of top.a: top.first, top.y
+fan-out of top.b: top.y
+fan-in of top.first: top.a
+fan-in of top.y: top.a, top.b

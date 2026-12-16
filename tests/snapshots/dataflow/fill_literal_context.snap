@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "'1 and '0 take the width of their context, not one bit"
+input_file: tests/fixtures/dataflow/fill_literal_context.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.full, top.y0, top.y1, top.y2
+top.s
+  comb input
+  read by top.y0
+top.full
+  comb assign @6:10 <- (top.a == 4'b1111)
+top.y0
+  comb assign @7:10 <- (top.s ? 4'b1111 : top.a)
+top.y1
+  comb assign @8:10 <- (top.a ^ 4'b1111)
+top.y2
+  comb assign @9:10 <- (4'b1111 << top.a)
+-- cones --
+fan-out of top.a: top.full, top.y0, top.y1, top.y2
+fan-out of top.s: top.y0
+fan-in of top.full: top.a
+fan-in of top.y0: top.a, top.s
+fan-in of top.y1: top.a
+fan-in of top.y2: top.a

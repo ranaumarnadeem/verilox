@@ -24,6 +24,8 @@ dataflow memories[].writes[].address
 dataflow memories[].writes[].clock
 dataflow memories[].writes[].data
 dataflow memories[].writes[].enables
+dataflow memories[].writes[].lsb
+dataflow memories[].writes[].width
 dataflow registers
 dataflow registers[].async_reset
 dataflow registers[].async_reset.value

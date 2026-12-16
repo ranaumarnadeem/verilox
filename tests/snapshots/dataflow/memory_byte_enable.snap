@@ -1,0 +1,37 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: each write port of a memory has the bits of the word it writes
+input_file: tests/fixtures/dataflow/memory_byte_enable.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.be
+  comb input
+  read by top.mem
+top.addr
+  comb input
+  read by top.high, top.mem
+top.wdata
+  comb input
+  read by top.mem
+top.high
+  comb assign @16:10 <- top.mem[top.addr][15:8]
+top.mem
+  memory <- write(top.addr, top.wdata[7:0], top.be[0], top.addr, top.wdata[15:8], top.be[1])
+  read by top.high
+-- memories --
+top.mem: 16 x 16
+  write: clock posedge top.clk, enable top.be[0], address top.addr, data top.wdata[7:0]
+  write: clock posedge top.clk, enable top.be[1], address top.addr, data top.wdata[15:8]
+  read: address top.addr to top.high, asynchronous
+-- cones --
+fan-out of top.clk: top.mem
+fan-out of top.be: top.mem
+fan-out of top.addr: top.high, top.mem
+fan-out of top.wdata: top.mem
+fan-in of top.high: top.addr, top.mem

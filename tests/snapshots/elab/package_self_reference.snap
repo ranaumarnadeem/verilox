@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a package names its own items through its scope; every width is 2
+input_file: tests/fixtures/elab/package_self_reference.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: p::t
+  port output y: logic[1:0]
+  net a: p::t width 2
+  var y: logic[1:0] width 2
+-- specializations --
+top: 1

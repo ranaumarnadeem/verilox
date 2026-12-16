@@ -1,0 +1,25 @@
+{
+  "fixture": "elab/const_function_members",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "11",
+        "B": "52",
+        "C": "8'd165",
+        "D": "4",
+        "E": "9",
+        "R": "64'hb00000034"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

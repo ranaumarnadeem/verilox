@@ -122,6 +122,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 9.2 | Structured procedures | 1 |
 | 9.3 | Block statements | 1 |
 | 9.4 | Procedural timing controls | 1 |
+| 9.6 | Process execution control | 1 |
 | 10.3 | Continuous assignments | 1 |
 | 10.4 | Procedural assignments | 1 |
 | 10.9 | Assignment patterns | 1 |
@@ -433,6 +434,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-081 | `elab/recursive_body_parameter` | 23.10, 27.5 | 2 | recursion that ends by a parameter declared in the module body |
 | EL-082 | `elab/equal_instances` | 23.6, 27.4 | 2 | equal instances keep their own paths; hierarchical names reach into each |
 | EL-083 | `elab/unexpanded_modules` | VLX-ELAB | 2 | without expansion each module appears once for each parameter set |
+| EL-084 | `elab/package_self_reference` | 26.3, 20.8.1 | 2 | a package names its own items through its scope |
+| EL-085 | `elab/const_function_members` | 13.4.3, 7.2.1, 11.4.12 | 2 | a constant function assigns members, part selects, elements and concatenations of its variables |
 | EL-086 | `elab/macro_across_files` | 3.12.1, 22.5.1 | 2 | a macro of the first file is defined in the library after it |
 
 ### 8.5 Dataflow
@@ -482,6 +485,14 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-43 | `dataflow/pattern_array` | VLX-DATAFLOW, 10.9 | 3 | array patterns with defaults, index keys and replication |
 | DF-44 | `dataflow/local_bit_select` | VLX-DATAFLOW, 7.4.6, 9.3.4 | 3 | selects of a procedural local touch only their bits |
 | DF-45 | `dataflow/error_not_expanded` | VLX-DATAFLOW | 3 | dataflow of a design that is not expanded; E-NOT-EXPANDED |
+| DF-46 | `dataflow/select_after_index` | VLX-DATAFLOW, 7.4.5, 11.5.1 | 3 | a member or bit select after an index keeps both, whether the index is constant or not |
+| DF-47 | `dataflow/write_at_index` | VLX-DATAFLOW, 7.4.6, 10.4.1 | 3 | a combinational write at a run-time index changes every element the index can name |
+| DF-48 | `dataflow/memory_byte_enable` | VLX-DATAFLOW, 7.4.6, 11.5.1 | 3 | each write port of a memory has the bits of the word it writes |
+| DF-49 | `dataflow/fill_literal_context` | VLX-DATAFLOW, 5.7.1, 11.6.1 | 3 | '1 and '0 take the width of their context, not one bit |
+| DF-50 | `dataflow/loop_jumps` | VLX-DATAFLOW, 12.8 | 3 | break skips the later iterations, continue the rest of one, and the loop variable keeps its value |
+| DF-51 | `dataflow/disable_block` | VLX-DATAFLOW, 9.6.2 | 3 | disable of an enclosing block skips the rest of it |
+| DF-52 | `dataflow/case_inside_range` | VLX-DATAFLOW, 12.5.4, 11.4.13 | 3 | case inside with range labels compares with both bounds |
+| DF-53 | `dataflow/parameter_table` | VLX-DATAFLOW, 6.20, 11.5.1 | 3 | a run-time index into a parameter reads its value |
 
 ### 8.6 Codegen
 

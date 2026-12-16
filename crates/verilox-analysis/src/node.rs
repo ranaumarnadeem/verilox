@@ -31,6 +31,16 @@ pub enum Node {
         /// Number of bits.
         width: u32,
     },
+    /// Bits of a value at a position known only at run time.
+    #[non_exhaustive]
+    Select {
+        /// The value.
+        base: Box<Node>,
+        /// Position.
+        index: Box<Node>,
+        /// Number of bits.
+        width: u32,
+    },
     /// Operator, function call or concatenation applied to operands.
     #[non_exhaustive]
     Op {
@@ -82,6 +92,10 @@ impl Node {
         match self {
             Node::Const(_) | Node::Signal { .. } | Node::Hold => {}
             Node::Dynamic { index, .. } => index.visit(f),
+            Node::Select { base, index, .. } => {
+                base.visit(f);
+                index.visit(f);
+            }
             Node::Op { args, .. } | Node::Unknown(args) => {
                 for a in args {
                     a.visit(f);
@@ -127,7 +141,7 @@ impl Node {
             Node::Const(v) => (0..v.width()).any(|i| v.get(i) == verilox_const::Bit::Z),
             Node::Op { op, .. } if is_operator(op) => false,
             Node::Op { args, .. } | Node::Unknown(args) => args.iter().any(Node::has_z),
-            Node::Slice { base, .. } => base.has_z(),
+            Node::Slice { base, .. } | Node::Select { base, .. } => base.has_z(),
             Node::Mux {
                 then_value,
                 else_value,
@@ -151,6 +165,9 @@ impl Node {
             } => {
                 let base = name(*sig, 0, u32::MAX);
                 format!("{base}[{}]", index.text(name))
+            }
+            Node::Select { base, index, .. } => {
+                format!("{}[{}]", base.text(name), index.text(name))
             }
             Node::Op { op, args } => match (op.as_str(), args.as_slice()) {
                 ("{}", _) => {

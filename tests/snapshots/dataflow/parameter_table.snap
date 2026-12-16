@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a run-time index into a parameter reads its value
+input_file: tests/fixtures/dataflow/parameter_table.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.i
+  comb input
+  read by top.y, top.b
+top.y
+  comb assign @8:10 <- 32'd16909320[top.i]
+top.b
+  comb assign @9:10 <- 4'b110[top.i]
+-- cones --
+fan-out of top.i: top.y, top.b
+fan-in of top.y: top.i
+fan-in of top.b: top.i

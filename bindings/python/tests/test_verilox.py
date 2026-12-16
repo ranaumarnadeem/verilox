@@ -231,6 +231,11 @@ class Dataflow(unittest.TestCase):
         (r,) = m.reads
         self.assertEqual((r.address, r.target, r.synchronous), ("top.raddr", "top.rdata", False))
 
+    def test_memory_byte_enables(self):
+        d = verilox.compile([fixture("dataflow/memory_byte_enable.sv")], top=["top"])
+        (m,) = d.dataflow().memories()
+        self.assertEqual([(w.lsb, w.width, w.enables) for w in m.writes], [(0, 8, ["top.be[0]"]), (8, 8, ["top.be[1]"])])
+
     def test_latches(self):
         for name, intended in (("latch_inferred", False), ("always_latch_no_warning", True)):
             d = verilox.compile([fixture(f"dataflow/{name}.sv")], top=["top"])
