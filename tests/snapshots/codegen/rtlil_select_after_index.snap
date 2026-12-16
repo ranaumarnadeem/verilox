@@ -1,0 +1,92 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "member and bit selects after a run-time index, read and written"
+input_file: tests/fixtures/codegen/rtlil_select_after_index.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 16 input 1 \a
+  wire width 2 input 2 \i
+  wire width 2 input 3 \j
+  wire output 4 \y
+  wire width 16 output 5 \d
+  wire width 64 $mul$1_Y
+  wire width 4 $shiftx$2_Y
+  wire $shiftx$3_Y
+  wire width 64 $mul$4_Y
+  wire width 64 $add$5_Y
+  wire width 16 $6\d
+  wire width 16 $0\d
+  cell $mul $mul$1
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \i }
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000000100
+    connect \Y $mul$1_Y
+  end
+  cell $shiftx $shiftx$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 16
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B $mul$1_Y
+    connect \Y $shiftx$2_Y
+  end
+  cell $shiftx $shiftx$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 1
+    connect \A $shiftx$2_Y [2:0]
+    connect \B { 62'00000000000000000000000000000000000000000000000000000000000000 \j }
+    connect \Y $shiftx$3_Y
+  end
+  cell $mul $mul$4
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \i }
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000000100
+    connect \Y $mul$4_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$4_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000000011
+    connect \Y $add$5_Y
+  end
+  process $proc$7
+    assign $6\d \a
+    assign $0\d $6\d
+    switch $add$5_Y
+      case 64'0000000000000000000000000000000000000000000000000000000000000011
+        assign $6\d [3] 1'0
+      case 64'0000000000000000000000000000000000000000000000000000000000000111
+        assign $6\d [7] 1'0
+      case 64'0000000000000000000000000000000000000000000000000000000000001011
+        assign $6\d [11] 1'0
+      case 64'0000000000000000000000000000000000000000000000000000000000001111
+        assign $6\d [15] 1'0
+      case 
+    end
+    sync always
+      update \d $0\d
+  end
+  connect \y $shiftx$3_Y
+end

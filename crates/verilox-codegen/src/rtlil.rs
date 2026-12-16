@@ -3,6 +3,8 @@
 //! `read_rtlil`. Operators become cells at their context width (LRM 11.6),
 //! procedures become RTLIL processes for Yosys's `proc` passes.
 
+mod memory;
+
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
@@ -17,6 +19,10 @@ use verilox_elab::{
 use verilox_span::Span;
 
 use crate::elab_emit::specializations;
+use memory::Memory;
+
+/// Most bits the branches of one write at a run-time position may copy.
+const MAX_WRITE_BITS: u64 = 1 << 26;
 
 /// RTLIL text and the constructs it could not represent.
 #[derive(Clone, Debug)]
@@ -130,7 +136,7 @@ impl Hier {
                 let port_of = |k: usize| -> String {
                     let mut parts: Vec<&str> = chain[k + 1..]
                         .iter()
-                        .map(|&i| design[i].name.as_str())
+                        .map(|&i| relative_path(design, i))
                         .collect();
                     parts.push(&s.name);
                     parts.join(".")
@@ -139,7 +145,7 @@ impl Hier {
                     let Some(spec) = names.get(&id) else { continue };
                     let from = chain
                         .get(k + 1)
-                        .map(|&c| (design[c].name.clone(), port_of(k + 1)));
+                        .map(|&c| (relative_path(design, c).to_string(), port_of(k + 1)));
                     let ports = hier.ports.entry(spec.clone()).or_default();
                     let name = port_of(k);
                     if !ports.iter().any(|p| p.name == name) {
@@ -151,13 +157,14 @@ impl Hier {
                         });
                     }
                 }
-                let wire = format!("{}.{}", design[chain[0]].name, port_of(0));
+                let child = relative_path(design, chain[0]);
+                let wire = format!("{child}.{}", port_of(0));
                 hier.reads.entry(reader).or_default().insert(
                     sig,
                     HierRead {
                         wire,
                         width,
-                        child: design[chain[0]].name.clone(),
+                        child: child.to_string(),
                         port: port_of(0),
                     },
                 );
@@ -165,6 +172,16 @@ impl Hier {
         }
         hier
     }
+}
+
+/// Path of an instance within the module that contains it, with the generate
+/// blocks on the way: `g[0].u`.
+fn relative_path(design: &Design, id: InstanceId) -> &str {
+    let inst = &design[id];
+    inst.parent
+        .and_then(|p| inst.path.strip_prefix(design[p].path.as_str()))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .unwrap_or(&inst.name)
 }
 
 fn stmt_exprs(s: &Stmt, f: &mut impl FnMut(&Expr)) {
@@ -269,6 +286,15 @@ fn fit(mut s: Sig, width: u32, signed: bool) -> Sig {
     s
 }
 
+/// `s` without the zeros a cell adds back by itself. Yosys finds a reset in
+/// `rst == 0` only when the signal is the whole operand.
+fn trim(mut s: Sig) -> Sig {
+    while s.len() > 1 && s.last() == Some(&ZERO) {
+        s.pop();
+    }
+    s
+}
+
 fn ident(name: &str) -> String {
     let name = name.strip_prefix('\\').unwrap_or(name);
     let clean: String = name
@@ -314,19 +340,81 @@ struct Place {
     width: u32,
 }
 
-/// A write at a position known only at run time.
+/// A write at a position known only at run time: bit `offset`, one of
+/// `first`, `first + step` and so on.
 struct Dyn {
     wire: u32,
     offset: Sig,
     width: u32,
-    stride: i64,
-    bias: i64,
+    first: i64,
+    step: i64,
+}
+
+/// A write to `width` bits of a memory word, from bit `lsb` plus `offset`.
+struct Word {
+    memory: Memory,
+    address: Sig,
+    lsb: i64,
+    offset: Option<Sig>,
+    width: u32,
 }
 
 enum Target {
     Bits(Place),
     Dynamic(Dyn),
+    Word(Word),
     None(u32),
+}
+
+/// A target or value behind selects: bits of `root` from `bias` plus
+/// `stride * index` for every index.
+struct Reach<'e> {
+    root: &'e Expr,
+    runs: Vec<(&'e Expr, i64)>,
+    bias: i64,
+}
+
+fn reach(e: &Expr) -> Reach<'_> {
+    match &e.kind {
+        ExprKind::Slice { base, lsb, .. } => {
+            let mut r = reach(base);
+            r.bias += i64::from(*lsb);
+            r
+        }
+        ExprKind::Select {
+            base,
+            index,
+            stride,
+            bias,
+            ..
+        } => {
+            let mut r = reach(base);
+            r.runs.push((index, *stride));
+            r.bias += bias;
+            r
+        }
+        _ => Reach {
+            root: e,
+            runs: Vec::new(),
+            bias: 0,
+        },
+    }
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        a.saturating_abs()
+    } else {
+        gcd(b, a % b)
+    }
+}
+
+/// A `memwr` of the current process.
+struct MemoryWrite {
+    memory: String,
+    address: Sig,
+    data: Sig,
+    enable: Sig,
 }
 
 enum Sync {
@@ -351,7 +439,10 @@ struct Module<'a> {
     names: &'a HashMap<InstanceId, String>,
     wires: Vec<Wire>,
     taken: HashMap<String, u32>,
-    signal_wire: Vec<u32>,
+    /// Wire of each signal, or `None` for a memory.
+    signal_wire: Vec<Option<u32>>,
+    memories: HashMap<SignalId, Memory>,
+    memory_writes: Vec<MemoryWrite>,
     locals: HashMap<String, u32>,
     cells: String,
     procs: String,
@@ -387,6 +478,8 @@ impl<'a> Module<'a> {
             wires: Vec::new(),
             taken: HashMap::new(),
             signal_wire: Vec::new(),
+            memories: HashMap::new(),
+            memory_writes: Vec::new(),
             locals: HashMap::new(),
             cells: String::new(),
             procs: String::new(),
@@ -449,13 +542,29 @@ impl<'a> Module<'a> {
 
     fn build(&mut self) {
         let inst = self.inst;
-        for s in &inst.signals {
+        let hier = self.hier;
+        let ports = self
+            .names
+            .get(&self.id)
+            .and_then(|n| hier.ports.get(n))
+            .map_or(&[][..], Vec::as_slice);
+        let shared: Vec<usize> = ports
+            .iter()
+            .filter(|p| p.from.is_none())
+            .map(|p| p.signal)
+            .collect();
+        self.memories = memory::memories(self.design, self.id, &shared);
+        for (i, s) in inst.signals.iter().enumerate() {
+            if self.memories.contains_key(&SignalId::new(self.id, i)) {
+                self.signal_wire.push(None);
+                continue;
+            }
             let w = self.add_wire(
                 ident(&s.name),
                 total_width(s),
                 s.ty.signed && s.ty.unpacked.is_empty(),
             );
-            self.signal_wire.push(w);
+            self.signal_wire.push(Some(w));
         }
         for (k, p) in inst.ports.iter().enumerate() {
             let dir = match p.direction {
@@ -467,25 +576,18 @@ impl<'a> Module<'a> {
                     continue;
                 }
             };
-            match inst.signals.iter().position(|s| s.name == p.name) {
-                Some(i) => {
-                    let w = self.signal_wire[i] as usize;
-                    self.wires[w].port = Some((dir, k + 1));
-                }
+            let index = inst.signals.iter().position(|s| s.name == p.name);
+            match index.and_then(|i| self.signal_wire[i]) {
+                Some(w) => self.wires[w as usize].port = Some((dir, k + 1)),
                 None => self.unsupported(p.span, &format!("port '{}'", p.name)),
             }
         }
-        let hier = self.hier;
-        let ports = self
-            .names
-            .get(&self.id)
-            .and_then(|n| hier.ports.get(n))
-            .map_or(&[][..], Vec::as_slice);
         let mut index = inst.ports.len();
         for hp in ports {
-            let wire = match &hp.from {
-                None => self.signal_wire[hp.signal],
-                Some(_) => self.add_wire(ident(&hp.name), hp.width, false),
+            let own = self.signal_wire.get(hp.signal).copied().flatten();
+            let wire = match (&hp.from, own) {
+                (None, Some(w)) => w,
+                _ => self.add_wire(ident(&hp.name), hp.width, false),
             };
             match self.wires[wire as usize].port {
                 None => {
@@ -528,6 +630,11 @@ impl<'a> Module<'a> {
                 out.push_str(" signed");
             }
             let _ = writeln!(out, " {}", w.name);
+        }
+        let mut memories: Vec<(&SignalId, &Memory)> = self.memories.iter().collect();
+        memories.sort_by_key(|(s, _)| **s);
+        for (_, m) in memories {
+            let _ = writeln!(out, "  memory width {} size {} {}", m.word, m.size, m.name);
         }
         out.push_str(&self.cells);
         out.push_str(&self.procs);
@@ -663,7 +770,7 @@ impl<'a> Module<'a> {
 
     fn signal_wire(&mut self, sig: SignalId, span: Span) -> Option<u32> {
         if sig.instance() == self.id {
-            return self.signal_wire.get(sig.index()).copied();
+            return self.signal_wire.get(sig.index()).copied().flatten();
         }
         if let Some(&w) = self.hier_wires.get(&sig) {
             return Some(w);
@@ -715,6 +822,75 @@ impl<'a> Module<'a> {
         }
     }
 
+    /// Bit offset `bias` plus `stride * index` for every index.
+    fn offsets(&mut self, runs: &[(&Expr, i64)], bias: i64) -> Sig {
+        let Some(((index, stride), rest)) = runs.split_first() else {
+            return int_sig(bias, 64);
+        };
+        let mut sum = self.offset(index, *stride, bias);
+        for (index, stride) in rest {
+            let next = self.offset(index, *stride, 0);
+            sum = self.binary("$add", &sum, &next, (true, true), 64);
+        }
+        sum
+    }
+
+    /// The address of a memory word at a run-time index, wide enough that
+    /// an index outside the memory stays outside.
+    fn address(&mut self, m: &Memory, index: &Expr, stride: i64, bias: i64) -> Sig {
+        let (start, step) = m.address(stride, bias);
+        let i = self.expr(index, index.width, index.signed);
+        if (start, step) == (0, 1) {
+            return i;
+        }
+        let bits = |v: i64| 64 - v.unsigned_abs().leading_zeros();
+        let width = (index.width + bits(step))
+            .max(bits(start))
+            .max(32 - m.size.leading_zeros());
+        let width = (width + 2).min(64);
+        let i = fit(i, width, index.signed);
+        let signed = (true, true);
+        let scaled = match step {
+            1 => i,
+            _ => self.binary("$mul", &i, &int_sig(step, width), signed, width),
+        };
+        match start {
+            0 => scaled,
+            _ => self.binary("$add", &scaled, &int_sig(start, width), signed, width),
+        }
+    }
+
+    fn memory_read(&mut self, m: &Memory, address: &Sig) -> Sig {
+        let n = self.fresh();
+        let name = format!("$memrd{}${n}", m.name);
+        let out = self.temp(&format!("{name}_DATA"), m.word);
+        let mut text = format!("  cell $memrd {name}\n");
+        let _ = writeln!(text, "    parameter \\MEMID {:?}", m.name);
+        let params = [
+            ("ABITS", address.len() as u32),
+            ("WIDTH", m.word),
+            ("CLK_ENABLE", 0),
+            ("CLK_POLARITY", 0),
+            ("TRANSPARENT", 0),
+        ];
+        for (k, v) in params {
+            let _ = writeln!(text, "    parameter \\{k} {v}");
+        }
+        let unused = vec![X];
+        let ports = [
+            ("CLK", &unused),
+            ("EN", &unused),
+            ("ADDR", address),
+            ("DATA", &out),
+        ];
+        for (p, s) in ports {
+            let _ = writeln!(text, "    connect \\{p} {}", self.text(s));
+        }
+        text.push_str("  end\n");
+        self.cells.push_str(&text);
+        out
+    }
+
     /// `e` evaluated in a context of `width` bits and signedness `signed`
     /// (LRM 11.8.2); exactly `width` bits.
     fn expr(&mut self, e: &Expr, width: u32, signed: bool) -> Sig {
@@ -727,9 +903,18 @@ impl<'a> Module<'a> {
         use BinaryOp as Bo;
         let v = match &e.kind {
             ExprKind::Const(v) => konst(&v.clone().with_signed(signed).resize(ctx.max(1))),
-            ExprKind::Signal { signal, lsb, .. } => match self.signal_wire(*signal, e.span) {
-                Some(w) => self.read(w, *lsb, e.width),
-                None => vec![X; e.width as usize],
+            ExprKind::Signal { signal, lsb, .. } => match self.memories.get(signal).cloned() {
+                Some(m) => {
+                    let (at, _) = m.address(0, i64::from(lsb - lsb % m.word));
+                    let bits = 32 - (m.size - 1).leading_zeros();
+                    let word = self.memory_read(&m, &int_sig(at, bits.max(1)));
+                    let from = (lsb % m.word) as usize;
+                    word[from..from + e.width as usize].to_vec()
+                }
+                None => match self.signal_wire(*signal, e.span) {
+                    Some(w) => self.read(w, *lsb, e.width),
+                    None => vec![X; e.width as usize],
+                },
             },
             ExprKind::Dynamic {
                 signal,
@@ -737,14 +922,36 @@ impl<'a> Module<'a> {
                 stride,
                 bias,
                 ..
-            } => match self.signal_wire(*signal, e.span) {
-                Some(w) => {
-                    let whole = self.read(w, 0, self.wires[w as usize].width);
-                    let off = self.offset(index, *stride, *bias);
-                    self.binary("$shiftx", &whole, &off, (false, true), e.width)
+            } => match self.memories.get(signal).cloned() {
+                Some(m) => {
+                    let address = self.address(&m, index, *stride, *bias);
+                    self.memory_read(&m, &address)
                 }
-                None => vec![X; e.width as usize],
+                None => match self.signal_wire(*signal, e.span) {
+                    Some(w) => {
+                        let whole = self.read(w, 0, self.wires[w as usize].width);
+                        let off = self.offset(index, *stride, *bias);
+                        self.binary("$shiftx", &whole, &off, (false, true), e.width)
+                    }
+                    None => vec![X; e.width as usize],
+                },
             },
+            ExprKind::Slice { base, lsb, .. } => {
+                let v = own(self, base);
+                let bit = |k: u32| v.get(k as usize).copied().unwrap_or(X);
+                (0..e.width).map(|k| bit(lsb.saturating_add(k))).collect()
+            }
+            ExprKind::Select {
+                base,
+                index,
+                stride,
+                bias,
+                ..
+            } => {
+                let v = own(self, base);
+                let off = self.offset(index, *stride, *bias);
+                self.binary("$shiftx", &v, &off, (false, true), e.width)
+            }
             ExprKind::Local(name) => {
                 let w = self.local(name, e.width);
                 self.read(w, 0, e.width)
@@ -825,8 +1032,11 @@ impl<'a> Module<'a> {
                 Bo::Eq | Bo::Ne | Bo::CaseEq | Bo::CaseNe | Bo::Lt | Bo::Le | Bo::Gt | Bo::Ge => {
                     let w = a.width.max(b.width);
                     let s = a.signed && b.signed;
-                    let x = self.expr(a, w, s);
-                    let y = self.expr(b, w, s);
+                    let mut x = self.expr(a, w, s);
+                    let mut y = self.expr(b, w, s);
+                    if !s {
+                        (x, y) = (trim(x), trim(y));
+                    }
                     let ty = match op {
                         Bo::Eq => "$eq",
                         Bo::Ne => "$ne",
@@ -955,25 +1165,10 @@ impl<'a> Module<'a> {
                 }),
                 None => Target::None(e.width),
             },
-            ExprKind::Dynamic {
-                signal,
-                index,
-                stride,
-                bias,
-                ..
-            } => match self.signal_wire(*signal, e.span) {
-                Some(wire) => {
-                    let offset = self.offset(index, *stride, *bias);
-                    Target::Dynamic(Dyn {
-                        wire,
-                        offset,
-                        width: e.width,
-                        stride: *stride,
-                        bias: *bias,
-                    })
-                }
-                None => Target::None(e.width),
-            },
+            ExprKind::Dynamic { .. } | ExprKind::Slice { .. } | ExprKind::Select { .. } => {
+                self.run_time_target(e)
+            }
+            ExprKind::Const(_) => Target::None(e.width),
             ExprKind::Local(name) => Target::Bits(Place {
                 wire: self.local(name, e.width),
                 lsb: 0,
@@ -991,11 +1186,107 @@ impl<'a> Module<'a> {
         }
     }
 
+    fn run_time_target(&mut self, e: &Expr) -> Target {
+        let Reach {
+            root,
+            mut runs,
+            mut bias,
+        } = reach(e);
+        let wire = match &root.kind {
+            ExprKind::Dynamic {
+                signal,
+                index,
+                stride,
+                bias: start,
+                ..
+            } => {
+                if let Some(memory) = self.memories.get(signal).cloned() {
+                    let address = self.address(&memory, index, *stride, *start);
+                    let offset = (!runs.is_empty()).then(|| self.offsets(&runs, bias));
+                    return Target::Word(Word {
+                        memory,
+                        address,
+                        lsb: bias,
+                        offset,
+                        width: e.width,
+                    });
+                }
+                runs.insert(0, (index, *stride));
+                bias += start;
+                self.signal_wire(*signal, e.span)
+            }
+            ExprKind::Signal { signal, lsb, .. } => {
+                bias += i64::from(*lsb);
+                self.signal_wire(*signal, e.span)
+            }
+            ExprKind::Local(name) => Some(self.local(name, root.width)),
+            ExprKind::LocalBits { name, lsb, .. } => {
+                bias += i64::from(*lsb);
+                Some(self.local(name, lsb.saturating_add(root.width)))
+            }
+            ExprKind::Const(_) => None,
+            _ => {
+                self.unsupported(e.span, "this assignment target");
+                None
+            }
+        };
+        let Some(wire) = wire else {
+            return Target::None(e.width);
+        };
+        if runs.is_empty() {
+            return Target::Bits(Place {
+                wire,
+                lsb: u32::try_from(bias).unwrap_or(0),
+                width: e.width,
+            });
+        }
+        let step = runs.iter().fold(0, |g, r| gcd(g, r.1)).max(1);
+        let offset = self.offsets(&runs, bias);
+        Target::Dynamic(Dyn {
+            wire,
+            offset,
+            width: e.width,
+            first: bias.rem_euclid(step),
+            step,
+        })
+    }
+
     fn target_width(t: &Target) -> u32 {
         match t {
             Target::Bits(p) => p.width,
-            Target::Dynamic(Dyn { width, .. }) | Target::None(width) => *width,
+            Target::Dynamic(Dyn { width, .. })
+            | Target::Word(Word { width, .. })
+            | Target::None(width) => *width,
         }
+    }
+
+    /// Yosys's frontend writes a memory the same way: address, data and
+    /// enable take their values on the path of the assignment, and the clock
+    /// rule of the process does the write.
+    fn memory_write(&mut self, w: Word, value: Sig, case: &mut Case) {
+        let word = w.memory.word;
+        let n = self.fresh();
+        let name = format!("$memwr{}${n}", w.memory.name);
+        let mask = vec![ONE; value.len()];
+        let mut placed = |v: Sig| match &w.offset {
+            Some(off) => self.binary("$shl", &fit(v, word, false), off, (false, false), word),
+            None => {
+                let mut bits = vec![ZERO; usize::try_from(w.lsb).unwrap_or(0)];
+                bits.extend(v);
+                fit(bits, word, false)
+            }
+        };
+        let (data, mask) = (placed(value), placed(mask));
+        let write = MemoryWrite {
+            memory: w.memory.name.clone(),
+            address: self.temp(&format!("{name}_ADDR"), w.address.len() as u32),
+            data: self.temp(&format!("{name}_DATA"), word),
+            enable: self.temp(&format!("{name}_EN"), word),
+        };
+        case.actions.push((write.address.clone(), w.address));
+        case.actions.push((write.data.clone(), data));
+        case.actions.push((write.enable.clone(), mask));
+        self.memory_writes.push(write);
     }
 
     fn process(&mut self, p: &Process) {
@@ -1037,8 +1328,17 @@ impl<'a> Module<'a> {
         self.nba.clear();
         self.locals.clear();
         self.assigned.clear();
+        self.memory_writes.clear();
         let mut root = Case::default();
         self.stmt(&p.body, &mut root);
+        let idle = self.memory_writes.iter().flat_map(|w| {
+            [
+                (w.address.clone(), vec![X; w.address.len()]),
+                (w.data.clone(), vec![X; w.data.len()]),
+                (w.enable.clone(), vec![ZERO; w.enable.len()]),
+            ]
+        });
+        root.actions.splice(0..0, idle);
         let local_wires: BTreeSet<u32> = self.locals.values().copied().collect();
         let mut targets: Vec<(u32, Vec<u32>)> = self
             .assigned
@@ -1091,6 +1391,9 @@ impl<'a> Module<'a> {
             for (dst, src) in updates {
                 let _ = writeln!(text, "      update {} {}", self.text(dst), self.text(src));
             }
+            if matches!(sync, Sync::Edges(_)) {
+                self.memory_write_text(text);
+            }
         };
         match sync {
             Sync::Always => rule(&mut text, "sync always".into()),
@@ -1104,6 +1407,27 @@ impl<'a> Module<'a> {
         }
         text.push_str("  end\n");
         self.procs.push_str(&text);
+    }
+
+    /// The last operand of `memwr` has a bit for every earlier write of the
+    /// rule, set when this one wins over it: the later of two nonblocking
+    /// assignments does (LRM 10.4.2).
+    fn memory_write_text(&self, text: &mut String) {
+        for (k, w) in self.memory_writes.iter().enumerate() {
+            let earlier = self.memory_writes[..k].iter().rev();
+            let wins: String = earlier
+                .map(|e| if e.memory == w.memory { '1' } else { '0' })
+                .collect();
+            let wins = if k == 0 { "x" } else { &wins };
+            let _ = writeln!(
+                text,
+                "      memwr {} {} {} {} {k}'{wins}",
+                w.memory,
+                self.text(&w.address),
+                self.text(&w.data),
+                self.text(&w.enable),
+            );
+        }
     }
 
     /// A user function call, inlined as a combinational process that drives
@@ -1206,7 +1530,7 @@ impl<'a> Module<'a> {
                                 (p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)).collect();
                             self.connects.push((dst, part));
                         }
-                        Target::Dynamic(_) => {
+                        Target::Dynamic(_) | Target::Word(_) => {
                             self.unsupported(span, "a continuous assignment to a variable select")
                         }
                         Target::None(_) => {}
@@ -1272,6 +1596,7 @@ impl<'a> Module<'a> {
                     match t {
                         Target::Bits(p) => self.put(p, part, *blocking),
                         Target::Dynamic(d) => self.dynamic_write(d, part, *blocking, *span, case),
+                        Target::Word(w) => self.memory_write(w, part, case),
                         Target::None(_) => {}
                     }
                 }
@@ -1410,14 +1735,17 @@ impl<'a> Module<'a> {
             wire,
             offset,
             width,
-            stride,
-            bias,
+            first,
+            step,
         } = d;
         let total = i64::from(self.wires[wire as usize].width);
-        let step = stride.unsigned_abs().max(1) as i64;
-        let first = bias.rem_euclid(step);
         let count = (total - i64::from(width) - first).div_euclid(step) + 1;
-        if count > 1 << 16 {
+        if count
+            .max(0)
+            .unsigned_abs()
+            .saturating_mul(total.unsigned_abs())
+            > MAX_WRITE_BITS
+        {
             self.unsupported(span, "a write at a variable position in a signal this wide");
             return;
         }
@@ -1465,15 +1793,16 @@ impl<'a> Module<'a> {
         match s {
             Stmt::Assign { lhs, blocking, .. } => {
                 for e in lhs {
-                    let wire = match &e.kind {
+                    let root = reach(e).root;
+                    let wire = match &root.kind {
                         ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. }
                             if signal.instance() == self.id =>
                         {
-                            self.signal_wire.get(signal.index()).copied()
+                            self.signal_wire.get(signal.index()).copied().flatten()
                         }
-                        ExprKind::Local(name) => Some(self.local(name, e.width)),
+                        ExprKind::Local(name) => Some(self.local(name, root.width)),
                         ExprKind::LocalBits { name, lsb, .. } => {
-                            Some(self.local(name, lsb.saturating_add(e.width)))
+                            Some(self.local(name, lsb.saturating_add(root.width)))
                         }
                         _ => None,
                     };
@@ -1618,7 +1947,8 @@ impl<'a> Module<'a> {
                 None => return,
             },
         };
-        let mut text = format!("  cell {ty} {}\n", ident(&c.name));
+        let name = relative_path(self.design, child);
+        let mut text = format!("  cell {ty} {}\n", ident(name));
         if c.kind == InstanceKind::Blackbox {
             for p in c.params.iter().filter(|p| !p.local) {
                 let value = match &p.value {
@@ -1672,7 +2002,7 @@ impl<'a> Module<'a> {
                 self.text(&sig)
             );
         }
-        for (port, bits) in self.extra.get(&c.name).into_iter().flatten() {
+        for (port, bits) in self.extra.get(name).into_iter().flatten() {
             let _ = writeln!(text, "    connect {} {}", ident(port), self.text(bits));
         }
         text.push_str("  end\n");

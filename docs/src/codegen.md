@@ -43,8 +43,10 @@ yosys -p "read_rtlil top.il; synth -top top"
 Each operator becomes one Yosys cell at the width and signedness the LRM's
 expression rules give it, procedures become RTLIL processes for Yosys's
 `proc` passes, `unique` and `priority` cases carry `parallel_case` and
-`full_case`, and every specialization is one module. Unpacked arrays are
-written as plain vectors, so Yosys does not infer memories from them.
+`full_case`, and every specialization is one module. An unpacked array is
+written as a memory when nonblocking assignments of processes with one clock
+edge write it at a run-time index, whole words or parts of them, and
+everything that reads it reads one word. Other arrays are plain vectors.
 
 Function calls are inlined, each as a process driving the result. A read
 of a signal in an instance below becomes an output port on every module

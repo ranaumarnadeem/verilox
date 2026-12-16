@@ -74,20 +74,20 @@ module \top
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
     parameter \A_WIDTH 2
-    parameter \B_WIDTH 2
+    parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
     connect \A $fn1\m
-    connect \B 2'00
+    connect \B 1'0
     connect \Y $eq$2_Y
   end
   cell $eq $eq$7
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
     parameter \A_WIDTH 2
-    parameter \B_WIDTH 2
+    parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
     connect \A $fn1\m
-    connect \B 2'01
+    connect \B 1'1
     connect \Y $eq$7_Y
   end
   cell $xor $xor$11
@@ -121,20 +121,20 @@ module \top
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
     parameter \A_WIDTH 2
-    parameter \B_WIDTH 2
+    parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
     connect \A $fn17\m
-    connect \B 2'00
+    connect \B 1'0
     connect \Y $eq$18_Y
   end
   cell $eq $eq$23
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
     parameter \A_WIDTH 2
-    parameter \B_WIDTH 2
+    parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
     connect \A $fn17\m
-    connect \B 2'01
+    connect \B 1'1
     connect \Y $eq$23_Y
   end
   cell $xor $xor$27

@@ -1,0 +1,43 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a reset compared with 0 stays a comparison of the reset alone, which Yosys recognizes"
+input_file: tests/fixtures/codegen/rtlil_reset_comparison.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \rst_n
+  wire input 3 \d
+  wire output 4 \q
+  wire $eq$1_Y
+  wire $2\q
+  wire $0\q
+  cell $eq $eq$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \rst_n
+    connect \B 1'0
+    connect \Y $eq$1_Y
+  end
+  process $proc$3
+    assign $2\q \q
+    assign $0\q $2\q
+    switch $eq$1_Y
+      case 1'1
+        assign $2\q 1'0
+      case 
+        assign $2\q \d
+    end
+    sync posedge \clk
+      update \q $0\q
+    sync negedge \rst_n
+      update \q $0\q
+  end
+end

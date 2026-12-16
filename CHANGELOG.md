@@ -22,8 +22,8 @@ First release, as a Rust crate and a Python package.
   latches, combinational loops, undriven and unused signals.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
-- Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys and
-  JSON.
+- Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with
+  memories, and JSON.
 - `Rewriter`: renames, port changes and insertions that keep the rest of
   the source file byte for byte.
 - Python bindings with type stubs, for CPython 3.10 and newer.

@@ -1,0 +1,60 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a loop bounded by an argument unrolls for a call with a constant
+input_file: tests/fixtures/codegen/rtlil_function_bound.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire output 2 \y
+  wire width 4 $fn1\x
+  wire width 32 signed $fn1\n
+  wire $fn1\any
+  wire $fn1\$done
+  wire $or$2_Y
+  wire $or$3_Y
+  wire $or$4_Y
+  wire $0$fn1\any
+  cell $or $or$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B $fn1\x [0]
+    connect \Y $or$2_Y
+  end
+  cell $or $or$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $or$2_Y
+    connect \B $fn1\x [1]
+    connect \Y $or$3_Y
+  end
+  cell $or $or$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $or$3_Y
+    connect \B $fn1\x [2]
+    connect \Y $or$4_Y
+  end
+  process $proc$5
+    assign $0$fn1\any $or$4_Y
+    sync always
+      update $fn1\any $0$fn1\any
+  end
+  connect $fn1\x \a
+  connect $fn1\n 32'00000000000000000000000000000011
+  connect \y $fn1\any
+end

@@ -514,8 +514,13 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-14 | `codegen/rtlil_operators` | VLX-RTLIL, 11.6.1, 11.8.2 | 3 | operator cells at context width and signedness |
 | CG-15 | `codegen/rtlil_blocking` | VLX-RTLIL, 10.4.1, 12.4, 12.5 | 3 | blocking temporaries through if and case |
 | CG-16 | `codegen/rtlil_register` | VLX-RTLIL, 9.4.2, 12.5.3 | 3 | async reset sync rules; unique case undefined default |
-| CG-17 | `codegen/rtlil_memory` | VLX-RTLIL, 7.4.6, 11.5.1 | 3 | variable-index writes and reads |
+| CG-17 | `codegen/rtlil_memory` | VLX-RTLIL, 7.4.6, 11.5.1 | 3 | an array written and read at a variable index is a memory |
 | CG-18 | `codegen/rtlil_hierarchy` | VLX-RTLIL, 23.3.2, 23.10 | 3 | specializations as modules, instances as cells |
 | CG-19 | `codegen/rtlil_hierarchical_read` | VLX-RTLIL, 23.6 | 3 | downward reference through output ports |
 | CG-20 | `codegen/rtlil_function` | VLX-RTLIL, 13.4, 13.4.1 | 3 | function calls inlined; return guards later statements |
 | CG-21 | `codegen/rtlil_error_upward_reference` | VLX-RTLIL, 23.6 | 3 | reference up the hierarchy; E-RTLIL-UNSUPPORTED |
+| CG-22 | `codegen/rtlil_select_after_index` | VLX-RTLIL, 7.4.5, 11.5.1 | 3 | member and bit selects after a run-time index, read and written |
+| CG-23 | `codegen/rtlil_memory_write_mask` | VLX-RTLIL, 7.4.6, 10.4.2 | 3 | a memory with two ports, one writing part of a word |
+| CG-24 | `codegen/rtlil_generate_instances` | VLX-RTLIL, 27.4, 23.6 | 3 | instances of a generate loop become cells with different names |
+| CG-25 | `codegen/rtlil_reset_comparison` | VLX-RTLIL, 9.4.2, 11.4.5 | 3 | a reset compared with 0 stays a comparison of the reset alone, which Yosys recognizes |
+| CG-26 | `codegen/rtlil_function_bound` | VLX-RTLIL, 13.4, 12.7.1 | 3 | a loop bounded by an argument unrolls for a call with a constant |

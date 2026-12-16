@@ -1,5 +1,5 @@
 // @test: codegen
-// @desc: a write at a variable index becomes one case per element, a read a shift
+// @desc: an array written and read at a variable index is a memory; a bit select at one is a shift
 // @lrm: VLX-RTLIL, 7.4.6, 11.5.1
 // @top: top
 module top (

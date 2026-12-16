@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: instances of a generate loop become cells with different names
+input_file: tests/fixtures/codegen/rtlil_generate_instances.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 input 1 \a
+  wire width 2 output 2 \y
+  cell \inv \bits[0].u
+    connect \a \a [0]
+    connect \y \y [0]
+  end
+  cell \inv \bits[1].u
+    connect \a \a [1]
+    connect \y \y [1]
+  end
+end
+module \inv
+  wire input 1 \a
+  wire output 2 \y
+  wire $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  connect \y $not$1_Y
+end

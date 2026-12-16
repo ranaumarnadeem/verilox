@@ -5,7 +5,9 @@
 # Verilog, normalized or elaborated, or the RTLIL of `emit --rtlil`.
 #
 # Usage: scripts/equiv.sh <file.v> <top> [normalized|elaborated|rtlil]
-# Env:   VERILOX (default target/release/verilox), YOSYS (default yosys)
+# Env:   VERILOX (default target/release/verilox), YOSYS (default yosys),
+#        SLANG_PLUGIN: yosys-slang's slang.so, to read the source with slang
+#        where Yosys cannot
 set -euo pipefail
 
 usage="usage: equiv.sh <file.v> <top> [normalized|elaborated|rtlil]"
@@ -36,7 +38,14 @@ prepare() {
   echo "rename $top $2; design -stash $2;"
 }
 
-script="$(prepare "read_verilog -sv $file" gold) $(prepare "$gate" gate)
+gold="read_verilog -sv $file"
+plugin=()
+if [ -n "${SLANG_PLUGIN:-}" ]; then
+  gold="read_slang $file --top $top"
+  plugin=(-m "$SLANG_PLUGIN")
+fi
+
+script="$(prepare "$gold" gold) $(prepare "$gate" gate)
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
 equiv_make gold gate equiv
@@ -45,7 +54,7 @@ equiv_simple -seq 2
 equiv_induct -seq 2
 equiv_status -assert"
 
-if "$yosys" -q -l "$work/yosys.log" -p "$script" >/dev/null; then
+if "$yosys" "${plugin[@]}" -q -l "$work/yosys.log" -p "$script" >/dev/null; then
   echo "equivalent: $file ($mode)"
 else
   grep -E "unproven|ERROR" "$work/yosys.log" | head -20 >&2
