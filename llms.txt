@@ -1,0 +1,30 @@
+# verilox
+
+> verilox is an open-source Verilog and SystemVerilog parser, elaborator and dataflow analyzer for Python and Rust, under the Apache-2.0 license. It is a modern alternative to Pyverilog that reads SystemVerilog and needs no external tools.
+
+verilox turns synthesizable RTL or a gate-level netlist into a design that code can query: module hierarchy, resolved parameters, signal widths, drivers, fan-in and fan-out, registers, latches, memories and state machines. It also edits source files while keeping their formatting, and writes Verilog, Yosys RTLIL (from Rust) and JSON.
+
+- Install for Python 3.10 or newer: `pip install verilox`
+- Install for Rust 1.88 or newer: `cargo add verilox`
+- Start in Python: `design = verilox.compile(["top.sv"], top=["top"])`, then `design.instances()`, `design.dataflow()` and `design.emit()`
+- Start in Rust: fill in `verilox::Sources`, then call `verilox::compile(&sources)`
+- Errors in a design are in `diagnostics`; `compile` fails only when a file cannot be read
+- Verification constructs such as classes, assertions and covergroups are skipped with a warning
+- verilox is not a simulator or a synthesis tool
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/README.md): features, examples, supported language and a comparison with Pyverilog
+- [Python API](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/bindings/python/python/verilox/__init__.pyi): typed stub with every class and function
+- [Python examples](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/bindings/python/README.md): compile, query, edit and write designs
+- [Rust library](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/library.md): `Sources`, `Compiled`, `Design` and IDs
+- [Rust API reference](https://docs.rs/verilox): every public item
+- [Coming from Pyverilog](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/pyverilog.md): each Pyverilog call and what replaces it
+- [Dataflow](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/dataflow.md): drivers, registers, state machines, cones and lint
+- [Writing Verilog](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/codegen.md): Verilog and RTLIL output, and editing source files
+
+## Optional
+
+- [Diagnostics](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/diagnostics.md): every error, warning and note code with an example
+- [JSON output](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/json.md): schemas of both documents
+- [Stability](https://raw.githubusercontent.com/ranaumarnadeem/verilox/main/docs/src/stability.md): what a release may change

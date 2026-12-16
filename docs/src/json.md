@@ -1,7 +1,7 @@
 # JSON output
 
-`verilox elab --dump-json` (or `elab::to_json`) and `verilox dataflow --json`
-(or `analysis::to_json`) write JSON documents. Each names its `format` and
+`elab::to_json` (`Design.to_json()` in Python) and `analysis::to_json`
+(`Dataflow.to_json()`) write JSON documents. Each names its `format` and
 its `schema` version; [Stability](stability.md#json) lists what may change
 within a schema version.
 

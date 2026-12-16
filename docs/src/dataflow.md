@@ -1,8 +1,9 @@
 # Dataflow
 
-`verilox dataflow` runs every process of the elaborated design
-symbolically and reports, for each bit range of each signal, the value it
-receives in terms of the values signals had before the process ran.
+The dataflow analysis (`analysis::analyze`, `Design.dataflow()` in Python)
+runs every process of the elaborated design symbolically and reports, for
+each bit range of each signal, the value it receives in terms of the values
+signals had before the process ran.
 
 - Blocking assignments are substituted in order, so `t = a & b; t = t | c;
   y = t;` gives `y <- ((a & b) | c)` and no loop through `t`.
@@ -28,8 +29,8 @@ a clocked process are reported as memories with their write and read ports.
 A register is a state machine when every value it can load is a constant
 or its own value, chosen by comparing the register with constants. The
 next-state logic may be in the same clocked process or in a combinational
-signal the register loads (`state <= next_state`). `verilox fsm` lists the
-states (enum constants when the register has an enum type), the reset
+signal the register loads (`state <= next_state`). `state_machines` lists
+the states (enum constants when the register has an enum type), the reset
 state and each transition with the conditions it needs besides the current
 state:
 
@@ -42,7 +43,7 @@ top.state: states IDLE, RUN, WAIT, reset IDLE
 ```
 
 Conditions are simplified along each path: branches a path already decides
-are left out, and constant operands from parameters are folded. `--dot`
+are left out, and constant operands from parameters are folded. `fsm_dot`
 draws the state graphs.
 
 ## Cones

@@ -1,10 +1,11 @@
 # Introduction
 
-verilox reads synthesizable Verilog and SystemVerilog and answers questions
-about the design: which modules are instantiated with which parameters, how
-wide every signal is, what drives a signal and what it feeds, which
-registers, latches and memories the code describes. It can also write the
-design back out, either exactly as written or normalized.
+verilox is a library for Python and Rust that reads synthesizable Verilog
+and SystemVerilog and answers questions about the design: which modules are
+instantiated with which parameters, how wide every signal is, what drives a
+signal and what it feeds, which registers, latches, memories and state
+machines the code describes. It can also edit the source, and write the
+design back out exactly as written, normalized or as RTLIL for Yosys.
 
 It works in stages, each usable on its own:
 

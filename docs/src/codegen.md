@@ -8,17 +8,18 @@ gives back the file exactly, including comments, directives, odd spacing
 and files with syntax errors. Tools that edit a file can change one node
 and keep everything else untouched.
 
-**Normalized source** (`verilox emit`). One statement per line, two-space
-indentation, comments dropped, parentheses only where operator precedence
-needs them, literals and escaped names exactly as written, typedef names
-kept, and non-ANSI module headers rewritten as ANSI headers. Macros appear
-expanded.
+**Normalized source** (`codegen::emit`, `Design.emit()` in Python). One
+statement per line, two-space indentation, comments dropped, parentheses
+only where operator precedence needs them, literals and escaped names
+exactly as written, typedef names kept, and non-ANSI module headers
+rewritten as ANSI headers. Macros appear expanded.
 
-**Elaborated design** (`verilox emit --elaborated`). One module per set of
-parameter values (named after the values when a module has several),
-parameters written as `localparam`s, generate blocks flattened with their
-signals and instances named by escaped hierarchical names (`\g[0].t`), and
-instances pointing at the specialized modules.
+**Elaborated design** (`codegen::emit_elaborated`,
+`Design.emit(elaborated=True)`). One module per set of parameter values
+(named after the values when a module has several), parameters written as
+`localparam`s, generate blocks flattened with their signals and instances
+named by escaped hierarchical names (`\g[0].t`), and instances pointing at
+the specialized modules.
 
 Both emitted forms are checked to mean the same as their input: they
 reparse without errors, normalized output elaborates to the same design,
@@ -26,12 +27,16 @@ and `scripts/equiv.sh` proves PicoRV32 equivalent with Yosys.
 
 ## RTLIL for Yosys
 
-`verilox emit --rtlil` writes the elaborated design in RTLIL, the text form
+`codegen::emit_rtlil` writes the elaborated design in RTLIL, the text form
 of Yosys's netlist, so Yosys can synthesize SystemVerilog it cannot read
 itself:
 
+```rust
+let rtlil = verilox::codegen::emit_rtlil(&compiled.design);
+std::fs::write("top.il", rtlil.text)?;
+```
+
 ```sh
-verilox emit --rtlil --top top design.sv > top.il
 yosys -p "read_rtlil top.il; synth -top top"
 ```
 

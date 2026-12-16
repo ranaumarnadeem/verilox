@@ -1,15 +1,19 @@
 # Coming from Pyverilog
 
+verilox covers what Pyverilog's parser, dataflow analyzer, control-flow
+analyzer and code generator do, from Python or Rust, and reads
+SystemVerilog as well. In Rust:
+
 | Pyverilog | verilox |
 |---|---|
-| `pyverilog.vparser.parser.parse(files)` | `verilox parse`, or `verilox::syntax::parse` for the tree |
-| `VerilogDataflowAnalyzer(files, top).generate()` | `verilox dataflow --top top --json`, or `verilox::compile` then `.dataflow()` |
-| `getBinddict()`: binds per destination | `drivers` in the dataflow JSON: per bit range, with value and reads |
-| `getTerms()`: signals and their widths | `signals` in the dataflow JSON, or `verilox elab --dump-json` |
+| `pyverilog.vparser.parser.parse(files)` | `verilox::compile`, or `verilox::syntax::parse` for the tree |
+| `VerilogDataflowAnalyzer(files, top).generate()` | `verilox::compile`, then `.dataflow()` |
+| `getBinddict()`: binds per destination | `Dataflow::drivers_of`: per bit range, with value and reads |
+| `getTerms()`: signals and their widths | `signals` of each instance in the `Design` |
 | `VerilogDataflowOptimizer.resolveConstant()` | constants are folded during elaboration |
-| `ASTCodeGenerator().visit(ast)` | `verilox emit`, normalized; `verilox emit --elaborated` |
-| Edit the AST, then regenerate | `verilox::rewrite::Rewriter`: edits the source text, formatting kept |
-| `VerilogControlflowAnalyzer` (FSMs) | `verilox fsm`, or `state_machines` in the dataflow JSON |
+| `ASTCodeGenerator().visit(ast)` | `codegen::emit`, normalized; `codegen::emit_elaborated` |
+| Edit the AST, then regenerate | `rewrite::Rewriter`: edits the source text, formatting kept |
+| `VerilogControlflowAnalyzer` (FSMs) | `analysis::state_machines` |
 
 Differences to expect:
 

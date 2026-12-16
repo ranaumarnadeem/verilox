@@ -2,7 +2,6 @@
 
 [Introduction](introduction.md)
 
-- [Command line](cli.md)
 - [Rust library](library.md)
 - [Dataflow](dataflow.md)
 - [Writing Verilog](codegen.md)

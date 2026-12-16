@@ -1,44 +1,109 @@
 # verilox for Python
 
-Python bindings for verilox, a fast parser, elaborator and analyzer for
-synthesizable Verilog and SystemVerilog. The design stays in Rust; queries
-return small value objects.
+Verilog and SystemVerilog parser, elaborator and dataflow analyzer for
+Python.
+
+verilox reads synthesizable RTL or a gate-level netlist and answers
+questions about the design: module hierarchy, resolved parameters, signal
+widths, drivers, registers and state machines. It also edits source files
+without touching their formatting, and writes designs back out as Verilog.
+It is written in Rust, needs no external tools such as Icarus Verilog, and
+is a modern alternative to Pyverilog that reads SystemVerilog.
+
+## Install
+
+```sh
+pip install "verilox~=0.1.0"
+```
+
+Python 3.10 or newer, with wheels for Linux (x86-64, arm64), macOS (Intel,
+Apple silicon) and Windows (x86-64). `0.y` releases may break the API, so
+pin a compatible one as above.
+
+## Examples
+
+Compile a design and walk its hierarchy. What is wrong with the source is
+in `diagnostics`; only an unreadable file raises an exception:
 
 ```python
 import verilox
 
-d = verilox.compile(["top.sv", "core.sv"], top=["top"], include_dirs=["inc"])
-for x in d.diagnostics:
-    print(x)
+design = verilox.compile(["top.sv"], top=["top"])
+for d in design.diagnostics:
+    print(f"{d.file}:{d.line}: {d.code} {d.message}")
 
-for inst in d.instances():
-    print(inst.path, inst.definition, dict(inst.parameters))
-
-df = d.dataflow()
-for drv in df.drivers("top.u_core.pc_q"):
-    print(drv.signal, "<-", drv.value)
-print(df.fan_in("top.data_o"))
-for m in df.state_machines():
-    print(m.signal, m.states, [(t.source, t.target, t.when) for t in m.transitions])
-
-open("flat.sv", "w").write(d.emit(elaborated=True))
+for inst in design.instances():
+    print(inst.path, inst.definition, inst.parameters)
+    for sig in inst.signals:
+        print(" ", sig.name, sig.type, sig.width)
 ```
 
-Install a compatible release; `0.y` releases may break the API:
+Find what drives a signal, the registers and the state machines:
 
-```sh
-pip install "verilox~=0.5.0"
+```python
+dataflow = design.dataflow()
+for drv in dataflow.drivers("top.busy"):
+    print(drv.signal, "=", drv.value)
+print(dataflow.fan_in("top.busy"))
+
+for reg in dataflow.registers():
+    print(reg.signal, reg.clock, reg.async_reset, reg.next)
+for fsm in dataflow.state_machines():
+    for t in fsm.transitions:
+        print(fsm.signal, t.source, "->", t.target, t.when)
 ```
+
+Read a large netlist module by module, without a copy for each instance:
+
+```python
+netlist = verilox.compile(["top.sv"], top=["top"], expand=False)
+for inst in netlist.instances():
+    for c in inst.connections:
+        print(inst.path, c.port, c.value)
+```
+
+Edit the source and keep its formatting:
+
+```python
+rewriter = verilox.Rewriter(design)
+rewriter.rename("top", "busy", "active")
+for path, text in rewriter.finish():
+    with open(path, "w", newline="") as f:
+        f.write(text)
+```
+
+Write the design with parameters applied and generate blocks unrolled:
+
+```python
+print(design.emit(elaborated=True))
+```
+
+`compile` also takes `libraries`, `include_dirs`, `defines` and
+`blackbox_unknown`, for netlists whose cells are not defined.
+
+## Documentation
+
+- [Coming from Pyverilog](https://github.com/ranaumarnadeem/verilox/blob/main/docs/src/pyverilog.md):
+  each Pyverilog call and what replaces it
+- [API stub](https://github.com/ranaumarnadeem/verilox/blob/main/bindings/python/python/verilox/__init__.pyi):
+  every class and function, with types
+- [Dataflow](https://github.com/ranaumarnadeem/verilox/blob/main/docs/src/dataflow.md),
+  [JSON output](https://github.com/ranaumarnadeem/verilox/blob/main/docs/src/json.md),
+  [Diagnostics](https://github.com/ranaumarnadeem/verilox/blob/main/docs/diagnostics.md) and
+  [Stability](https://github.com/ranaumarnadeem/verilox/blob/main/docs/src/stability.md)
+- Rust crate: <https://crates.io/crates/verilox>
 
 The names declared in the type stub are the API; other names, and names
 that start with an underscore, are private. Use a `Design`, and the
 `Instance` and `Dataflow` objects made from it, on the thread that
 compiled it.
 
-Build and test from a checkout:
+## Build from a checkout
 
 ```sh
 cd bindings/python
 maturin develop --release
 python -m unittest discover tests
 ```
+
+Licensed under the Apache License, Version 2.0.
