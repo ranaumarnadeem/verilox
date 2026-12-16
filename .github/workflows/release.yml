@@ -31,8 +31,9 @@ jobs:
 
   crates-io:
     # crates.io trusted publishing: the token comes from this run's OIDC
-    # identity and is revoked when the job ends.
-    needs: check
+    # identity and is revoked when the job ends. It waits for the wheel tests
+    # because a published version cannot be replaced.
+    needs: [check, test]
     runs-on: ubuntu-latest
     environment: release
     permissions:
