@@ -7,7 +7,8 @@ use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
 /// Elaborates from every uninstantiated module, black-boxing undefined
-/// ones, with and without copying equal instances, then runs the dataflow
+/// ones, with and without copying equal instances and
+/// without expanding them, then runs the dataflow
 /// analysis and both emitters.
 fn run(src: &str) -> String {
     let mut db = SourceDb::new();
@@ -29,9 +30,18 @@ fn run(src: &str) -> String {
         format!("{design:?}") == format!("{each:?}"),
         "a copied instance differs"
     );
+    options.expand = false;
+    let modules = verilox_elab::elaborate(&lib, &options);
     let df = verilox_analysis::analyze(&design);
     let loc = |s: verilox_span::Span| format!("{}:{}", s.start, s.end);
     let mut out = verilox_elab::to_text(&design);
+    out.push_str(&verilox_elab::to_text(&modules));
+    out.push_str(&verilox_codegen::emit_elaborated(&modules, &lib));
+    out.push_str(&format!("{modules:?}"));
+    for (id, _) in modules.instances() {
+        let drivers = verilox_analysis::process_drivers(&modules, id);
+        out.push_str(&format!("{drivers:?}"));
+    }
     out.push_str(&verilox_analysis::to_text(&design, &df, &loc));
     out.push_str(&verilox_analysis::to_json(&design, &df, &loc));
     let fsms = verilox_analysis::state_machines(&design, &df);

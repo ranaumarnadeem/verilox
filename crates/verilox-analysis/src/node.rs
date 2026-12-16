@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use verilox_const::LogicVec;
+use verilox_elab::ir::Expr;
 use verilox_elab::{Design, SignalId, Value};
 
 /// A symbolic value: what a signal holds after a process runs, in terms of
@@ -64,6 +65,14 @@ pub enum Node {
     Hold,
     /// A value the analysis does not model; operands keep dependencies.
     Unknown(Vec<Node>),
+}
+
+impl From<&Expr> for Node {
+    /// The value of an expression outside a procedure, such as a port
+    /// connection.
+    fn from(expr: &Expr) -> Node {
+        crate::exec::pure(expr)
+    }
 }
 
 impl Node {

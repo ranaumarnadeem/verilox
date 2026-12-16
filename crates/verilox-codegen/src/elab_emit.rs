@@ -108,12 +108,34 @@ pub(crate) struct Spec {
     pub(crate) inst: InstanceId,
 }
 
+/// Instances whose contents the design holds, parents first and siblings by
+/// path.
+fn with_contents(design: &Design) -> Vec<InstanceId> {
+    if design.expanded {
+        return design.preorder();
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack: Vec<InstanceId> = design.tops.iter().rev().copied().collect();
+    while let Some(id) = stack.pop() {
+        let id = design[id].module.unwrap_or(id);
+        if !seen.insert(id) {
+            continue;
+        }
+        out.push(id);
+        let mut kids = design[id].children.clone();
+        kids.sort_by(|a, b| design[*b].path.cmp(&design[*a].path));
+        stack.extend(kids);
+    }
+    out
+}
+
 /// Groups instances by specialization and names one module per group: the
 /// definition name when it has one specialization, otherwise the name with
 /// its parameter values.
 pub(crate) fn specializations(design: &Design) -> (Vec<Spec>, HashMap<InstanceId, String>) {
     let mut keys: Vec<(String, InstanceId)> = Vec::new();
-    for id in design.preorder() {
+    for id in with_contents(design) {
         let inst = &design[id];
         if inst.kind == InstanceKind::Blackbox {
             continue;

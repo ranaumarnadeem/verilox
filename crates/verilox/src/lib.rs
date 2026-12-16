@@ -31,7 +31,7 @@ use verilox_span::SourceDb;
 use verilox_syntax::{KeywordVersion, Options, ParseOptions};
 
 /// What to compile. Start from `Sources::default()` and set fields.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Sources {
     /// Source files, in order.
@@ -51,6 +51,25 @@ pub struct Sources {
     pub tops: Vec<String>,
     /// Treat undefined modules as black-box cells.
     pub blackbox_unknown: bool,
+    /// Elaborate what is inside every instance, the default; see
+    /// [`elab::Options::expand`].
+    pub expand: bool,
+}
+
+impl Default for Sources {
+    fn default() -> Sources {
+        Sources {
+            files: Vec::new(),
+            libraries: Vec::new(),
+            include_dirs: Vec::new(),
+            defines: Vec::new(),
+            keywords: KeywordVersion::default(),
+            strict: false,
+            tops: Vec::new(),
+            blackbox_unknown: false,
+            expand: true,
+        }
+    }
 }
 
 /// A compiled design with everything needed to inspect and report on it.
@@ -72,7 +91,7 @@ impl Compiled {
         diag::has_errors(&self.diagnostics)
     }
 
-    /// Runs the dataflow analysis.
+    /// Runs the dataflow analysis, which needs [`Sources::expand`].
     pub fn dataflow(&self) -> analysis::Dataflow {
         analysis::analyze(&self.design)
     }
@@ -148,6 +167,7 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
     let mut elab_options = elab::Options::default();
     elab_options.tops.clone_from(&sources.tops);
     elab_options.blackbox_unknown = sources.blackbox_unknown;
+    elab_options.expand = sources.expand;
     let design = elab::elaborate(&library, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()

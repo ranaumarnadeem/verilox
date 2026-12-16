@@ -1,0 +1,12 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: dataflow of a design whose instances are not expanded is refused
+input_file: tests/fixtures/dataflow/error_not_expanded.sv
+---
+== diagnostics ==
+E-NOT-EXPANDED 12:1 dataflow needs a design with expanded instances
+== output ==
+-- signals --
+-- cones --
+fan-out of top.a: (none)
+fan-in of top.y: (none)

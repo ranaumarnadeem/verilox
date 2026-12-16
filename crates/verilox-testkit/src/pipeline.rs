@@ -286,6 +286,7 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
     let mut elab_options = verilox_elab::Options::default();
     elab_options.tops = tops;
     elab_options.blackbox_unknown = fx.directives.blackbox;
+    elab_options.expand = !fx.directives.unexpanded;
     let design = verilox_elab::elaborate(&lib, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()

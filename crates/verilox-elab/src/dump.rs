@@ -23,14 +23,19 @@ fn dir_short(d: Direction) -> &'static str {
     }
 }
 
-fn instance_text(out: &mut String, inst: &Instance) {
-    let _ = writeln!(
+fn instance_text(out: &mut String, design: &Design, inst: &Instance) {
+    let _ = write!(
         out,
         "{} ({} {})",
         inst.path,
         inst.kind.as_str(),
         inst.definition
     );
+    match inst.module {
+        Some(m) => _ = writeln!(out, " -> {}", design.instances[m].path),
+        None => out.push('\n'),
+    }
+    let contents = inst.module.is_none();
     for p in &inst.params {
         let local = if p.local { "localparam" } else { "param" };
         let _ = writeln!(out, "  {local} {} = {}", p.name, param_text(&p.value));
@@ -59,10 +64,10 @@ fn instance_text(out: &mut String, inst: &Instance) {
             .collect();
         let _ = writeln!(out, "  modport {}: {}", m.name, members.join(", "));
     }
-    for s in &inst.scopes {
+    for s in inst.scopes.iter().filter(|_| contents) {
         let _ = writeln!(out, "  scope {}", s.name);
     }
-    for s in &inst.signals {
+    for s in inst.signals.iter().filter(|_| contents) {
         let kind = s.kind.as_str();
         let mut line = format!(
             "  {kind} {}: {} width {}",
@@ -91,7 +96,10 @@ pub fn to_text(design: &Design) -> String {
     let mut out = String::new();
     let order = design.preorder();
     for &id in &order {
-        instance_text(&mut out, &design.instances[id]);
+        instance_text(&mut out, design, &design.instances[id]);
+    }
+    if !design.expanded {
+        return out;
     }
     let mut specs: Vec<(String, usize)> = Vec::new();
     for &id in &order {
@@ -117,7 +125,8 @@ pub fn to_text(design: &Design) -> String {
 /// The hierarchy as JSON, format `verilox-elab`, schema version 1, as the
 /// guide's JSON chapter describes.
 pub fn to_json(design: &Design) -> String {
-    let mut insts: Vec<&Instance> = design.instances.iter().map(|(_, i)| i).collect();
+    let order = design.preorder();
+    let mut insts: Vec<&Instance> = order.iter().map(|&id| &design[id]).collect();
     insts.sort_by(|a, b| a.path.cmp(&b.path));
     let instances: Vec<Json> = insts
         .into_iter()
@@ -128,6 +137,9 @@ pub fn to_json(design: &Design) -> String {
             obj.insert("kind".into(), json!(inst.kind.as_str()));
             if inst.kind == InstanceKind::Blackbox {
                 return Json::Object(obj);
+            }
+            if let Some(m) = inst.module {
+                obj.insert("module".into(), json!(design.instances[m].path));
             }
             let params: BTreeMap<&str, String> = inst
                 .params
@@ -146,10 +158,12 @@ pub fn to_json(design: &Design) -> String {
                         .collect(),
                 ),
             );
-            let mut scopes: Vec<&str> = inst.scopes.iter().map(|s| s.name.as_str()).collect();
+            let contents = inst.module.is_none();
+            let scopes = inst.scopes.iter().filter(|_| contents);
+            let mut scopes: Vec<&str> = scopes.map(|s| s.name.as_str()).collect();
             scopes.sort_unstable();
             obj.insert("scopes".into(), json!(scopes));
-            let mut signals: Vec<_> = inst.signals.iter().collect();
+            let mut signals: Vec<_> = inst.signals.iter().filter(|_| contents).collect();
             signals.sort_by(|a, b| a.name.cmp(&b.name));
             obj.insert(
                 "signals".into(),
@@ -180,12 +194,15 @@ pub fn to_json(design: &Design) -> String {
         .iter()
         .map(|&id| design.instances[id].path.as_str())
         .collect();
-    let doc = json!({
+    let mut doc = json!({
         "format": "verilox-elab",
         "schema": 1,
         "tops": tops,
         "instances": instances,
     });
+    if !design.expanded {
+        doc["expanded"] = json!(false);
+    }
     let mut text = serde_json::to_string_pretty(&doc).unwrap_or_default();
     text.push('\n');
     text

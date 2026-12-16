@@ -12,6 +12,7 @@ __all__ = [
     "Dataflow",
     "Diagnostic",
     "Instance",
+    "Connection",
     "Port",
     "Signal",
     "Driver",
@@ -35,7 +36,14 @@ def compile(
     keywords: str = "1800-2023",
     strict: bool = False,
     blackbox_unknown: bool = False,
-) -> Design: ...
+    expand: bool = True,
+) -> Design:
+    """With `expand=False` the design holds each module once for each set of
+    parameter values, however many instances it has. `instances()` gives
+    these modules, which have no parent, each followed by the instances
+    inside it. `module` is the path of the module an instance refers to,
+    which has its children and drivers. Dataflow needs an expanded design."""
+
 
 @final
 class Diagnostic:
@@ -63,10 +71,21 @@ class Signal:
     signed: bool
 
 @final
+class Connection:
+    """A port, or its position when the connection to a black box does not
+    name it, and the value it is connected to in the parent; `None` when it
+    is left open."""
+
+    port: str
+    value: Optional[str]
+
+@final
 class Instance:
     """Reads its attributes from the design when asked for, and keeps the
-    design in memory. `ports`, `signals` and `children` are built anew on
-    each access."""
+    design in memory. Lists are built anew on each access.
+
+    `drivers` has what the instance's own assignments and procedural blocks
+    drive; `Dataflow.drivers` also follows ports and cells."""
 
     path: str
     name: str
@@ -76,6 +95,9 @@ class Instance:
     children: list[str]
     ports: list[Port]
     signals: list[Signal]
+    connections: list[Connection]
+    drivers: list[Driver]
+    module: Optional[str]
     @property
     def parameters(self) -> dict[str, str]: ...
     @property

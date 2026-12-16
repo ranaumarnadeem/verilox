@@ -209,7 +209,8 @@ def wanted() -> list:
     for p in sorted(FIXTURES.glob("*.*v")):
         if p.suffix not in (".v", ".sv"):
             continue
-        if header(p.read_text()).get("expect", "ok") == "error":
+        h = header(p.read_text())
+        if h.get("expect", "ok") == "error" or h.get("unexpanded"):
             continue
         out.append(p)
     return out

@@ -50,10 +50,12 @@ dataflow state_machines[].transitions
 dataflow state_machines[].transitions[].source
 dataflow state_machines[].transitions[].target
 dataflow state_machines[].transitions[].when
+elab expanded
 elab format
 elab instances
 elab instances[].definition
 elab instances[].kind
+elab instances[].module
 elab instances[].params
 elab instances[].params.*
 elab instances[].path

@@ -660,6 +660,28 @@ Reports:
 E-RECURSIVE-INST 16:13 instantiation of 'self_inst' recurses without end
 ```
 
+## `E-NOT-EXPANDED`
+
+Dataflow of a design whose instances are not expanded, error.
+
+Example, `tests/fixtures/dataflow/error_not_expanded.sv`:
+
+```systemverilog
+module inv (input logic a, output logic y);
+  assign y = ~a;
+endmodule
+
+module top (input logic a, output logic y);
+  inv u (.a(a), .y(y));
+endmodule
+```
+
+Reports:
+
+```text
+E-NOT-EXPANDED 12:1 dataflow needs a design with expanded instances
+```
+
 ## `W-DEFPARAM`
 
 defparam used, warning.

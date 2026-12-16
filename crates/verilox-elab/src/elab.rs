@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+mod modules;
 mod share;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -17,9 +18,10 @@ use crate::lower::UNROLL_NODES;
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::{
-    Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, List, Options, Param,
+    Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, Options, Param,
     ParamValue, Port, Scope, Signal, SignalKind,
 };
+use modules::{Interface, Module, Open};
 use share::{Context, Copied, Finished};
 
 const MAX_DEPTH: usize = 256;
@@ -78,6 +80,13 @@ pub(crate) struct InstState {
     signal_index: HashMap<String, usize>,
 }
 
+/// The names given to the elaborations of one module.
+#[derive(Default)]
+struct ModuleNames {
+    plain: bool,
+    numbered: usize,
+}
+
 struct Spawn<'d> {
     def: &'d Definition,
     name: String,
@@ -120,6 +129,14 @@ pub(crate) struct Elab<'a> {
     finished: HashMap<String, Vec<Finished>>,
     /// In order of where the copies start.
     copies: Vec<Copied>,
+    /// Modules elaborated on their own, by specialization.
+    modules: HashMap<String, Vec<Module>>,
+    module_names: HashMap<String, ModuleNames>,
+    /// Modules being elaborated on their own, outermost first.
+    open: Vec<Open>,
+    interfaces: HashMap<InstanceId, Rc<Interface>>,
+    /// Instances that references through other instances name.
+    parts: HashMap<(InstanceId, InstanceId), InstanceId>,
     pub stack: Vec<InstState>,
     blackboxed: HashSet<String>,
     loop_blocks: usize,
@@ -155,9 +172,14 @@ impl<'a> Elab<'a> {
             unit: 0,
             packages: HashMap::new(),
             inst_frames: HashMap::new(),
-            share,
+            share: share && opts.expand,
             finished: HashMap::new(),
             copies: Vec::new(),
+            modules: HashMap::new(),
+            module_names: HashMap::new(),
+            open: Vec::new(),
+            interfaces: HashMap::new(),
+            parts: HashMap::new(),
             stack: Vec::new(),
             blackboxed: HashSet::new(),
             loop_blocks: 0,
@@ -183,6 +205,10 @@ impl<'a> Elab<'a> {
         self.items(&unit_env, unit_items, false);
         let mut tops = Vec::new();
         for def in self.pick_tops() {
+            if !self.opts.expand {
+                tops.push(self.top_module(&def));
+                continue;
+            }
             let id = self.instantiate(Spawn {
                 def: &def,
                 name: def.name.clone(),
@@ -204,6 +230,7 @@ impl<'a> Elab<'a> {
         Design {
             instances: self.instances,
             tops,
+            expanded: self.opts.expand,
             diagnostics,
         }
     }
@@ -374,45 +401,15 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn instantiate(&mut self, mut s: Spawn) -> InstanceId {
+    fn spawn_span(&self, s: &Spawn) -> Span {
+        s.span
+            .or_else(|| self.lib.span(&s.def.node))
+            .unwrap_or(Span::new(s.def.file, 0, 0))
+    }
+
+    /// Starts elaborating instance `id`, with the overrides of `s`.
+    fn enter(&mut self, id: InstanceId, s: &mut Spawn) -> Env {
         let def = s.def;
-        let kind = if def.kind == DefKind::Interface {
-            InstanceKind::Interface
-        } else {
-            InstanceKind::Module
-        };
-        let span = s
-            .span
-            .or_else(|| self.lib.span(&def.node))
-            .unwrap_or(Span::new(def.file, 0, 0));
-        if let Some(id) = self.copy_equal(&s, span) {
-            if let Some(p) = s.parent {
-                self.instances[p].children.push(id);
-            }
-            return id;
-        }
-        let loop_blocks = self.loop_blocks;
-        let id = self.instances.alloc(Instance {
-            name: s.name.clone(),
-            path: s.path.clone(),
-            definition: def.name.clone(),
-            kind,
-            parent: s.parent,
-            children: Vec::new(),
-            params: List::default(),
-            ports: List::default(),
-            scopes: List::default(),
-            signals: List::default(),
-            modports: List::default(),
-            items: List::default(),
-            processes: Vec::new(),
-            functions: Vec::new(),
-            connections: Vec::new(),
-            span,
-        });
-        if let Some(p) = s.parent {
-            self.instances[p].children.push(id);
-        }
         let root = self.new_frame();
         self.inst_frames.insert(id, root);
         let env = Env {
@@ -420,8 +417,6 @@ impl<'a> Elab<'a> {
             type_prefix: format!("{}.", def.name),
             ..Env::default()
         };
-        let node = def.node.clone();
-        let parent_unroll = self.unroll_left.replace(UNROLL_NODES);
         self.stack.push(InstState {
             id,
             nettype_none: def.default_nettype == "none",
@@ -434,7 +429,7 @@ impl<'a> Elab<'a> {
             used: vec![false; s.overrides.len()],
             overrides: std::mem::take(&mut s.overrides),
             positional: 0,
-            has_port_list: ast::child(&node, SyntaxKind::ParamPortList).is_some(),
+            has_port_list: ast::child(&def.node, SyntaxKind::ParamPortList).is_some(),
             pending: Vec::new(),
             checks: Vec::new(),
             blackboxes: Vec::new(),
@@ -444,6 +439,46 @@ impl<'a> Elab<'a> {
             port_dirs: HashMap::new(),
             signal_index: HashMap::new(),
         });
+        env
+    }
+
+    fn param_ports(&mut self, env: &Env, list: &SyntaxNode) {
+        for d in ast::children(list, SyntaxKind::ParamDecl) {
+            self.param_decl(env, &d, true, true);
+        }
+    }
+
+    fn instantiate(&mut self, mut s: Spawn) -> InstanceId {
+        let def = s.def;
+        let kind = if def.kind == DefKind::Interface {
+            InstanceKind::Interface
+        } else {
+            InstanceKind::Module
+        };
+        let span = self.spawn_span(&s);
+        if let Some(id) = self.copy_equal(&s, span) {
+            if let Some(p) = s.parent {
+                self.instances[p].children.push(id);
+            }
+            return id;
+        }
+        let loop_blocks = self.loop_blocks;
+        let id = self.instances.alloc(Instance::new(
+            s.name.clone(),
+            s.path.clone(),
+            def.name.clone(),
+            kind,
+            s.parent,
+            span,
+        ));
+        if let Some(p) = s.parent {
+            self.instances[p].children.push(id);
+        }
+        self.keep_interface(id, &s);
+        let plain = s.overrides.is_empty() && s.inherited.is_empty();
+        let node = def.node.clone();
+        let parent_unroll = self.unroll_left.replace(UNROLL_NODES);
+        let env = self.enter(id, &mut s);
 
         let mut body = Vec::new();
         let mut in_header = true;
@@ -452,9 +487,7 @@ impl<'a> Elab<'a> {
                 SyntaxKind::Name | SyntaxKind::EndLabel | SyntaxKind::Attribute => {}
                 SyntaxKind::ImportDecl if in_header => self.import(&env, &c),
                 SyntaxKind::ParamPortList => {
-                    for d in ast::children(&c, SyntaxKind::ParamDecl) {
-                        self.param_decl(&env, &d, true, true);
-                    }
+                    self.param_ports(&env, &c);
                 }
                 SyntaxKind::PortList => {
                     in_header = false;
@@ -477,7 +510,7 @@ impl<'a> Elab<'a> {
             && body
                 .iter()
                 .any(|c| ast::has_token(c, SyntaxKind::KwParameter));
-        if !body_params && self.recurses(id, span) {
+        if !body_params && self.recurses(&s, id, plain, span) {
             self.stack.pop();
             self.unroll_left = parent_unroll;
             return id;
@@ -486,7 +519,7 @@ impl<'a> Elab<'a> {
         self.items(&env, body, true);
         self.unused_overrides(&def.name);
         self.finish_ports(&env);
-        if body_params && self.recurses(id, span) {
+        if body_params && self.recurses(&s, id, plain, span) {
             self.stack.pop();
             self.unroll_left = parent_unroll;
             return id;
@@ -524,7 +557,11 @@ impl<'a> Elab<'a> {
 
     /// Whether an instance above is of the same definition with the same
     /// parameter values, or too many are above; reports it.
-    fn recurses(&mut self, id: InstanceId, span: Span) -> bool {
+    fn recurses(&mut self, s: &Spawn, id: InstanceId, plain: bool, span: Span) -> bool {
+        if !self.opts.expand && s.def.kind == DefKind::Module {
+            self.add_module(s, id, plain);
+            return false;
+        }
         let key = self.instances[id].specialization();
         let n = self.stack.len();
         let recursive = n > MAX_DEPTH || self.stack[..n - 1].iter().any(|st| st.key == key);
@@ -1095,7 +1132,10 @@ impl<'a> Elab<'a> {
             };
             let span = self.lib.span(&p);
             if let Some((_, modport)) = self.iface_port_type(&p) {
-                let (inst, conn_mp) = ifaces.get(&name).cloned().unwrap_or((None, None));
+                let (mut inst, conn_mp) = ifaces.get(&name).cloned().unwrap_or((None, None));
+                if let (Some(bound), Some(module)) = (inst, self.open_module()) {
+                    inst = self.port_interface(module, &name, bound);
+                }
                 self.define(
                     env,
                     name.clone(),
@@ -1565,24 +1605,15 @@ impl<'a> Elab<'a> {
         let mut ids = Vec::new();
         for (i, n) in names {
             let path = format!("{}.{}", self.instances[parent].path, env.qualify(&n));
-            let id = self.instances.alloc(Instance {
-                name: n,
+            let span = span.unwrap_or(self.instances[parent].span);
+            let id = self.instances.alloc(Instance::new(
+                n,
                 path,
-                definition: def_name.to_string(),
-                kind: InstanceKind::Blackbox,
-                parent: Some(parent),
-                children: Vec::new(),
-                params: List::default(),
-                ports: List::default(),
-                scopes: List::default(),
-                signals: List::default(),
-                modports: List::default(),
-                items: List::default(),
-                processes: Vec::new(),
-                functions: Vec::new(),
-                connections: Vec::new(),
-                span: span.unwrap_or(self.instances[parent].span),
-            });
+                def_name.to_string(),
+                InstanceKind::Blackbox,
+                Some(parent),
+                span,
+            ));
             self.instances[parent].children.push(id);
             ids.push((i, id));
         }
@@ -1834,7 +1865,7 @@ impl<'a> Elab<'a> {
         let mut ids = Vec::new();
         for (i, n) in names {
             let path = format!("{}.{}", self.instances[parent].path, env.qualify(&n));
-            let id = self.instantiate(Spawn {
+            let spawn = Spawn {
                 def,
                 name: n,
                 path,
@@ -1843,7 +1874,12 @@ impl<'a> Elab<'a> {
                 ifaces: ifaces.clone(),
                 span,
                 inherited: inherited.clone(),
-            });
+            };
+            let id = if self.opts.expand || def.kind == DefKind::Interface {
+                self.instantiate(spawn)
+            } else {
+                self.refer(spawn)
+            };
             ids.push((i, id));
         }
         let first = ids.first().map(|(_, id)| *id);

@@ -89,7 +89,7 @@ impl IndexMut<InstanceId> for Instances {
 }
 
 /// Elaboration settings. Start from `Options::default()` and set fields.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Options {
     /// Top modules; empty to pick every module that is never instantiated.
@@ -99,6 +99,22 @@ pub struct Options {
     /// Most instances the design may have, counting each generate block a
     /// loop creates; `None` for 2^20.
     pub max_instances: Option<usize>,
+    /// Elaborate what is inside every instance, the default. Otherwise each
+    /// module is elaborated once for each set of parameter values and each
+    /// meaning of the names that reach an instance above it, and its
+    /// instances refer to it with [`Instance::module`].
+    pub expand: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            tops: Vec::new(),
+            blackbox_unknown: false,
+            max_instances: None,
+            expand: true,
+        }
+    }
 }
 
 /// What an instance is.
@@ -290,11 +306,43 @@ pub struct Instance {
     pub functions: Vec<ir::Function>,
     /// Port connections, as expressions in the parent.
     pub connections: Vec<ir::Connection>,
+    /// The module that holds the children and processes of this instance, in
+    /// a design that is not expanded.
+    pub module: Option<InstanceId>,
     /// Instantiation, or the definition for tops.
     pub span: Span,
 }
 
 impl Instance {
+    pub(crate) fn new(
+        name: String,
+        path: String,
+        definition: String,
+        kind: InstanceKind,
+        parent: Option<InstanceId>,
+        span: Span,
+    ) -> Instance {
+        Instance {
+            name,
+            path,
+            definition,
+            kind,
+            parent,
+            children: Vec::new(),
+            params: List::default(),
+            ports: List::default(),
+            scopes: List::default(),
+            signals: List::default(),
+            modports: List::default(),
+            items: List::default(),
+            processes: Vec::new(),
+            functions: Vec::new(),
+            connections: Vec::new(),
+            module: None,
+            span,
+        }
+    }
+
     /// The signal named `name`, relative to the instance.
     pub fn signal(&self, name: &str) -> Option<&Signal> {
         self.signals.iter().find(|s| s.name == name)
@@ -326,6 +374,8 @@ pub struct Design {
     instances: Instances,
     /// Top-level instances in name order.
     pub tops: Vec<InstanceId>,
+    /// Elaborated with [`Options::expand`].
+    pub expanded: bool,
     /// Elaboration diagnostics.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -349,10 +399,13 @@ impl Design {
         self.instances.iter()
     }
 
-    /// Instances in depth-first order, children by path.
+    /// Instances in depth-first order, children by path. In a design that is
+    /// not expanded, each module is followed by its instances.
     pub fn preorder(&self) -> Vec<InstanceId> {
         let mut out = Vec::new();
-        let mut stack: Vec<InstanceId> = self.tops.iter().rev().copied().collect();
+        let roots = self.instances().filter(|(_, i)| i.parent.is_none());
+        let mut stack: Vec<InstanceId> = roots.map(|(id, _)| id).collect();
+        stack.reverse();
         while let Some(id) = stack.pop() {
             out.push(id);
             let mut kids = self[id].children.clone();

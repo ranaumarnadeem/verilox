@@ -26,6 +26,18 @@ walk them all with `Design::instances`; a `SignalId` names an instance and
 the index of one of its signals. Both IDs are valid only for the design
 that produced them.
 
+`Sources::expand` is on by default: the `Design` has every instance, and
+equal ones share their lists. With it off, each module is elaborated once
+for each set of parameter values, which keeps netlists with millions of
+instances small. Such a module is an instance without a parent, and
+`Instance::module` of the instances inside it names the module that holds
+their children and processes. Everything else is as in the expanded design:
+parameters, widths and connections, `emit_elaborated` and `emit_rtlil`, and
+`process_drivers` for what the processes of one module drive. A module
+whose names reach an instance above it is elaborated once more for each
+different meaning they have. `analyze` needs the expanded design, as it
+follows signals through ports.
+
 Enums that grow as the language coverage does, and structs the library
 fills in, are `#[non_exhaustive]`: match them with a `_` arm and read their
 fields. See [Stability](stability.md) for what the API promises.

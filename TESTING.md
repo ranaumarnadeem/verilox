@@ -429,6 +429,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-080 | `elab/const_function_scopes` | 13.4.3 | 2 | equal constant function calls in different instances see each instance's parameters |
 | EL-081 | `elab/recursive_body_parameter` | 23.10, 27.5 | 2 | recursion that ends by a parameter declared in the module body |
 | EL-082 | `elab/equal_instances` | 23.6, 27.4 | 2 | equal instances keep their own paths; hierarchical names reach into each |
+| EL-083 | `elab/unexpanded_modules` | VLX-ELAB | 2 | without expansion each module appears once for each parameter set |
 
 ### 8.5 Dataflow
 
@@ -476,6 +477,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-42 | `dataflow/pattern_struct` | VLX-DATAFLOW, 10.9 | 3 | struct patterns by name, position, default and nesting |
 | DF-43 | `dataflow/pattern_array` | VLX-DATAFLOW, 10.9 | 3 | array patterns with defaults, index keys and replication |
 | DF-44 | `dataflow/local_bit_select` | VLX-DATAFLOW, 7.4.6, 9.3.4 | 3 | selects of a procedural local touch only their bits |
+| DF-45 | `dataflow/error_not_expanded` | VLX-DATAFLOW | 3 | dataflow of a design that is not expanded; E-NOT-EXPANDED |
 
 ### 8.6 Codegen
 

@@ -32,6 +32,11 @@ within a schema version.
 
 Black-box instances carry only `path`, `definition` and `kind`.
 
+A design elaborated without expanding its instances (`Options::expand`
+off) has `"expanded": false` at the top level. Its modules are the
+instances whose `path` has no parent, and the instances inside them name
+the one that holds their contents in `module`, as a `path`.
+
 `params` lists the instance's parameters, localparams and type parameters.
 Genvars are not parameters and never appear there, and neither do
 parameters declared inside generate blocks, which belong to the block.

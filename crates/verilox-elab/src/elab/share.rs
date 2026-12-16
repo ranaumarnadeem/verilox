@@ -247,6 +247,9 @@ impl Elab<'_> {
         if let Some(&f) = self.inst_frames.get(&id) {
             return Some(f);
         }
+        if let Some(module) = self.instances[id].module {
+            return self.inst_frame(module);
+        }
         let i = self.copies.partition_point(|c| c.to <= id.slot());
         let copied = *self.copies.get(i.checked_sub(1)?)?;
         let k = id.slot() - copied.to;

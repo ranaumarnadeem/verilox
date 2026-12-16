@@ -25,9 +25,10 @@ pub(crate) enum Res {
         id: Option<SignalId>,
     },
     Instance(InstanceId, Option<String>),
-    InstArray(Vec<(Vec<i64>, InstanceId)>),
-    Block(FrameId),
-    Blocks(Vec<(i64, FrameId, String)>),
+    /// Here and below, with the instance whose module they were found in.
+    InstArray(Vec<(Vec<i64>, InstanceId)>, Option<InstanceId>),
+    Block(FrameId, Option<InstanceId>),
+    Blocks(Vec<(i64, FrameId, String)>, Option<InstanceId>),
     Missing(String),
     /// Resolved to something whose members are not checked.
     Opaque,
@@ -40,13 +41,13 @@ fn res_of(sym: Sym) -> Res {
         Sym::Func { .. } | Sym::Task => Res::Func,
         Sym::Signal { ty, id } => Res::Signal { ty, dir: None, id },
         Sym::Instance(id) => Res::Instance(id, None),
-        Sym::InstArray(v) => Res::InstArray(v),
+        Sym::InstArray(v) => Res::InstArray(v, None),
         Sym::IfacePort {
             iface: Some(id),
             modport,
         } => Res::Instance(id, modport),
-        Sym::GenBlock(frame) => Res::Block(frame),
-        Sym::GenArray(v) => Res::Blocks(v),
+        Sym::GenBlock(frame) => Res::Block(frame, None),
+        Sym::GenArray(v) => Res::Blocks(v, None),
         Sym::IfacePort { iface: None, .. } | Sym::Modport => Res::Opaque,
     }
 }
@@ -112,7 +113,7 @@ impl Elab<'_> {
                     || ast::has_token(e, SyntaxKind::MinusColon);
                 let index = |me: &mut Self| sub.get(1).and_then(|x| me.eval_self(env, x).as_i64());
                 Some(match base {
-                    Res::InstArray(v) if !part => {
+                    Res::InstArray(v, via) if !part => {
                         let Some(i) = index(self) else {
                             return Some(Res::Opaque);
                         };
@@ -123,13 +124,15 @@ impl Elab<'_> {
                             .collect();
                         match rest.as_slice() {
                             [] => Res::Opaque,
-                            [(k, id)] if k.is_empty() => Res::Instance(*id, None),
-                            _ => Res::InstArray(rest),
+                            [(k, id)] if k.is_empty() => {
+                                self.seen_through(via, Res::Instance(*id, None))
+                            }
+                            _ => Res::InstArray(rest, via),
                         }
                     }
-                    Res::Blocks(v) if !part => {
+                    Res::Blocks(v, via) if !part => {
                         match index(self).and_then(|i| v.iter().find(|(k, _, _)| *k == i)) {
-                            Some((_, f, _)) => Res::Block(*f),
+                            Some((_, f, _)) => Res::Block(*f, via),
                             None => Res::Opaque,
                         }
                     }
@@ -155,6 +158,9 @@ impl Elab<'_> {
     /// An instance above the current one named `n`, by instance or
     /// definition name (LRM 23.8).
     fn upward(&mut self, n: &str) -> Option<Res> {
+        if !self.expands() {
+            return self.upward_module(n).map(|id| Res::Instance(id, None));
+        }
         for k in (0..self.stack.len()).rev() {
             let id = self.stack[k].id;
             let inst = &self.instances[id];
@@ -195,10 +201,14 @@ impl Elab<'_> {
                 let sym = self
                     .inst_frame(id)
                     .and_then(|f| self.frames[f].names.get(name).cloned());
+                let via = self.instances[id].module.map(|_| id);
                 match sym {
-                    Some(Sym::Signal { ty, id }) => Res::Signal { ty, dir, id },
+                    Some(Sym::Signal { ty, id }) => {
+                        self.seen_through(via, Res::Signal { ty, dir, id })
+                    }
                     Some(Sym::Modport) => Res::Instance(id, Some(name.to_string())),
-                    Some(s) => res_of(s),
+                    Some(s) => self.seen_through(via, res_of(s)),
+                    None if self.is_unknown_module(id) => Res::Opaque,
                     None => {
                         // The message names the full path.
                         self.unique_below(0);
@@ -209,8 +219,8 @@ impl Elab<'_> {
                     }
                 }
             }
-            Res::Block(f) => match self.frames[f].names.get(name).cloned() {
-                Some(s) => res_of(s),
+            Res::Block(f, via) => match self.frames[f].names.get(name).cloned() {
+                Some(s) => self.seen_through(via, res_of(s)),
                 None => Res::Missing(format!("'{name}' is not declared in the generate block")),
             },
             Res::Signal { ty, dir, id } => match ty.members.iter().find(|m| m.name == name) {

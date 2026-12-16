@@ -35,6 +35,8 @@ and reports, per destination signal, where their source sets differ.
 | `parse(files)` | `verilox.compile(files)`; syntax errors are in `design.diagnostics` |
 | `VerilogDataflowAnalyzer(files, top).generate()` | `verilox.compile(files, top=[top]).dataflow()` |
 | `getTerms()` | `design.instances()`, then each instance's `signals` |
+| Walking `ModuleDef` and `InstanceList` nodes | `verilox.compile(files, expand=False)`, then `instances()` and `connections` |
+| Walking `Assign` and `Always` nodes | each instance's `drivers` |
 | `getBinddict()` | `dataflow.drivers(path)` for each signal |
 | `VerilogControlflowAnalyzer` | `dataflow.state_machines()` |
 | `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit(elaborated=True)` |
@@ -77,6 +79,30 @@ for fsm in dataflow.state_machines():
         when = " && ".join(t.when) or "always"
         print(f"{fsm.signal}: {t.source} -> {t.target} when {when}")
 ```
+
+Pyverilog scripts often walk the modules of a netlist rather than its
+instances. `expand=False` gives that view: each module once for each set of
+parameter values, with the instances inside it, what their pins connect to
+and what its assignments and `always` blocks drive. It stays small however
+large the netlist is, and parameters and widths are exact:
+
+```python
+netlist = verilox.compile(["top.sv"], top=["top"], expand=False)
+for inst in netlist.instances():
+    if inst.parent is None:
+        print(f"module {inst.path}: {len(inst.ports)} ports")
+        for drv in inst.drivers:
+            print(f"  {drv.signal} = {drv.value}")
+        continue
+    pins = ", ".join(f"{c.port}={c.value}" for c in inst.connections)
+    print(f"  {inst.name}: {inst.module or inst.definition} ({pins})")
+```
+
+`inst.module` is the path of the module an instance refers to; it is `None`
+for black boxes, which are in no source file. A module whose names reach an
+instance above it appears once more for each different meaning they have.
+There is no dataflow in this view, which follows signals through ports.
+`connections` and `drivers` are also there in the expanded design.
 
 Code generation, as written or with parameters applied:
 

@@ -403,58 +403,119 @@ fn is_edge_triggered(p: &verilox_elab::ir::Process) -> bool {
     p.events.iter().any(|e| e.edge != Edge::Any)
 }
 
-/// Builds the dataflow of `design`.
+/// What the processes of one or more instances do.
+#[derive(Default)]
+struct Found {
+    drivers: Vec<Driver>,
+    mem_writes: BTreeMap<SignalId, Vec<WritePort>>,
+    task_reads: BTreeSet<SignalId>,
+    event_users: Vec<(SignalId, InstanceId, usize)>,
+    proc_reads: BTreeSet<SignalId>,
+}
+
+fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
+    for (index, p) in design[id].processes.iter().enumerate() {
+        let out: Outcome = exec::run(p);
+        let edge = is_edge_triggered(p);
+        for (s, _) in event_signals(p) {
+            found.event_users.push((s, id, index));
+        }
+        found.proc_reads.extend(out.reads.iter().copied());
+        for (sig, seg) in out.values {
+            let kind = match p.kind {
+                ProcessKind::Initial | ProcessKind::Final => DriverKind::Initial,
+                ProcessKind::AlwaysLatch => DriverKind::Latch,
+                _ if edge => DriverKind::Register,
+                _ if seg.node.holds() => DriverKind::Latch,
+                _ => DriverKind::Comb,
+            };
+            found.drivers.push(Driver {
+                signal: sig,
+                lsb: seg.lsb,
+                width: seg.width,
+                value: seg.node,
+                origin: Origin::Process {
+                    instance: id,
+                    index,
+                    kind: p.kind,
+                },
+                kind,
+                span: p.span,
+            });
+        }
+        let clock = event_signals(p).into_iter().find(|(_, e)| *e != Edge::Any);
+        for w in out.mem_writes {
+            found.mem_writes.entry(w.sig).or_default().push(WritePort {
+                clock,
+                enables: w.conds,
+                address: w.addr,
+                data: w.data,
+            });
+        }
+        for a in out.task_args {
+            found.task_reads.extend(a.signals());
+        }
+    }
+}
+
+fn memory_drivers<'a>(
+    design: &'a Design,
+    mem_writes: &'a BTreeMap<SignalId, Vec<WritePort>>,
+) -> impl Iterator<Item = Driver> + 'a {
+    mem_writes.iter().map(|(&signal, writes)| {
+        let args = writes.iter().flat_map(|w| {
+            let data = [w.address.clone(), w.data.clone()];
+            data.into_iter().chain(w.enables.clone())
+        });
+        let inst = &design[signal.instance()];
+        let declared = inst.signals.get(signal.index());
+        Driver {
+            signal,
+            lsb: 0,
+            width: total_width(design, signal),
+            value: Node::Op {
+                op: "write".into(),
+                args: args.collect(),
+            },
+            origin: Origin::MemoryWrite,
+            kind: DriverKind::Memory,
+            span: declared.map_or(inst.span, |s| s.span),
+        }
+    })
+}
+
+/// Drivers from the continuous assignments and procedural blocks of one
+/// instance, without what its ports and the instances inside it drive. Works
+/// on a design that is not expanded, where modules have the processes.
+pub fn process_drivers(design: &Design, instance: InstanceId) -> Vec<Driver> {
+    let mut found = Found::default();
+    run_processes(design, instance, &mut found);
+    let mut drivers = std::mem::take(&mut found.drivers);
+    drivers.extend(memory_drivers(design, &found.mem_writes));
+    drivers
+}
+
+/// Builds the dataflow of `design`. One that is not expanded has no
+/// connections between modules to follow: the result is empty except for an
+/// error.
 pub fn analyze(design: &Design) -> Dataflow {
     let mut df = Dataflow::default();
+    if !design.expanded {
+        df.diagnostics.extend(design.tops.first().map(|&top| {
+            Diagnostic::new(
+                Code::NotExpanded,
+                design[top].span,
+                "dataflow needs a design with expanded instances",
+            )
+        }));
+        return df;
+    }
     let order = design.preorder();
-    let mut mem_writes: BTreeMap<SignalId, Vec<WritePort>> = BTreeMap::new();
-    let mut task_reads: BTreeSet<SignalId> = BTreeSet::new();
-    let mut event_users: Vec<(SignalId, InstanceId, usize)> = Vec::new();
-    let mut proc_reads = BTreeSet::new();
+    let mut found = Found::default();
     for &id in &order {
+        run_processes(design, id, &mut found);
+        df.drivers.append(&mut found.drivers);
         let inst = &design[id];
-        for (index, p) in inst.processes.iter().enumerate() {
-            let out: Outcome = exec::run(p);
-            let edge = is_edge_triggered(p);
-            for (s, _) in event_signals(p) {
-                event_users.push((s, id, index));
-            }
-            proc_reads.extend(out.reads.iter().copied());
-            for (sig, seg) in out.values {
-                let kind = match p.kind {
-                    ProcessKind::Initial | ProcessKind::Final => DriverKind::Initial,
-                    ProcessKind::AlwaysLatch => DriverKind::Latch,
-                    _ if edge => DriverKind::Register,
-                    _ if seg.node.holds() => DriverKind::Latch,
-                    _ => DriverKind::Comb,
-                };
-                df.drivers.push(Driver {
-                    signal: sig,
-                    lsb: seg.lsb,
-                    width: seg.width,
-                    value: seg.node,
-                    origin: Origin::Process {
-                        instance: id,
-                        index,
-                        kind: p.kind,
-                    },
-                    kind,
-                    span: p.span,
-                });
-            }
-            let clock = event_signals(p).into_iter().find(|(_, e)| *e != Edge::Any);
-            for w in out.mem_writes {
-                mem_writes.entry(w.sig).or_default().push(WritePort {
-                    clock,
-                    enables: w.conds,
-                    address: w.addr,
-                    data: w.data,
-                });
-            }
-            for a in out.task_args {
-                task_reads.extend(a.signals());
-            }
-        }
         if inst.kind == InstanceKind::Blackbox {
             cell_drivers(design, &mut df, id);
             continue;
@@ -463,33 +524,7 @@ pub fn analyze(design: &Design) -> Dataflow {
             port_drivers(design, &mut df, id);
         }
     }
-    for (sig, writes) in &mem_writes {
-        let value = Node::Op {
-            op: "write".into(),
-            args: writes
-                .iter()
-                .flat_map(|w| {
-                    [w.address.clone(), w.data.clone()]
-                        .into_iter()
-                        .chain(w.enables.clone())
-                })
-                .collect(),
-        };
-        let span = design[sig.instance()]
-            .signals
-            .get(sig.index())
-            .map(|s| s.span)
-            .unwrap_or(design[sig.instance()].span);
-        df.drivers.push(Driver {
-            signal: *sig,
-            lsb: 0,
-            width: total_width(design, *sig),
-            value,
-            origin: Origin::MemoryWrite,
-            kind: DriverKind::Memory,
-            span,
-        });
-    }
+    df.drivers.extend(memory_drivers(design, &found.mem_writes));
     for &top in &design.tops {
         let inst = &design[top];
         for p in &inst.ports {
@@ -524,13 +559,13 @@ pub fn analyze(design: &Design) -> Dataflow {
     df.by_sig = Lists::new(df.numbers.len(), &driven);
     df.readers = Lists::new(df.numbers.len(), &read);
     drop((driven, read));
-    for (s, inst, index) in event_users {
+    for (s, inst, index) in found.event_users {
         df.events.entry(s).or_default().insert((inst, index));
     }
-    df.proc_reads = proc_reads;
+    df.proc_reads = found.proc_reads;
     infer_registers(design, &mut df);
-    infer_memories(&mut df, mem_writes);
-    check(design, &mut df, &order, &task_reads);
+    infer_memories(&mut df, found.mem_writes);
+    check(design, &mut df, &order, &found.task_reads);
     df
 }
 

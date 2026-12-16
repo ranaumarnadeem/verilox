@@ -105,6 +105,22 @@ impl Signal {
     }
 }
 
+/// What a port of an instance is connected to.
+#[pyclass(module = "verilox", frozen, get_all)]
+#[derive(Clone)]
+struct Connection {
+    port: String,
+    value: Option<String>,
+}
+
+#[pymethods]
+impl Connection {
+    fn __repr__(&self) -> String {
+        let value = self.value.as_deref().unwrap_or("");
+        format!("<Connection .{}({value})>", self.port)
+    }
+}
+
 /// One instance of the elaborated hierarchy. Its attributes are read from
 /// the design when asked for.
 #[pyclass(module = "verilox", frozen)]
@@ -175,6 +191,35 @@ impl Instance {
         self.read(py, |_, inst| {
             inst.signals.iter().map(|s| signal(inst, s)).collect()
         })
+    }
+
+    /// Port connections in port order, as values in the parent.
+    #[getter]
+    fn connections(&self, py: Python<'_>) -> Vec<Connection> {
+        self.read(py, |d, inst| {
+            let all = inst.connections.iter();
+            all.map(|c| Connection {
+                port: c.port.clone(),
+                value: c.expr.as_ref().map(|e| text(d, &Node::from(e))),
+            })
+            .collect()
+        })
+    }
+
+    /// What the assignments and procedural blocks of this instance drive.
+    #[getter]
+    fn drivers(&self, py: Python<'_>) -> Vec<Driver> {
+        self.read(py, |d, _| {
+            let drivers = analysis::process_drivers(d, self.id);
+            drivers.iter().map(|x| driver(d, x)).collect()
+        })
+    }
+
+    /// The module that holds the children and drivers of this instance, in a
+    /// design compiled with `expand=False`.
+    #[getter]
+    fn module(&self, py: Python<'_>) -> Option<String> {
+        self.read(py, |d, inst| inst.module.map(|m| d[m].path.clone()))
     }
 
     /// Parameters overridable from outside, in declaration order.
@@ -353,12 +398,17 @@ impl Design {
     }
 
     /// Runs the dataflow analysis.
-    fn dataflow(slf: &Bound<'_, Self>) -> Dataflow {
-        let df = slf.borrow().c.dataflow();
-        Dataflow {
-            design: slf.clone().unbind(),
-            df,
+    fn dataflow(slf: &Bound<'_, Self>) -> PyResult<Dataflow> {
+        let design = slf.borrow();
+        if !design.c.design.expanded {
+            return Err(PyValueError::new_err(
+                "dataflow needs every instance: compile without expand=False",
+            ));
         }
+        Ok(Dataflow {
+            design: slf.clone().unbind(),
+            df: design.c.dataflow(),
+        })
     }
 
     fn __repr__(&self) -> String {
@@ -374,6 +424,22 @@ struct Driver {
     kind: &'static str,
     origin: &'static str,
     value: String,
+}
+
+fn driver(design: &elab::Design, d: &analysis::Driver) -> Driver {
+    Driver {
+        signal: analysis::signal_name(design, d.signal, d.lsb, d.width),
+        kind: d.kind.as_str(),
+        origin: match d.origin {
+            Origin::Process { .. } => "process",
+            Origin::PortIn { .. } | Origin::PortOut { .. } => "connection",
+            Origin::Cell { .. } => "cell",
+            Origin::MemoryWrite => "memory",
+            Origin::External => "input",
+            _ => "other",
+        },
+        value: text(design, &d.value),
+    }
 }
 
 #[pymethods]
@@ -473,23 +539,7 @@ impl Dataflow {
         let d = self.design.borrow(py);
         let sig = d.signal_id(signal)?;
         let design = &d.c.design;
-        Ok(self
-            .df
-            .drivers_of(sig)
-            .map(|x| Driver {
-                signal: analysis::signal_name(design, x.signal, x.lsb, x.width),
-                kind: x.kind.as_str(),
-                origin: match x.origin {
-                    Origin::Process { .. } => "process",
-                    Origin::PortIn { .. } | Origin::PortOut { .. } => "connection",
-                    Origin::Cell { .. } => "cell",
-                    Origin::MemoryWrite => "memory",
-                    Origin::External => "input",
-                    _ => "other",
-                },
-                value: text(design, &x.value),
-            })
-            .collect())
+        Ok(self.df.drivers_of(sig).map(|x| driver(design, x)).collect())
     }
 
     /// Inputs, register outputs and undriven signals the signal depends on
@@ -690,7 +740,8 @@ impl Rewriter {
     defines = None,
     keywords = "1800-2023",
     strict = false,
-    blackbox_unknown = false
+    blackbox_unknown = false,
+    expand = true
 ))]
 #[allow(clippy::too_many_arguments)] // keyword arguments of the Python function
 fn compile(
@@ -702,6 +753,7 @@ fn compile(
     keywords: &str,
     strict: bool,
     blackbox_unknown: bool,
+    expand: bool,
 ) -> PyResult<Design> {
     let keywords = KeywordVersion::from_spec(keywords)
         .ok_or_else(|| PyValueError::new_err(format!("unknown keyword set '{keywords}'")))?;
@@ -718,6 +770,7 @@ fn compile(
     sources.strict = strict;
     sources.tops = top.unwrap_or_default();
     sources.blackbox_unknown = blackbox_unknown;
+    sources.expand = expand;
     let c = verilox::compile(&sources).map_err(|e| PyOSError::new_err(e.to_string()))?;
     Ok(Design {
         c,
@@ -735,6 +788,7 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Dataflow>()?;
     m.add_class::<Diagnostic>()?;
     m.add_class::<Instance>()?;
+    m.add_class::<Connection>()?;
     m.add_class::<Port>()?;
     m.add_class::<Signal>()?;
     m.add_class::<Driver>()?;

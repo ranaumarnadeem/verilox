@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub mod catalogue;
 pub mod invariants;
+pub mod modules;
 pub mod pipeline;
 
 /// Fixtures whose phase is above this are validated but not run.
@@ -132,6 +133,8 @@ pub struct Directives {
     pub strict: bool,
     /// Treat undefined modules as black-box cells (`@blackbox`).
     pub blackbox: bool,
+    /// Do not expand instances (`@unexpanded`).
+    pub unexpanded: bool,
     /// LRM clauses (IEEE 1800-2023) or `VLX-*` tags covered (`@lrm`, repeatable,
     /// comma-separated).
     pub lrm: Vec<String>,
@@ -208,6 +211,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
     let mut phase = None;
     let mut strict = false;
     let mut blackbox = false;
+    let mut unexpanded = false;
     let mut lrm = Vec::new();
     let mut diags = Vec::new();
     let mut defines = Vec::new();
@@ -329,6 +333,12 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
                 }
                 blackbox = true;
             }
+            "unexpanded" => {
+                if value.is_some() {
+                    return Err(err(line_no, "@unexpanded takes no value"));
+                }
+                unexpanded = true;
+            }
             other => return Err(err(line_no, format!("unknown directive @{other}"))),
         }
     }
@@ -377,6 +387,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
         phase,
         strict,
         blackbox,
+        unexpanded,
         lrm,
     })
 }
@@ -597,6 +608,7 @@ mod tests {
         assert_eq!(d.phase, 1);
         assert!(!d.strict);
         assert!(!d.blackbox);
+        assert!(!d.unexpanded);
     }
 
     #[test]
@@ -616,6 +628,7 @@ mod tests {
 // @phase: 3
 // @strict
 // @blackbox
+// @unexpanded
 // @lrm: 23.10.2, 6.20.2
 // @lrm: VLX-ELAB
 module top; endmodule
@@ -643,6 +656,7 @@ module top; endmodule
         assert_eq!(d.phase, 3);
         assert!(d.strict);
         assert!(d.blackbox);
+        assert!(d.unexpanded);
         assert_eq!(d.lrm, vec!["23.10.2", "6.20.2", "VLX-ELAB"]);
     }
 

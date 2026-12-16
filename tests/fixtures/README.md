@@ -37,6 +37,7 @@ lines in the header are free text. The header ends at the first line of code.
 | `@phase: <n>` | no | no | Phase in which the fixture becomes active. Defaults to the stage's first phase |
 | `@strict` | no | no | Run in strict mode (verification constructs become errors) |
 | `@blackbox` | no | no | Treat undefined modules as black-box cells (`--blackbox-unknown`), for gate-level netlists |
+| `@unexpanded` | no | no | Elaborate each module once for each set of parameter values instead of expanding its instances |
 
 Consistency rules (checked by `tests/harness.rs`):
 
@@ -137,6 +138,7 @@ becomes the source of truth and this table is generated from it.
 | `E-WIDTH-LIMIT` | elab | Dimension or packed type wider than 2^24 - 1 bits |
 | `E-ELAB-LIMIT` | elab | Instance array, generate loop, design or constant function over the supported size |
 | `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |
+| `E-NOT-EXPANDED` | dataflow | Dataflow of a design whose instances are not expanded |
 | `W-DEFPARAM` | elab | defparam used |
 | `W-WIDTH-TRUNC` | elab | Assignment truncates the value |
 | `W-LITERAL-TRUNC` | elab | Literal value does not fit its size |

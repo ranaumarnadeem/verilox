@@ -38,7 +38,7 @@ pub fn emit_rtlil(design: &Design) -> Rtlil {
     for spec in specs {
         let mut m = Module::new(design, spec.inst, &names, &hier);
         m.build();
-        if design[spec.inst].parent.is_none() {
+        if design.tops.contains(&spec.inst) {
             text.push_str("attribute \\top 1\n");
         }
         m.write(&spec.name, &mut text);

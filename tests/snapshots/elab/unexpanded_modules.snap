@@ -1,0 +1,56 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: without expansion leaf appears once for each width and the instances of leaf and pair refer to modules
+input_file: tests/fixtures/elab/unexpanded_modules.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  port output w0: logic[3:0]$[0:1]
+  port output w1: logic[3:0]$[0:1]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var w0: logic[3:0]$[0:1] width 4 unpacked [2]
+  var w1: logic[3:0]$[0:1] width 4 unpacked [2]
+top.p0 (module pair) -> pair
+  port input a: logic[3:0]
+  port output y: logic[3:0]$[0:1]
+top.p1 (module pair) -> pair
+  port input a: logic[3:0]
+  port output y: logic[3:0]$[0:1]
+top.u (module leaf) -> leaf
+  param W = 8
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+leaf (module leaf)
+  param W = 8
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var n: logic[7:0] width 8
+pair (module pair)
+  port input a: logic[3:0]
+  port output y: logic[3:0]$[0:1]
+  scope g[0]
+  scope g[1]
+  net a: logic[3:0] width 4
+  var y: logic[3:0]$[0:1] width 4 unpacked [2]
+pair.g[0].u (module leaf) -> leaf#2
+  param W = 4
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+pair.g[1].u (module leaf) -> leaf#2
+  param W = 4
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+leaf#2 (module leaf)
+  param W = 4
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var n: logic[3:0] width 4

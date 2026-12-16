@@ -12,8 +12,8 @@ mod index;
 mod node;
 
 pub use dataflow::{
-    analyze, Dataflow, Driver, DriverKind, Latch, Memory, Origin, ReadPort, Register, Reset,
-    WritePort,
+    analyze, process_drivers, Dataflow, Driver, DriverKind, Latch, Memory, Origin, ReadPort,
+    Register, Reset, WritePort,
 };
 pub use dump::to_text;
 pub use fsm::{fsm_dot, fsm_text, state_machines, StateMachine, Transition};

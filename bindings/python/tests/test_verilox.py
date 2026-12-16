@@ -53,6 +53,75 @@ class Compile(unittest.TestCase):
             with self.assertRaises(KeyError):
                 d.signal(path)
 
+    def test_modules_without_expansion(self):
+        src = [fixture("elab/unexpanded_modules.sv")]
+        d = verilox.compile(src, top=["top"], expand=False)
+        self.assertFalse(d.has_errors)
+        self.assertEqual(d.tops, ["top"])
+        modules = [i.path for i in d.instances() if i.parent is None]
+        self.assertEqual(modules, ["top", "leaf", "pair", "leaf#2"])
+        self.assertIsNone(d.instance("top").module)
+        u = d.instance("top.u")
+        self.assertEqual((u.module, u.children, u.drivers), ("leaf", [], []))
+        self.assertEqual(u.signals[-1].path, "top.u.n")
+        self.assertEqual(d.signal("top.u.n").width, 8)
+        self.assertEqual(dict(u.parameters), {"W": "8"})
+        self.assertEqual([(p.name, p.width) for p in u.ports], [("a", 8), ("y", 8)])
+        self.assertEqual(d.signal("leaf.n").width, 8)
+        self.assertEqual(d.signal("leaf#2.n").width, 4)
+        self.assertEqual(d.instance("pair.g[1].u").module, "leaf#2")
+        with self.assertRaisesRegex(ValueError, "expand=False"):
+            d.dataflow()
+        full = verilox.compile(src, top=["top"])
+        self.assertEqual(d.emit(elaborated=True), full.emit(elaborated=True))
+        self.assertIsNone(full.instance("top.u").module)
+
+    def test_drivers_of_an_instance(self):
+        src = [fixture("dataflow/reg_with_reset.sv")]
+        for expand in (True, False):
+            d = verilox.compile(src, top=["top"], expand=expand)
+            [q] = d.instance("top").drivers
+            self.assertEqual((q.signal, q.kind, q.origin), ("top.q", "register", "process"))
+            self.assertIn("top.d", q.value)
+        src = [fixture("elab/unexpanded_modules.sv")]
+        d = verilox.compile(src, top=["top"], expand=False)
+        drivers = [(x.signal, x.value) for x in d.instance("leaf#2").drivers]
+        self.assertEqual(drivers, [("leaf#2.n", "~leaf#2.a"), ("leaf#2.y", "leaf#2.n")])
+        full = verilox.compile(src, top=["top"])
+        drivers = [(x.signal, x.value) for x in full.instance("top.p1.g[0].u").drivers]
+        u = "top.p1.g[0].u"
+        self.assertEqual(drivers, [(f"{u}.n", f"~{u}.a"), (f"{u}.y", f"{u}.n")])
+
+    def test_hierarchical_names_without_expansion(self):
+        src = [fixture("elab/hierarchical_reference_resolve.sv")]
+        d = verilox.compile(src, top=["top"], expand=False)
+        values = {x.signal: x.value for x in d.instance("top").drivers}
+        self.assertEqual(values["top.y_down"], "top.u.inner")
+        self.assertEqual(values["top.y_abs"], "top.u.inner")
+
+    def test_connections(self):
+        src = [fixture("elab/unexpanded_modules.sv")]
+        for expand in (True, False):
+            d = verilox.compile(src, top=["top"], expand=expand)
+            pins = [(c.port, c.value) for c in d.instance("top.p1").connections]
+            self.assertEqual(pins, [("a", "top.a[7:4]"), ("y", "top.w1")])
+        d = verilox.compile([fixture("elab/unconnected_input.sv")])
+        open_pins = [
+            c.port
+            for i in d.instances()
+            for c in i.connections
+            if c.value is None
+        ]
+        self.assertTrue(open_pins)
+
+    def test_connections_of_black_boxes(self):
+        src = [fixture("elab/netlist_blackbox.v")]
+        d = verilox.compile(src, blackbox_unknown=True)
+        cells = [i for i in d.instances() if i.kind == "blackbox"]
+        self.assertTrue(cells)
+        for cell in cells:
+            self.assertTrue(all(c.value for c in cell.connections), cell)
+
     def test_instance_outlives_its_design(self):
         src = [fixture("elab/equal_instances.sv")]
         i = verilox.compile(src).instance("top.p1")

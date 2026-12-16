@@ -6,6 +6,7 @@ use verilox_hir::{Input, Library};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, ParseOptions};
 use verilox_testkit::invariants::{copies_match, for_each_active};
+use verilox_testkit::modules::modules_match;
 use verilox_testkit::pipeline::elaborate_fixture;
 use verilox_testkit::Stage;
 
@@ -23,13 +24,20 @@ fn library(text: &str) -> Library {
     }])
 }
 
-#[track_caller]
-#[allow(clippy::unwrap_used)] // only tests call it
-fn same(text: &str) -> Design {
+fn options() -> Options {
     let mut options = Options::default();
     options.tops = vec!["top".into()];
     options.blackbox_unknown = true;
-    copies_match(&library(text), &options).unwrap()
+    options
+}
+
+/// Elaborates `text` with and without copying, and without expanding.
+#[track_caller]
+#[allow(clippy::unwrap_used)] // only tests call it
+fn same(text: &str) -> Design {
+    let lib = library(text);
+    modules_match(&lib, &options()).unwrap();
+    copies_match(&lib, &options()).unwrap()
 }
 
 #[test]
@@ -221,7 +229,7 @@ endmodule",
 
 #[test]
 fn recursion() {
-    same(
+    let lib = library(
         "module tree #(parameter D = 4) (input a, output y);
   if (D > 0) begin : g
     wire [1:0] t;
@@ -240,12 +248,13 @@ module top (input a, output y, z);
   ping p2 (a);
 endmodule",
     );
+    copies_match(&lib, &options()).unwrap();
 }
 
 #[test]
 fn copy_that_would_be_too_deep() {
     let run = || {
-        let d = same(
+        let lib = library(
             "module chain #(parameter N = 0) ();
   if (N > 0) chain #(N - 1) u ();
 endmodule
@@ -254,6 +263,7 @@ module down #(parameter N = 0) ();
 endmodule
 module top (); chain #(200) c (); down #(40) d0 (); down #(60) d1 (); endmodule",
         );
+        let d = copies_match(&lib, &options()).unwrap();
         assert_eq!(d.diagnostics.len(), 1, "{:?}", d.diagnostics);
     };
     std::thread::Builder::new()

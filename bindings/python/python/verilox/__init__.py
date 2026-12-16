@@ -2,6 +2,7 @@
 """Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog"""
 
 from ._verilox import (
+    Connection,
     Dataflow,
     Design,
     Diagnostic,
@@ -24,6 +25,7 @@ __all__ = [
     "Dataflow",
     "Diagnostic",
     "Instance",
+    "Connection",
     "Port",
     "Signal",
     "Driver",
