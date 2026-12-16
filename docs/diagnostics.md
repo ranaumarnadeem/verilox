@@ -331,28 +331,19 @@ E-NESTING-DEPTH 7:525 expression nested more than 512 levels deep
 
 Verification construct skipped, warning.
 
-Example, `tests/fixtures/parse/verif_skip_assertions.sv`:
+Example, `tests/fixtures/parse/default_disable.sv`:
 
 ```systemverilog
-module m (input logic clk, rst_n, req, output logic gnt);
-  always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) gnt <= 1'b0;
-    else        gnt <= req;
-
-  property p_req_gnt;
-    @(posedge clk) disable iff (!rst_n) req |=> gnt;
-  endproperty
-  assert property (p_req_gnt);
-  cover property (@(posedge clk) req && gnt);
+module m (input logic clk, rst_n, output logic q);
+  default disable iff (!rst_n);
+  assign q = clk;
 endmodule
 ```
 
 Reports:
 
 ```text
-W-VERIF-SKIP 11:3 skipped property declaration
-W-VERIF-SKIP 14:3 skipped concurrent assertion
-W-VERIF-SKIP 15:3 skipped concurrent assertion
+W-VERIF-SKIP 7:3 skipped default disable
 ```
 
 ## `E-VERIF-SKIP`

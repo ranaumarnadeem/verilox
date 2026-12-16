@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a macro of the first file is defined in the library after it; buf8 is 8 bits wide
+input_file: tests/fixtures/elab/macro_across_files.v
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  net y: logic[7:0] width 8
+top.u (module buf8)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  net y: logic[7:0] width 8
+-- specializations --
+top: 1
+buf8: 1

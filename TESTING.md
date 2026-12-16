@@ -235,6 +235,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PP-38 | `preprocess/error_bad_directive` | 22.7, 22.8 | 1 | malformed `default_nettype and `timescale; E-BAD-DIRECTIVE |
 | PP-39 | `preprocess/error_macro_recursion_in_string` | 22.5.1 | 1 | macro used inside its own `" string; E-MACRO-RECURSION once |
 | PP-40 | `preprocess/error_macro_recursion_through_args` | 22.5.1 | 1 | recursion through an argument list that runs past the body; E-MACRO-RECURSION once |
+| PP-41 | `preprocess/paste_comment` | 22.5.1, 5.4 | 1 | a comment whose delimiters are pasted together is a comment after expansion |
 
 ### 8.2 Lex
 
@@ -355,6 +356,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-125 | `parse/error_keyword_as_identifier` | VLX-RECOVERY, 5.6.2 | 1 | keyword used as a name; E-EXPECTED-TOKEN |
 | PA-126 | `parse/method_call_on_member` | 6.19.5, 12.7.1 | 1 | method calls on members, two-variable for-init |
 | PA-127 | `parse/error_nesting_depth` | VLX-RECOVERY, 11.3 | 1 | nesting past the parser limit; E-NESTING-DEPTH |
+| PA-128 | `parse/default_disable` | VLX-VERIF-SKIP | 1 | default disable iff is skipped with a warning |
+| PA-129 | `parse/param_named_type_dims` | 6.20.1, 7.4.1 | 1 | a parameter of a named type with packed dimensions, next to one with unpacked dimensions |
 
 ### 8.4 Elaboration
 
@@ -430,6 +433,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-081 | `elab/recursive_body_parameter` | 23.10, 27.5 | 2 | recursion that ends by a parameter declared in the module body |
 | EL-082 | `elab/equal_instances` | 23.6, 27.4 | 2 | equal instances keep their own paths; hierarchical names reach into each |
 | EL-083 | `elab/unexpanded_modules` | VLX-ELAB | 2 | without expansion each module appears once for each parameter set |
+| EL-086 | `elab/macro_across_files` | 3.12.1, 22.5.1 | 2 | a macro of the first file is defined in the library after it |
 
 ### 8.5 Dataflow
 

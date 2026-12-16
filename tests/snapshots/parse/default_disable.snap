@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: default disable iff is skipped with a warning
+input_file: tests/fixtures/parse/default_disable.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 7:3 skipped default disable
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic clk, rst_n, output logic q)`
+      AnsiPort `input logic clk`
+        DataType `logic`
+        Name `clk`
+      AnsiPort `rst_n`
+        Name `rst_n`
+      AnsiPort `output logic q`
+        DataType `logic`
+        Name `q`
+    VerifSkip `default disable iff (!rst_n);`
+    ContinuousAssign `assign q = clk;`
+      AssignItem `q = clk`
+        NameExpr `q`
+        NameExpr `clk`

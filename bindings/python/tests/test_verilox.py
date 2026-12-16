@@ -281,6 +281,14 @@ class Emit(unittest.TestCase):
         self.assertFalse(modules.expanded)
         self.assertEqual(modules.emit_rtlil().text, out.text)
 
+    def test_macros_reach_later_files(self):
+        src, lib = fixture("elab/macro_across_files.v"), fixture("elab/lib/uses_macro.v")
+        for kw in ({"libraries": [lib]}, {}):
+            files = [src] if kw else [src, lib]
+            d = verilox.compile(files, top=["top"], **kw)
+            self.assertFalse(d.has_errors)
+            self.assertEqual(d.signal("top.u.y").width, 8)
+
     def test_rtlil_reports_what_it_cannot_write(self):
         src = [fixture("codegen/rtlil_error_upward_reference.sv")]
         d = verilox.compile(src, top=["top"])

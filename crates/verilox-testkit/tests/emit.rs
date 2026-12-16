@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use verilox_diag::{has_errors, Diagnostic};
 use verilox_hir::{Input, Library};
 use verilox_span::SourceDb;
-use verilox_syntax::{parse, preprocess, Options, ParseOptions};
+use verilox_syntax::{parse, preprocess_all, Options, ParseOptions};
 use verilox_testkit::{corpus_root, discover, Stage};
 
 /// A compiled set of sources.
@@ -29,10 +29,7 @@ fn compile(files: &[(String, String)], top: Option<&str>, include: &[PathBuf]) -
         .collect();
     let mut options = Options::default();
     options.include_dirs = include.to_vec();
-    let pps: Vec<_> = ids
-        .iter()
-        .map(|&f| preprocess(&mut db, f, &options))
-        .collect();
+    let pps = preprocess_all(&mut db, &ids, &options);
     let trees: Vec<_> = pps
         .iter()
         .map(|pp| parse(&db, pp, &ParseOptions::default()))

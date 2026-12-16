@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use verilox_diag::{Diagnostic, Severity};
 use verilox_hir::{Input, Library};
 use verilox_span::SourceDb;
-use verilox_syntax::{parse, preprocess, Options, ParseOptions};
+use verilox_syntax::{parse, preprocess, preprocess_all, Options, ParseOptions};
 use verilox_testkit::corpus_root;
 use verilox_testkit::invariants::copies_match;
 use verilox_testkit::modules::modules_match;
@@ -87,10 +87,8 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
     }
     let mut options = Options::default();
     options.include_dirs = d.include_dirs.clone();
-    let pps: Vec<_> = files
-        .iter()
-        .map(|&(f, _)| preprocess(&mut db, f, &options))
-        .collect();
+    let ids: Vec<_> = files.iter().map(|&(f, _)| f).collect();
+    let pps = preprocess_all(&mut db, &ids, &options);
     let trees: Vec<_> = pps
         .iter()
         .map(|pp| parse(&db, pp, &ParseOptions::default()))

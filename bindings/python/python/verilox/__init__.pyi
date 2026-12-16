@@ -44,7 +44,10 @@ def compile(
     blackbox_unknown: bool = False,
     expand: bool = True,
 ) -> Design:
-    """With `expand=False` the design holds each module once for each set of
+    """Files, then libraries, are read in order, and a macro defined in one
+    is defined in those after it.
+
+    With `expand=False` the design holds each module once for each set of
     parameter values, however many instances it has. `instances()` gives
     these modules, which have no parent, each followed by the instances
     inside it. `module` is the path of the module an instance refers to,

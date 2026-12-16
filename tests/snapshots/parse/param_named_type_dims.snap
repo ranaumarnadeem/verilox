@@ -1,0 +1,54 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a parameter of a named type with packed dimensions, next to one with unpacked dimensions"
+input_file: tests/fixtures/parse/param_named_type_dims.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  PackageDecl
+    Name `p`
+    TypedefDecl `typedef struct packed {logic [3:0] e; logic [3:0] m;} enc_t;`
+      DataType `struct packed {logic [3:0] e; logic [3:0] m;}`
+        StructType `struct packed {logic [3:0] e; logic [3:0] m;}`
+          StructMember `logic [3:0] e;`
+            DataType `logic [3:0]`
+              PackedDim `[3:0]`
+                LiteralExpr `3`
+                LiteralExpr `0`
+            Declarator `e`
+              Name `e`
+          StructMember `logic [3:0] m;`
+            DataType `logic [3:0]`
+              PackedDim `[3:0]`
+                LiteralExpr `3`
+                LiteralExpr `0`
+            Declarator `m`
+              Name `m`
+      Name `enc_t`
+    ParamDecl `localparam enc_t [0:1] ENC = '{'{1, 2}, '{3, 4}};`
+      DataType `enc_t [0:1]`
+        TypeName `enc_t`
+        PackedDim `[0:1]`
+          LiteralExpr `0`
+          LiteralExpr `1`
+      ParamAssign `ENC = '{'{1, 2}, '{3, 4}}`
+        Name `ENC`
+        AssignPatternExpr `'{'{1, 2}, '{3, 4}}`
+          AssignPatternExpr `'{1, 2}`
+            LiteralExpr `1`
+            LiteralExpr `2`
+          AssignPatternExpr `'{3, 4}`
+            LiteralExpr `3`
+            LiteralExpr `4`
+    ParamDecl `localparam int TAB [0:1] = '{5, 6};`
+      DataType `int`
+      ParamAssign `TAB [0:1] = '{5, 6}`
+        Name `TAB`
+        UnpackedDim `[0:1]`
+          LiteralExpr `0`
+          LiteralExpr `1`
+        AssignPatternExpr `'{5, 6}`
+          LiteralExpr `5`
+          LiteralExpr `6`

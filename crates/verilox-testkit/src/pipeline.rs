@@ -7,8 +7,8 @@ use verilox_diag::Diagnostic;
 use verilox_span::{FileId, SourceDb, Span};
 use verilox_syntax::internal::{lex, Role};
 use verilox_syntax::{
-    parse, preprocess, Define, EventKind, KeywordVersion, Options, ParseOptions, Preprocessed,
-    SyntaxKind,
+    parse, preprocess, preprocess_all, Define, EventKind, KeywordVersion, Options, ParseOptions,
+    Preprocessed, SyntaxKind,
 };
 
 use crate::invariants::{render, Diag};
@@ -263,10 +263,8 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
         }
     }
     let parse_opts = parse_options(fx);
-    let mut pps = Vec::new();
-    for &(f, _) in &files {
-        pps.push(preprocess(&mut db, f, &opts));
-    }
+    let ids: Vec<_> = files.iter().map(|&(f, _)| f).collect();
+    let pps = preprocess_all(&mut db, &ids, &opts);
     let trees: Vec<_> = pps.iter().map(|pp| parse(&db, pp, &parse_opts)).collect();
     let inputs: Vec<verilox_hir::Input> = files
         .iter()

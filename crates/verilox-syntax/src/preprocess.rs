@@ -319,6 +319,31 @@ impl Preprocessed {
 
 /// Preprocesses `main` and everything it includes.
 pub fn preprocess(db: &mut SourceDb, main: FileId, options: &Options) -> Preprocessed {
+    preprocess_file(db, main, options, &mut None)
+}
+
+/// Preprocesses files in order as one compilation unit (LRM 3.12.1): a
+/// macro defined in a file is defined in the files after it. The other
+/// directives apply to the file they are in.
+pub fn preprocess_all(db: &mut SourceDb, files: &[FileId], options: &Options) -> Vec<Preprocessed> {
+    let mut macros = None;
+    files
+        .iter()
+        .map(|&f| preprocess_file(db, f, options, &mut macros))
+        .collect()
+}
+
+type Macros = HashMap<String, Rc<MacroDef>>;
+
+/// `macros` holds the macros of the files before, `None` for the first.
+fn preprocess_file(
+    db: &mut SourceDb,
+    main: FileId,
+    options: &Options,
+    macros: &mut Option<Macros>,
+) -> Preprocessed {
+    let known = macros.take();
+    let first = known.is_none();
     let generated = db.add("<generated>", "");
     let cmdline = db.add("<command line>", "");
     let mut pp = Pp {
@@ -326,7 +351,7 @@ pub fn preprocess(db: &mut SourceDb, main: FileId, options: &Options) -> Preproc
         options,
         sources: Vec::new(),
         pushback: Vec::new(),
-        macros: HashMap::new(),
+        macros: known.unwrap_or_default(),
         conds: Vec::new(),
         versions: vec![options.keyword_version],
         out: Vec::new(),
@@ -345,8 +370,10 @@ pub fn preprocess(db: &mut SourceDb, main: FileId, options: &Options) -> Preproc
         input_bytes: 0,
         copied: 0,
     };
-    for d in &options.defines {
-        pp.define_cmdline(cmdline, d);
+    if first {
+        for d in &options.defines {
+            pp.define_cmdline(cmdline, d);
+        }
     }
     let end = pp.db.file(main).text().len();
     pp.input_bytes = end;
@@ -361,6 +388,7 @@ pub fn preprocess(db: &mut SourceDb, main: FileId, options: &Options) -> Preproc
             format!("`{} without a matching `endif", cond.name),
         ));
     }
+    *macros = Some(pp.macros);
     Preprocessed {
         main,
         tokens: pp.out,
@@ -419,6 +447,8 @@ struct Pieces {
     out: Vec<Raw>,
     paste: bool,
     chain: Option<String>,
+    /// Where a comment opened by a pasted `/*` starts in `out`.
+    comment: Option<usize>,
     id: ExpansionId,
 }
 
@@ -427,7 +457,7 @@ struct Pp<'a> {
     options: &'a Options,
     sources: Vec<Source>,
     pushback: Vec<Raw>,
-    macros: HashMap<String, Rc<MacroDef>>,
+    macros: Macros,
     conds: Vec<Cond>,
     versions: Vec<KeywordVersion>,
     out: Vec<PpToken>,
@@ -1559,6 +1589,7 @@ impl Pp<'_> {
             out: Vec::new(),
             paste: false,
             chain: None,
+            comment: None,
             id,
         };
         let mut i = 0;
@@ -1619,6 +1650,10 @@ impl Pp<'_> {
             i += 1;
         }
         self.finish_chain(&mut out);
+        if let Some(at) = out.comment {
+            let open = self.generate("/*", id);
+            out.out.splice(at..at, open);
+        }
         self.copied = copied;
         Some(out.out)
     }
@@ -1718,10 +1753,24 @@ impl Pp<'_> {
     }
 
     fn finish_chain(&mut self, out: &mut Pieces) {
-        if let Some(chain) = out.chain.take() {
-            let toks = self.generate(&chain, out.id);
-            out.out.extend(toks);
-        }
+        let Some(chain) = out.chain.take() else {
+            return;
+        };
+        let text = match out.comment {
+            None if chain == "/*" => {
+                out.comment = Some(out.out.len());
+                return;
+            }
+            Some(at) if chain.ends_with("*/") => {
+                out.comment = None;
+                let inside = out.out.split_off(at);
+                let inside: String = inside.iter().map(|r| self.text(r.tok)).collect();
+                format!("/*{inside}{chain}")
+            }
+            _ => chain,
+        };
+        let toks = self.generate(&text, out.id);
+        out.out.extend(toks);
     }
 
     fn builtin(&mut self, raw: Raw, name: &str) {

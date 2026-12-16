@@ -393,10 +393,12 @@ fn run(command: &Command) -> Result<bool, String> {
     let sources = collect(args)?;
     let mut errors = 0;
     let mut warnings = 0;
+    let mut db = SourceDb::new();
+    let mut files = Vec::new();
     for path in &sources.files {
-        let mut db = SourceDb::new();
-        let file = load(&mut db, path)?;
-        let pp = syntax::preprocess(&mut db, file, &sources.options);
+        files.push(load(&mut db, path)?);
+    }
+    for pp in syntax::preprocess_all(&mut db, &files, &sources.options) {
         let mut diags = pp.diagnostics.clone();
         if mode == 2 {
             print!("{}", pp.expanded_text(&db));

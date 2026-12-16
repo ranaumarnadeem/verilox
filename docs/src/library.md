@@ -19,6 +19,11 @@ later releases, so set their fields one by one. `compile` fails with a
 `CompileError` only when a file cannot be read; errors in the design are
 diagnostics.
 
+The files, then the libraries, are read in order as one compilation unit:
+a macro defined in one is defined in those after it, so a file of defines
+comes first. Other directives, such as `` `default_nettype``, apply to the
+file they are in.
+
 `Compiled` holds the source database (for rendering diagnostics), the
 library of definitions with their syntax trees, the elaborated `Design` and
 every diagnostic. Index a `Design` with an `InstanceId` for an instance, or

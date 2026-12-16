@@ -143,10 +143,8 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
     options.defines.clone_from(&sources.defines);
     options.include_dirs.clone_from(&sources.include_dirs);
     options.keyword_version = sources.keywords;
-    let pps: Vec<_> = files
-        .iter()
-        .map(|&(f, _)| syntax::preprocess(&mut db, f, &options))
-        .collect();
+    let ids: Vec<_> = files.iter().map(|&(f, _)| f).collect();
+    let pps = syntax::preprocess_all(&mut db, &ids, &options);
     let mut parse_options = ParseOptions::default();
     parse_options.strict = sources.strict;
     let trees: Vec<_> = pps

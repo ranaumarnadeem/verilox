@@ -14,8 +14,8 @@ pub use cst::{
 pub use keywords::KeywordVersion;
 pub use kind::SyntaxKind;
 pub use preprocess::{
-    preprocess, Define, Event, EventKind, Expansion, ExpansionId, Options, Preprocessed, TimeUnit,
-    TimeValue,
+    preprocess, preprocess_all, Define, Event, EventKind, Expansion, ExpansionId, Options,
+    Preprocessed, TimeUnit, TimeValue,
 };
 
 /// Items that sibling crates and tests use. Not part of the API.

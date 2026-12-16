@@ -66,6 +66,8 @@ def compile_fixture(path: Path, h: dict):
         args += ["-I", str(path.parent / inc)]
     for lib in h["library"]:
         args += ["-v", str(path.parent / lib)]
+    if h["library"]:
+        args += ["--single-unit", "--libraries-inherit-macros"]
     for d in h["define"]:
         args += ["-D", d]
     if h.get("top") not in (None, "auto"):

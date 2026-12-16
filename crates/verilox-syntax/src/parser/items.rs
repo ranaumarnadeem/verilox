@@ -277,6 +277,7 @@ pub(crate) fn module_item(p: &mut Parser) {
                 skip_region(p, KwClocking, KwEndclocking, "clocking block");
             }
         }
+        KwDefault if p.nth(1) == KwDisable => skip_statement(p, "default disable"),
         KwBind | KwLet => skip_statement(p, "verification statement"),
         _ if is_assertion(k) => skip_assertion(p),
         _ if at_name(p) && p.nth(1) == Colon && is_assertion(p.nth(2)) => skip_assertion(p),
@@ -438,8 +439,16 @@ pub(crate) fn param_decl(p: &mut Parser, terminated: bool) {
 fn param_type(p: &mut Parser) {
     if is_type_keyword(p.current()) || p.at_any(&[KwSigned, KwUnsigned, LBracket]) {
         data_type_or_implicit(p);
-    } else if at_name(p) && !matches!(p.nth(1), Eq | Comma | RParen | Semi | LBracket) {
-        data_type(p);
+    } else if at_name(p) {
+        let after = skip_dims(p, 1);
+        let typed = if after == 1 {
+            !matches!(p.nth(1), Eq | Comma | RParen | Semi)
+        } else {
+            is_name_kind(p.nth(after))
+        };
+        if typed {
+            data_type(p);
+        }
     }
 }
 

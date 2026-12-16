@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a comment whose delimiters are pasted together is a comment after expansion
+input_file: tests/fixtures/preprocess/paste_comment.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic clk, rst, d, output logic q);
+  always_ff @(posedge clk) q <= rst ? '0 : d;
+endmodule
+-- expansions --
+8:3 `FF defined 4:9: always_ff @ ( posedge clk ) q <= rst ? '0 : d ;
