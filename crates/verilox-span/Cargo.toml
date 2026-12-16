@@ -1,6 +1,6 @@
 [package]
 name = "verilox-span"
-description = "Source files, spans and source maps for verilox"
+description = "Source files, spans and source maps for Verilog tools, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

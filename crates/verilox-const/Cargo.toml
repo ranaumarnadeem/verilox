@@ -1,6 +1,6 @@
 [package]
 name = "verilox-const"
-description = "4-state arbitrary-width values and constant evaluation"
+description = "Four-state Verilog values of any width and constant arithmetic, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "verilox-diag"
-description = "Diagnostic codes, severities and rendering for verilox"
+description = "Diagnostic codes, severities and rendering for Verilog tools, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

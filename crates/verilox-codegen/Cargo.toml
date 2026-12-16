@@ -1,6 +1,6 @@
 [package]
 name = "verilox-codegen"
-description = "Verilog emitter"
+description = "Verilog and Yosys RTLIL output for elaborated designs, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

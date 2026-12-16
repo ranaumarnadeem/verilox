@@ -1,6 +1,6 @@
 [package]
 name = "verilox-analysis"
-description = "Hierarchy, connectivity, dataflow and FSM analysis"
+description = "Dataflow, register, memory, state machine and lint analysis of Verilog and SystemVerilog designs, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

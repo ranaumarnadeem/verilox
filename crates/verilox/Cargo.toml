@@ -1,6 +1,6 @@
 [package]
 name = "verilox"
-description = "Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog"
+description = "Verilog and SystemVerilog parser, elaborator and dataflow analyzer: hierarchy, drivers, registers, state machines, rewriting and RTLIL"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

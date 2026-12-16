@@ -1,6 +1,6 @@
 [package]
 name = "verilox-elab"
-description = "Elaboration and the elaborated IR"
+description = "Verilog and SystemVerilog elaboration: parameters, generate blocks, widths and the elaborated IR, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

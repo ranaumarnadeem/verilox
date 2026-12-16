@@ -258,7 +258,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "verilox-analysis"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "verilox-const",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-codegen"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "rowan",
  "verilox-const",
@@ -282,21 +282,21 @@ dependencies = [
 
 [[package]]
 name = "verilox-const"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "num-bigint",
 ]
 
 [[package]]
 name = "verilox-diag"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "verilox-span",
 ]
 
 [[package]]
 name = "verilox-elab"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "la-arena",
  "num-bigint",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-hir"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "verilox-diag",
  "verilox-span",
@@ -332,11 +332,11 @@ dependencies = [
 
 [[package]]
 name = "verilox-span"
-version = "0.5.0"
+version = "0.1.0"
 
 [[package]]
 name = "verilox-syntax"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "rowan",
  "verilox-diag",

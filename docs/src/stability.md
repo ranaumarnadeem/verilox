@@ -12,8 +12,8 @@ verilox follows semantic versioning on four surfaces:
 
 Everything else is outside the promise: items hidden from the API
 documentation, the wording of diagnostic messages, the text and DOT
-renderings (`to_text`, `to_dot`, `fsm_text`, `fsm_dot`), the command line's
-output, and performance. Constructs that the elaborated IR models as
+renderings (`to_text`, `to_dot`, `fsm_text`, `fsm_dot`) and
+performance. Constructs that the elaborated IR models as
 `ExprKind::Opaque`, or the dataflow as `Node::Unknown`, may get dedicated
 variants in any release.
 
@@ -21,13 +21,13 @@ All crates and the Python package share one version number.
 
 ## What a release may change
 
-Before 1.0, the second number is the major one: `0.5.z` releases are
-compatible with each other, and `0.6.0` may break them.
+Before 1.0, the second number is the major one: `0.1.z` releases are
+compatible with each other, and `0.2.0` may break them.
 
 | Release | May contain | Does not contain |
 |---|---|---|
-| 0.5.z | New items. New variants of non-exhaustive enums and new fields of non-exhaustive structs. New diagnostic codes. New JSON fields and new kind strings. Constructs that leave `Opaque` or `Unknown`. Deprecations. A higher minimum Rust version. Bug fixes that change output. Errors on input the LRM forbids. | Removals, renames, signature or type changes, a higher severity for an existing diagnostic code, new errors on input the LRM allows |
-| 0.6.0 | Any of the above. Removal of items deprecated in 0.5.z. JSON schema 2. Major upgrades of public dependencies. | Reuse of a retired diagnostic code |
+| 0.1.z | New items. New variants of non-exhaustive enums and new fields of non-exhaustive structs. New diagnostic codes. New JSON fields and new kind strings. Constructs that leave `Opaque` or `Unknown`. Deprecations. A higher minimum Rust version. Bug fixes that change output. Errors on input the LRM forbids. | Removals, renames, signature or type changes, a higher severity for an existing diagnostic code, new errors on input the LRM allows |
+| 0.2.0 | Any of the above. Removal of items deprecated in 0.1.z. JSON schema 2. Major upgrades of public dependencies. | Reuse of a retired diagnostic code |
 
 The public dependencies are rowan, whose types make up the syntax tree, and
 num-bigint, which `LogicVec` converts to and from. A major upgrade of
@@ -50,7 +50,7 @@ behavior changes.
 
 The crates declare the oldest Rust release they build with in
 `rust-version`. It is raised only to a release at least six months old, in
-a `0.5.z` release with a changelog entry.
+a `0.1.z` release with a changelog entry.
 
 ## Python
 
@@ -63,7 +63,7 @@ that compiled it.
 PyPI does not treat `0.y` as a major version, so pin compatible releases:
 
 ```sh
-pip install "verilox~=0.5.0"
+pip install "verilox~=0.1.0"
 ```
 
 ## JSON

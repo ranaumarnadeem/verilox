@@ -1,6 +1,6 @@
 [package]
 name = "verilox-syntax"
-description = "Preprocessor, lexer, parser and CST for verilox"
+description = "Verilog and SystemVerilog preprocessor, lexer and lossless parser, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -654,7 +654,7 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "verilox"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "verilox-analysis",
  "verilox-codegen",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-analysis"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "verilox-const",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-cli"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "verilox",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-codegen"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "rowan",
  "verilox-const",
@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-const"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "num-bigint",
  "proptest",
@@ -708,14 +708,14 @@ dependencies = [
 
 [[package]]
 name = "verilox-diag"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "verilox-span",
 ]
 
 [[package]]
 name = "verilox-elab"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "la-arena",
  "num-bigint",
@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-hir"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "verilox-diag",
  "verilox-span",
@@ -738,11 +738,11 @@ dependencies = [
 
 [[package]]
 name = "verilox-span"
-version = "0.5.0"
+version = "0.1.0"
 
 [[package]]
 name = "verilox-syntax"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "proptest",
  "rowan",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "verilox-testkit"
-version = "0.5.0"
+version = "0.1.0"
 dependencies = [
  "insta",
  "serde_json",

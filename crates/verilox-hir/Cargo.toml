@@ -1,6 +1,6 @@
 [package]
 name = "verilox-hir"
-description = "HIR: lowering, name resolution and type resolution"
+description = "Library of Verilog and SystemVerilog definitions over the syntax tree, part of verilox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
