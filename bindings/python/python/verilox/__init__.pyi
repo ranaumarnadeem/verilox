@@ -11,12 +11,18 @@ __all__ = [
     "Design",
     "Dataflow",
     "Diagnostic",
+    "Location",
+    "Rtlil",
     "Instance",
     "Connection",
     "Port",
     "Signal",
     "Driver",
     "Register",
+    "Latch",
+    "Memory",
+    "WritePort",
+    "ReadPort",
     "StateMachine",
     "Transition",
     "Rewriter",
@@ -56,10 +62,29 @@ class Diagnostic:
     notes: list[str]
 
 @final
+class Location:
+    """Where a name is declared, an ANSI port declaration or the top module
+    starts, or the assignment or procedural block of a driver starts. `str()`
+    of a location is `file:line:column`."""
+
+    file: str
+    line: int
+    column: int
+
+@final
+class Rtlil:
+    """A construct without an RTLIL form is written as x and has an
+    `E-RTLIL-UNSUPPORTED` in `diagnostics`: check them before using `text`."""
+
+    text: str
+    diagnostics: list[Diagnostic]
+
+@final
 class Port:
     name: str
     direction: Literal["input", "output", "inout", "ref", "interface"]
     width: Optional[int]
+    location: Location
 
 @final
 class Signal:
@@ -69,6 +94,7 @@ class Signal:
     type: str
     width: int
     signed: bool
+    location: Location
 
 @final
 class Connection:
@@ -98,6 +124,7 @@ class Instance:
     connections: list[Connection]
     drivers: list[Driver]
     module: Optional[str]
+    location: Location
     @property
     def parameters(self) -> dict[str, str]: ...
     @property
@@ -114,20 +141,32 @@ class Design:
     def has_errors(self) -> bool: ...
     @property
     def tops(self) -> list[str]: ...
+    @property
+    def expanded(self) -> bool: ...
     def instances(self) -> list[Instance]: ...
     def instance(self, path: str) -> Optional[Instance]: ...
     def signal(self, path: str) -> Signal: ...
     def to_json(self) -> str: ...
     def to_text(self) -> str: ...
     def emit(self, elaborated: bool = False) -> str: ...
+    def emit_rtlil(self) -> Rtlil: ...
     def dataflow(self) -> Dataflow: ...
 
 @final
 class Driver:
+    """Drives the `width` bits from `lsb` up of the signal at `path`;
+    `signal` is that bit range as text. `reads` has the paths of the signals
+    in `value`."""
+
     signal: str
+    path: str
+    lsb: int
+    width: int
     kind: Literal["comb", "register", "latch", "memory", "initial"]
     origin: Literal["process", "connection", "cell", "memory", "input"]
     value: str
+    reads: list[str]
+    location: Location
 
 @final
 class Register:
@@ -138,6 +177,35 @@ class Register:
     sync_reset: Optional[tuple[str, str]]
     enables: list[str]
     next: str
+    location: Location
+
+@final
+class Latch:
+    """`intended` when it comes from an `always_latch`."""
+
+    signal: str
+    intended: bool
+    location: Location
+
+@final
+class WritePort:
+    clock: Optional[str]
+    edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
+    enables: list[str]
+    address: str
+    data: str
+
+@final
+class ReadPort:
+    address: str
+    target: str
+    synchronous: bool
+
+@final
+class Memory:
+    signal: str
+    writes: list[WritePort]
+    reads: list[ReadPort]
 
 @final
 class Transition:
@@ -157,9 +225,12 @@ class Dataflow:
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
     def drivers(self, signal: str) -> list[Driver]: ...
+    def readers(self, signal: str) -> list[Driver]: ...
     def fan_in(self, signal: str) -> list[str]: ...
     def fan_out(self, signal: str) -> list[str]: ...
     def registers(self) -> list[Register]: ...
+    def latches(self) -> list[Latch]: ...
+    def memories(self) -> list[Memory]: ...
     def state_machines(self) -> list[StateMachine]: ...
     def to_json(self) -> str: ...
     def to_text(self) -> str: ...

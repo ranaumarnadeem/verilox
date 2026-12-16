@@ -41,7 +41,7 @@ and reports, per destination signal, where their source sets differ.
 | `getTerms()` | `design.instances()`, then each instance's `signals` |
 | Walking `ModuleDef` and `InstanceList` nodes | `verilox.compile(files, expand=False)`, then `instances()` and `connections` |
 | Walking `Assign` and `Always` nodes | each instance's `drivers` |
-| `getBinddict()` | `dataflow.drivers(path)` for each signal |
+| `getBinddict()` | `dataflow.drivers(path)` for each signal; `reads` has the signals in the value |
 | `VerilogControlflowAnalyzer` | `dataflow.state_machines()` |
 | `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit(elaborated=True)` |
 | Edit the AST, then regenerate | `verilox.Rewriter(design)` |

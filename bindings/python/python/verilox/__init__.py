@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fast parser, elaborator and analyzer for synthesizable Verilog and SystemVerilog"""
+"""Verilog and SystemVerilog parser, elaborator and dataflow analyzer"""
 
 from ._verilox import (
     Connection,
@@ -8,12 +8,18 @@ from ._verilox import (
     Diagnostic,
     Driver,
     Instance,
+    Latch,
+    Location,
+    Memory,
     Port,
+    ReadPort,
     Register,
     Rewriter,
+    Rtlil,
     Signal,
     StateMachine,
     Transition,
+    WritePort,
     __version__,
     compile,
 )
@@ -24,12 +30,18 @@ __all__ = [
     "Design",
     "Dataflow",
     "Diagnostic",
+    "Location",
+    "Rtlil",
     "Instance",
     "Connection",
     "Port",
     "Signal",
     "Driver",
     "Register",
+    "Latch",
+    "Memory",
+    "WritePort",
+    "ReadPort",
     "StateMachine",
     "Transition",
     "Rewriter",

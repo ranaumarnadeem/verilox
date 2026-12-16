@@ -59,9 +59,10 @@ class Guide(unittest.TestCase):
         self.assertIn("top.state has the states IDLE, RUN, WAIT", text)
 
     def test_python_readme(self):
-        text = run_examples("bindings/python/README.md", 5)
+        text = run_examples("bindings/python/README.md", 6)
         self.assertIn("  state top.state_t 2", text)
-        self.assertIn("top.busy = ", text)
+        self.assertIn("top.sv:24:10 top.busy = ", text)
+        self.assertIn("reads ['top.state']", text)
         self.assertIn("top.state RUN -> WAIT ['top.done']", text)
         self.assertIn("module top", text)
 

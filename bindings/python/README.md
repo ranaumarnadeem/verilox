@@ -6,7 +6,8 @@ Python.
 verilox reads synthesizable RTL or a gate-level netlist and answers
 questions about the design: module hierarchy, resolved parameters, signal
 widths, drivers, registers and state machines. It also edits source files
-without touching their formatting, and writes designs back out as Verilog.
+without touching their formatting, and writes designs back out as Verilog
+or as RTLIL for Yosys.
 It is written in Rust, needs no external tools such as Icarus Verilog, and
 is a modern alternative to Pyverilog that reads SystemVerilog.
 
@@ -43,7 +44,7 @@ Find what drives a signal, the registers and the state machines:
 ```python
 dataflow = design.dataflow()
 for drv in dataflow.drivers("top.busy"):
-    print(drv.signal, "=", drv.value)
+    print(drv.location, drv.signal, "=", drv.value, "reads", drv.reads)
 print(dataflow.fan_in("top.busy"))
 
 for reg in dataflow.registers():
@@ -76,6 +77,17 @@ Write the design with parameters applied and generate blocks unrolled:
 
 ```python
 print(design.emit(elaborated=True))
+```
+
+Hand the design to Yosys, which then needs no SystemVerilog support of its
+own. A construct without an RTLIL form is written as x and reported:
+
+```python
+rtlil = design.emit_rtlil()
+for d in rtlil.diagnostics:
+    print(d)
+with open("top.il", "w") as f:
+    f.write(rtlil.text)
 ```
 
 `compile` also takes `libraries`, `include_dirs`, `defines` and

@@ -72,15 +72,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|---|
 | Check files for errors | `design.diagnostics` | `compiled.diagnostics` |
 | Walk the hierarchy with resolved parameters | `design.instances()` | `design.preorder()` |
-| Find what drives a signal | `dataflow.drivers(path)` | `dataflow.drivers_of(signal)` |
+| Find what drives a signal and what reads it | `dataflow.drivers(path)`, `readers(path)` | `dataflow.drivers_of(signal)`, `readers_of` |
 | Trace fan-in and fan-out cones | `dataflow.fan_in(path)`, `fan_out(path)` | `dataflow.fan_in(signal)`, `fan_out` |
 | List registers with clocks, resets and enables | `dataflow.registers()` | `dataflow.registers` |
+| List latches and memories with their ports | `dataflow.latches()`, `memories()` | `dataflow.latches`, `memories` |
 | Extract state machines | `dataflow.state_machines()` | `analysis::state_machines` |
 | Find multiple drivers, latches, loops and undriven signals | `dataflow.diagnostics` | `dataflow.diagnostics` |
 | Read a large netlist module by module | `verilox.compile(files, expand=False)` | `Sources::expand` |
 | Rename signals, change ports, insert logic | `verilox.Rewriter` | `rewrite::Rewriter` |
 | Write Verilog, as written or elaborated | `design.emit()` | `codegen::emit`, `codegen::emit_elaborated` |
-| Export to Yosys | | `codegen::emit_rtlil` |
+| Export to Yosys | `design.emit_rtlil()` | `codegen::emit_rtlil` |
 | Export JSON | `to_json()` | `elab::to_json`, `analysis::to_json` |
 | Walk the lossless syntax tree | | `syntax::parse` |
 
@@ -129,9 +130,9 @@ when the cells are not defined. `expand=False` keeps netlists with many
 instances small.
 
 **Can Yosys synthesize SystemVerilog through verilox?**
-Yes. `codegen::emit_rtlil` writes the elaborated design as RTLIL, which
-Yosys reads with `read_rtlil`. [Writing Verilog](docs/src/codegen.md) lists
-what has no RTLIL form.
+Yes. `design.emit_rtlil()` in Python and `codegen::emit_rtlil` in Rust write
+the elaborated design as RTLIL, which Yosys reads with `read_rtlil`.
+[Writing Verilog](docs/src/codegen.md) lists what has no RTLIL form.
 
 **Is verilox a simulator or a synthesis tool?**
 No. It reads, analyzes, edits and writes designs.

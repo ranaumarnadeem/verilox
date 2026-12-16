@@ -133,6 +133,21 @@ class Compile(unittest.TestCase):
         self.assertEqual(i.signals[-1].path, "top.p1.g[1].t")
         self.assertEqual(repr(i), "<Instance top.p1 (pair)>")
 
+    def test_locations(self):
+        src = fixture("dataflow/reg_with_reset.sv")
+        d = verilox.compile([src], top=["top"])
+        lines = Path(src).read_text().splitlines()
+        top = d.instance("top")
+        self.assertIn("module top", lines[top.location.line - 1])
+        q = d.signal("top.q").location
+        self.assertEqual(lines[q.line - 1][q.column - 1 :], "output logic [3:0] q);")
+        self.assertEqual(top.ports[-1].location, q)
+        self.assertEqual(str(q), f"{q.file}:{q.line}:{q.column}")
+        self.assertTrue(q.file.endswith("reg_with_reset.sv"))
+        (drv,) = d.dataflow().drivers("top.q")
+        self.assertIn("always_ff", "".join(lines[drv.location.line - 1 :]))
+        self.assertEqual(d.dataflow().registers()[0].location, drv.location)
+
     def test_diagnostics(self):
         d = verilox.compile([fixture("preprocess/error_undefined_macro.sv")])
         self.assertTrue(d.has_errors)
@@ -179,6 +194,50 @@ class Dataflow(unittest.TestCase):
         self.assertEqual(reg.next, "top.d")
         self.assertEqual(df.diagnostics, [])
 
+    def test_driver_ranges_and_reads(self):
+        d = verilox.compile([fixture("dataflow/bit_range_drivers.sv")], top=["top"])
+        df = d.dataflow()
+        drivers = [(x.signal, x.path, x.lsb, x.width, x.reads) for x in df.drivers("top.y")]
+        self.assertEqual(
+            sorted(drivers),
+            [
+                ("top.y[3:0]", "top.y", 0, 4, ["top.a"]),
+                ("top.y[7:4]", "top.y", 4, 4, ["top.b"]),
+            ],
+        )
+
+    def test_readers(self):
+        d = verilox.compile([fixture("dataflow/hierarchical_cone.sv")], top=["top"])
+        df = d.dataflow()
+        paths = [s.path for i in d.instances() for s in i.signals]
+        for path in paths:
+            for x in df.readers(path):
+                self.assertIn(path, x.reads)
+            for x in df.drivers(path):
+                for read in x.reads:
+                    self.assertIn(x.path, [r.path for r in df.readers(read)])
+        self.assertTrue(df.readers("top.a"))
+        self.assertEqual(df.readers("top.y"), [])
+        with self.assertRaises(KeyError):
+            df.readers("top.nope")
+
+    def test_memory(self):
+        d = verilox.compile([fixture("dataflow/memory_inference.sv")], top=["top"])
+        (m,) = d.dataflow().memories()
+        self.assertEqual(m.signal, "top.mem")
+        (w,) = m.writes
+        self.assertEqual((w.clock, w.edge, w.enables), ("top.clk", "posedge", ["top.we"]))
+        self.assertEqual((w.address, w.data), ("top.waddr", "top.wdata"))
+        (r,) = m.reads
+        self.assertEqual((r.address, r.target, r.synchronous), ("top.raddr", "top.rdata", False))
+
+    def test_latches(self):
+        for name, intended in (("latch_inferred", False), ("always_latch_no_warning", True)):
+            d = verilox.compile([fixture(f"dataflow/{name}.sv")], top=["top"])
+            (x,) = d.dataflow().latches()
+            self.assertEqual((x.signal, x.intended), ("top.q", intended))
+            self.assertEqual(x.location, d.dataflow().drivers("top.q")[0].location)
+
     def test_cones(self):
         d = verilox.compile([fixture("dataflow/hierarchical_cone.sv")], top=["top"])
         df = d.dataflow()
@@ -210,6 +269,24 @@ class Emit(unittest.TestCase):
         d = verilox.compile([fixture("elab/param_override.sv")])
         self.assertIn("module top", d.emit())
         self.assertIn("module", d.emit(elaborated=True))
+
+    def test_rtlil(self):
+        src = [fixture("codegen/rtlil_hierarchy.sv")]
+        d = verilox.compile(src, top=["top"])
+        self.assertTrue(d.expanded)
+        out = d.emit_rtlil()
+        self.assertEqual(out.diagnostics, [])
+        self.assertIn("module \\top\n", out.text)
+        modules = verilox.compile(src, top=["top"], expand=False)
+        self.assertFalse(modules.expanded)
+        self.assertEqual(modules.emit_rtlil().text, out.text)
+
+    def test_rtlil_reports_what_it_cannot_write(self):
+        src = [fixture("codegen/rtlil_error_upward_reference.sv")]
+        d = verilox.compile(src, top=["top"])
+        self.assertFalse(d.has_errors)
+        (x,) = d.emit_rtlil().diagnostics
+        self.assertEqual((x.code, x.severity), ("E-RTLIL-UNSUPPORTED", "error"))
 
 
 class Stub(unittest.TestCase):

@@ -27,9 +27,9 @@ and `scripts/equiv.sh` proves PicoRV32 equivalent with Yosys.
 
 ## RTLIL for Yosys
 
-`codegen::emit_rtlil` writes the elaborated design in RTLIL, the text form
-of Yosys's netlist, so Yosys can synthesize SystemVerilog it cannot read
-itself:
+`codegen::emit_rtlil` (`Design.emit_rtlil()` in Python) writes the
+elaborated design in RTLIL, the text form of Yosys's netlist, so Yosys can
+synthesize SystemVerilog it cannot read itself:
 
 ```rust
 let rtlil = verilox::codegen::emit_rtlil(&compiled.design);

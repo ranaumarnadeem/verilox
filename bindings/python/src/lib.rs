@@ -16,6 +16,7 @@ use verilox::elab::{self, Direction, InstanceId, SignalId};
 use verilox::span::{SourceDb, Span};
 use verilox::syntax::{Define, KeywordVersion};
 use verilox::value::LogicVec;
+use verilox::Compiled;
 
 /// A diagnostic with its location.
 #[pyclass(module = "verilox", frozen)]
@@ -52,6 +53,35 @@ impl Diagnostic {
     }
 }
 
+/// Where something is declared or written in the source.
+#[pyclass(module = "verilox", frozen, get_all, eq, hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Location {
+    file: String,
+    line: u32,
+    column: u32,
+}
+
+#[pymethods]
+impl Location {
+    fn __str__(&self) -> String {
+        format!("{}:{}:{}", self.file, self.line, self.column)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("<Location {}>", self.__str__())
+    }
+}
+
+fn location(db: &SourceDb, span: Span) -> Location {
+    let l = db.location(span);
+    Location {
+        file: l.name,
+        line: l.pos.line,
+        column: l.pos.col,
+    }
+}
+
 fn diagnostic(db: &SourceDb, d: &verilox::diag::Diagnostic) -> Diagnostic {
     let loc = db.location(d.span);
     Diagnostic {
@@ -77,6 +107,7 @@ struct Port {
     name: String,
     direction: &'static str,
     width: Option<u32>,
+    location: Location,
 }
 
 #[pymethods]
@@ -96,6 +127,7 @@ struct Signal {
     r#type: String,
     width: u32,
     signed: bool,
+    location: Location,
 }
 
 #[pymethods]
@@ -130,9 +162,9 @@ struct Instance {
 }
 
 impl Instance {
-    fn read<T>(&self, py: Python<'_>, f: impl FnOnce(&elab::Design, &elab::Instance) -> T) -> T {
-        let design = &self.design.borrow(py).c.design;
-        f(design, &design[self.id])
+    fn read<T>(&self, py: Python<'_>, f: impl FnOnce(&Compiled, &elab::Instance) -> T) -> T {
+        let c = &self.design.borrow(py).c;
+        f(c, &c.design[self.id])
     }
 
     fn params<'py>(&self, py: Python<'py>, local: bool) -> PyResult<Bound<'py, PyDict>> {
@@ -170,37 +202,40 @@ impl Instance {
 
     #[getter]
     fn parent(&self, py: Python<'_>) -> Option<String> {
-        self.read(py, |d, inst| inst.parent.map(|p| d[p].path.clone()))
+        self.read(py, |c, inst| inst.parent.map(|p| c.design[p].path.clone()))
     }
 
     #[getter]
     fn children(&self, py: Python<'_>) -> Vec<String> {
-        self.read(py, |d, inst| {
+        self.read(py, |c, inst| {
             let children = inst.children.iter();
-            children.map(|c| d[*c].path.clone()).collect()
+            children.map(|id| c.design[*id].path.clone()).collect()
         })
     }
 
     #[getter]
     fn ports(&self, py: Python<'_>) -> Vec<Port> {
-        self.read(py, |_, inst| inst.ports.iter().map(port).collect())
+        self.read(py, |c, inst| {
+            inst.ports.iter().map(|p| port(&c.db, p)).collect()
+        })
     }
 
     #[getter]
     fn signals(&self, py: Python<'_>) -> Vec<Signal> {
-        self.read(py, |_, inst| {
-            inst.signals.iter().map(|s| signal(inst, s)).collect()
+        self.read(py, |c, inst| {
+            let all = inst.signals.iter();
+            all.map(|s| signal(&c.db, inst, s)).collect()
         })
     }
 
     /// Port connections in port order, as values in the parent.
     #[getter]
     fn connections(&self, py: Python<'_>) -> Vec<Connection> {
-        self.read(py, |d, inst| {
+        self.read(py, |c, inst| {
             let all = inst.connections.iter();
-            all.map(|c| Connection {
-                port: c.port.clone(),
-                value: c.expr.as_ref().map(|e| text(d, &Node::from(e))),
+            all.map(|x| Connection {
+                port: x.port.clone(),
+                value: x.expr.as_ref().map(|e| text(&c.design, &Node::from(e))),
             })
             .collect()
         })
@@ -209,9 +244,9 @@ impl Instance {
     /// What the assignments and procedural blocks of this instance drive.
     #[getter]
     fn drivers(&self, py: Python<'_>) -> Vec<Driver> {
-        self.read(py, |d, _| {
-            let drivers = analysis::process_drivers(d, self.id);
-            drivers.iter().map(|x| driver(d, x)).collect()
+        self.read(py, |c, _| {
+            let drivers = analysis::process_drivers(&c.design, self.id);
+            drivers.iter().map(|d| driver(c, d)).collect()
         })
     }
 
@@ -219,7 +254,13 @@ impl Instance {
     /// design compiled with `expand=False`.
     #[getter]
     fn module(&self, py: Python<'_>) -> Option<String> {
-        self.read(py, |d, inst| inst.module.map(|m| d[m].path.clone()))
+        self.read(py, |c, inst| inst.module.map(|m| c.design[m].path.clone()))
+    }
+
+    /// Where the instance is written, or its definition for a top.
+    #[getter]
+    fn location(&self, py: Python<'_>) -> Location {
+        self.read(py, |c, inst| location(&c.db, inst.span))
     }
 
     /// Parameters overridable from outside, in declaration order.
@@ -247,7 +288,7 @@ fn total_width(t: &elab::Ty) -> u32 {
         .fold(t.width(), |w, &n| w.saturating_mul(n))
 }
 
-fn signal(inst: &elab::Instance, s: &elab::Signal) -> Signal {
+fn signal(db: &SourceDb, inst: &elab::Instance, s: &elab::Signal) -> Signal {
     Signal {
         name: s.name.clone(),
         path: format!("{}.{}", inst.path, s.name),
@@ -255,10 +296,11 @@ fn signal(inst: &elab::Instance, s: &elab::Signal) -> Signal {
         r#type: s.ty.display(),
         width: total_width(&s.ty),
         signed: s.ty.signed,
+        location: location(db, s.span),
     }
 }
 
-fn port(p: &elab::Port) -> Port {
+fn port(db: &SourceDb, p: &elab::Port) -> Port {
     Port {
         name: p.name.clone(),
         direction: match p.direction {
@@ -269,6 +311,7 @@ fn port(p: &elab::Port) -> Port {
             Direction::Interface => "interface",
         },
         width: p.ty.as_ref().map(total_width),
+        location: location(db, p.span),
     }
 }
 
@@ -276,7 +319,7 @@ fn port(p: &elab::Port) -> Port {
 /// and dataflow made from it, on the thread that compiled it.
 #[pyclass(module = "verilox", unsendable)]
 struct Design {
-    c: verilox::Compiled,
+    c: Compiled,
     instances: OnceCell<HashMap<String, InstanceId>>,
     /// Signals by name, of the instances signals were looked up in.
     signals: RefCell<HashMap<InstanceId, HashMap<String, usize>>>,
@@ -342,6 +385,12 @@ impl Design {
         d.tops.iter().map(|t| d[*t].path.clone()).collect()
     }
 
+    /// Whether the design holds every instance; see `expand` of `compile`.
+    #[getter]
+    fn expanded(&self) -> bool {
+        self.c.design.expanded
+    }
+
     /// Every instance, parents before children.
     fn instances(slf: &Bound<'_, Self>) -> Vec<Instance> {
         let ids = slf.borrow().c.design.preorder();
@@ -367,7 +416,7 @@ impl Design {
         let inst = &self.c.design[id.instance()];
         inst.signals
             .get(id.index())
-            .map(|s| signal(inst, s))
+            .map(|s| signal(&self.c.db, inst, s))
             .ok_or_else(|| PyKeyError::new_err(path.to_string()))
     }
 
@@ -397,6 +446,16 @@ impl Design {
             .collect()
     }
 
+    /// The elaborated design in RTLIL, which Yosys reads with `read_rtlil`.
+    fn emit_rtlil(&self) -> Rtlil {
+        let out = verilox::codegen::emit_rtlil(&self.c.design);
+        let diagnostics = out.diagnostics.iter();
+        Rtlil {
+            diagnostics: diagnostics.map(|d| diagnostic(&self.c.db, d)).collect(),
+            text: out.text,
+        }
+    }
+
     /// Runs the dataflow analysis.
     fn dataflow(slf: &Bound<'_, Self>) -> PyResult<Dataflow> {
         let design = slf.borrow();
@@ -416,19 +475,43 @@ impl Design {
     }
 }
 
+/// A design in RTLIL, with what has no RTLIL form.
+#[pyclass(module = "verilox", frozen, get_all)]
+struct Rtlil {
+    text: String,
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[pymethods]
+impl Rtlil {
+    fn __repr__(&self) -> String {
+        format!("<Rtlil {} diagnostics>", self.diagnostics.len())
+    }
+}
+
 /// A driver of a bit range of a signal.
 #[pyclass(module = "verilox", frozen, get_all)]
 #[derive(Clone)]
 struct Driver {
     signal: String,
+    path: String,
+    lsb: u32,
+    width: u32,
     kind: &'static str,
     origin: &'static str,
     value: String,
+    reads: Vec<String>,
+    location: Location,
 }
 
-fn driver(design: &elab::Design, d: &analysis::Driver) -> Driver {
+fn driver(c: &Compiled, d: &analysis::Driver) -> Driver {
+    let design = &c.design;
+    let reads = d.value.signals().into_iter();
     Driver {
         signal: analysis::signal_name(design, d.signal, d.lsb, d.width),
+        path: path(design, d.signal),
+        lsb: d.lsb,
+        width: d.width,
         kind: d.kind.as_str(),
         origin: match d.origin {
             Origin::Process { .. } => "process",
@@ -439,6 +522,8 @@ fn driver(design: &elab::Design, d: &analysis::Driver) -> Driver {
             _ => "other",
         },
         value: text(design, &d.value),
+        reads: reads.map(|s| path(design, s)).collect(),
+        location: location(&c.db, d.span),
     }
 }
 
@@ -460,12 +545,79 @@ struct Register {
     sync_reset: Option<(String, String)>,
     enables: Vec<String>,
     next: String,
+    location: Location,
 }
 
 #[pymethods]
 impl Register {
     fn __repr__(&self) -> String {
         format!("<Register {}>", self.signal)
+    }
+}
+
+/// An inferred latch.
+#[pyclass(module = "verilox", frozen, get_all)]
+#[derive(Clone)]
+struct Latch {
+    signal: String,
+    intended: bool,
+    location: Location,
+}
+
+#[pymethods]
+impl Latch {
+    fn __repr__(&self) -> String {
+        format!("<Latch {}>", self.signal)
+    }
+}
+
+/// A write port of a memory.
+#[pyclass(module = "verilox", frozen, get_all)]
+#[derive(Clone)]
+struct WritePort {
+    clock: Option<String>,
+    edge: Option<&'static str>,
+    enables: Vec<String>,
+    address: String,
+    data: String,
+}
+
+#[pymethods]
+impl WritePort {
+    fn __repr__(&self) -> String {
+        format!("<WritePort [{}] <- {}>", self.address, self.data)
+    }
+}
+
+/// A read port of a memory.
+#[pyclass(module = "verilox", frozen, get_all)]
+#[derive(Clone)]
+struct ReadPort {
+    address: String,
+    target: String,
+    synchronous: bool,
+}
+
+#[pymethods]
+impl ReadPort {
+    fn __repr__(&self) -> String {
+        format!("<ReadPort {} <- [{}]>", self.target, self.address)
+    }
+}
+
+/// An unpacked array written through run-time addresses.
+#[pyclass(module = "verilox", frozen, get_all)]
+#[derive(Clone)]
+struct Memory {
+    signal: String,
+    writes: Vec<WritePort>,
+    reads: Vec<ReadPort>,
+}
+
+#[pymethods]
+impl Memory {
+    fn __repr__(&self) -> String {
+        format!("<Memory {}>", self.signal)
     }
 }
 
@@ -521,6 +673,23 @@ fn text(design: &elab::Design, n: &Node) -> String {
     n.text(&name(design))
 }
 
+fn path(design: &elab::Design, s: SignalId) -> String {
+    analysis::signal_name(design, s, 0, u32::MAX)
+}
+
+fn texts(design: &elab::Design, nodes: &[Node]) -> Vec<String> {
+    nodes.iter().map(|n| text(design, n)).collect()
+}
+
+fn edge(e: Edge) -> &'static str {
+    match e {
+        Edge::Pos => "posedge",
+        Edge::Neg => "negedge",
+        Edge::Both => "edge",
+        Edge::Any => "any",
+    }
+}
+
 #[pymethods]
 impl Dataflow {
     /// Multiple drivers, latches, loops, undriven and unused signals.
@@ -538,8 +707,14 @@ impl Dataflow {
     fn drivers(&self, py: Python<'_>, signal: &str) -> PyResult<Vec<Driver>> {
         let d = self.design.borrow(py);
         let sig = d.signal_id(signal)?;
-        let design = &d.c.design;
-        Ok(self.df.drivers_of(sig).map(|x| driver(design, x)).collect())
+        Ok(self.df.drivers_of(sig).map(|x| driver(&d.c, x)).collect())
+    }
+
+    /// Drivers whose value reads the signal at a hierarchical path.
+    fn readers(&self, py: Python<'_>, signal: &str) -> PyResult<Vec<Driver>> {
+        let d = self.design.borrow(py);
+        let sig = d.signal_id(signal)?;
+        Ok(self.df.readers_of(sig).map(|x| driver(&d.c, x)).collect())
     }
 
     /// Inputs, register outputs and undriven signals the signal depends on
@@ -549,10 +724,7 @@ impl Dataflow {
         let sig = d.signal_id(signal)?;
         let (sources, _) = self.df.fan_in(sig);
         let design = &d.c.design;
-        Ok(sources
-            .into_iter()
-            .map(|s| analysis::signal_name(design, s, 0, u32::MAX))
-            .collect())
+        Ok(sources.into_iter().map(|s| path(design, s)).collect())
     }
 
     /// Top-level outputs and registers the signal reaches.
@@ -560,12 +732,8 @@ impl Dataflow {
         let d = self.design.borrow(py);
         let sig = d.signal_id(signal)?;
         let design = &d.c.design;
-        Ok(self
-            .df
-            .fan_out(design, sig)
-            .into_iter()
-            .map(|s| analysis::signal_name(design, s, 0, u32::MAX))
-            .collect())
+        let sinks = self.df.fan_out(design, sig).into_iter();
+        Ok(sinks.map(|s| path(design, s)).collect())
     }
 
     /// Inferred registers.
@@ -583,20 +751,56 @@ impl Dataflow {
                 let drv = &self.df.drivers[r.driver];
                 Register {
                     signal: analysis::signal_name(design, drv.signal, drv.lsb, drv.width),
-                    clock: r
-                        .clock
-                        .map(|(c, _)| analysis::signal_name(design, c, 0, u32::MAX)),
-                    edge: r.clock.map(|(_, e)| match e {
-                        Edge::Pos => "posedge",
-                        Edge::Neg => "negedge",
-                        Edge::Both => "edge",
-                        Edge::Any => "any",
-                    }),
+                    clock: r.clock.map(|(c, _)| path(design, c)),
+                    edge: r.clock.map(|(_, e)| edge(e)),
                     async_reset: reset(&r.async_reset),
                     sync_reset: reset(&r.sync_reset),
-                    enables: r.enables.iter().map(|e| text(design, e)).collect(),
+                    enables: texts(design, &r.enables),
                     next: text(design, &r.next),
+                    location: location(&d.c.db, drv.span),
                 }
+            })
+            .collect()
+    }
+
+    /// Inferred latches.
+    fn latches(&self, py: Python<'_>) -> Vec<Latch> {
+        let d = self.design.borrow(py);
+        let latches = self.df.latches.iter();
+        latches
+            .map(|l| {
+                let drv = &self.df.drivers[l.driver];
+                Latch {
+                    signal: analysis::signal_name(&d.c.design, drv.signal, drv.lsb, drv.width),
+                    intended: l.intended,
+                    location: location(&d.c.db, drv.span),
+                }
+            })
+            .collect()
+    }
+
+    /// Unpacked arrays written through run-time addresses.
+    fn memories(&self, py: Python<'_>) -> Vec<Memory> {
+        let d = self.design.borrow(py);
+        let design = &d.c.design;
+        let write = |w: &analysis::WritePort| WritePort {
+            clock: w.clock.map(|(c, _)| path(design, c)),
+            edge: w.clock.map(|(_, e)| edge(e)),
+            enables: texts(design, &w.enables),
+            address: text(design, &w.address),
+            data: text(design, &w.data),
+        };
+        let read = |r: &analysis::ReadPort| ReadPort {
+            address: text(design, &r.address),
+            target: path(design, r.target),
+            synchronous: r.synchronous,
+        };
+        let memories = self.df.memories.iter();
+        memories
+            .map(|m| Memory {
+                signal: path(design, m.signal),
+                writes: m.writes.iter().map(write).collect(),
+                reads: m.reads.iter().map(read).collect(),
             })
             .collect()
     }
@@ -610,7 +814,7 @@ impl Dataflow {
             .map(|m| {
                 let state = |v: &LogicVec| m.state_name(design, v);
                 StateMachine {
-                    signal: analysis::signal_name(design, m.signal, 0, u32::MAX),
+                    signal: path(design, m.signal),
                     states: m.states.iter().map(state).collect(),
                     reset: m.reset.as_ref().map(state),
                     transitions: m
@@ -619,7 +823,7 @@ impl Dataflow {
                         .map(|t| Transition {
                             source: state(&t.source),
                             target: state(&t.target),
-                            when: t.when.iter().map(|c| text(design, c)).collect(),
+                            when: texts(design, &t.when),
                         })
                         .collect(),
                 }
@@ -787,12 +991,18 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Design>()?;
     m.add_class::<Dataflow>()?;
     m.add_class::<Diagnostic>()?;
+    m.add_class::<Location>()?;
+    m.add_class::<Rtlil>()?;
     m.add_class::<Instance>()?;
     m.add_class::<Connection>()?;
     m.add_class::<Port>()?;
     m.add_class::<Signal>()?;
     m.add_class::<Driver>()?;
     m.add_class::<Register>()?;
+    m.add_class::<Latch>()?;
+    m.add_class::<Memory>()?;
+    m.add_class::<WritePort>()?;
+    m.add_class::<ReadPort>()?;
     m.add_class::<StateMachine>()?;
     m.add_class::<Transition>()?;
     m.add_class::<Rewriter>()?;
