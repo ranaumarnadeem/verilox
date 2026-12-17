@@ -1,0 +1,21 @@
+{
+  "fixture": "elab/const_function_increment",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "96",
+        "B": "34012"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

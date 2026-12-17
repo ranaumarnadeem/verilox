@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: loops whose iterations depend on signals give unknown values over all they read; W-LOOP-UNROLL
+input_file: tests/fixtures/dataflow/loop_not_unrolled.sv
+---
+== diagnostics ==
+W-LOOP-UNROLL 12:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 19:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 23:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 30:5 loop cannot be unrolled, the values it assigns are unknown
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.ones, top.r, top.s, top.t
+top.b
+  comb input
+  read by top.r, top.s
+top.n
+  comb input
+  read by top.r
+top.ones
+  comb always_comb @8:3 <- unknown(top.a)
+top.r
+  comb always_comb @17:3 <- unknown(top.n, top.b, top.a)
+top.s
+  [0] comb always_comb @21:3 <- unknown(top.a, top.b)
+  [1] comb always_comb @21:3 <- unknown(top.a, top.b)
+  [2] comb always_comb @21:3 <- unknown(top.a, top.b)
+  [3] comb always_comb @21:3 <- unknown(top.a, top.b)
+top.t
+  comb always_comb @27:3 <- unknown(top.a)
+-- cones --
+fan-out of top.a: top.ones, top.r, top.s, top.t
+fan-out of top.b: top.r, top.s
+fan-out of top.n: top.r
+fan-in of top.ones: top.a
+fan-in of top.r: top.a, top.b, top.n
+fan-in of top.s: top.a, top.b
+fan-in of top.t: top.a

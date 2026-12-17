@@ -149,6 +149,7 @@ becomes the source of truth and this table is generated from it.
 | `W-MULTI-DRIVER` | dataflow | Same bits driven by more than one driver |
 | `W-LATCH-INFERRED` | dataflow | Latch inferred from incomplete assignment |
 | `W-COMB-LOOP` | dataflow | Combinational loop |
+| `W-LOOP-UNROLL` | dataflow | Loop whose iterations are not known |
 | `W-UNDRIVEN` | dataflow | Signal read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
 | `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |

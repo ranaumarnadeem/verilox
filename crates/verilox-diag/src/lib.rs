@@ -98,6 +98,7 @@ codes! {
     MultiDriver => "W-MULTI-DRIVER", "Same bits driven by more than one driver";
     LatchInferred => "W-LATCH-INFERRED", "Latch inferred from incomplete assignment";
     CombLoop => "W-COMB-LOOP", "Combinational loop";
+    LoopUnroll => "W-LOOP-UNROLL", "Loop whose iterations are not known";
     Undriven => "W-UNDRIVEN", "Signal read but never driven";
     Unused => "N-UNUSED", "Signal driven but never read";
     RtlilUnsupported => "E-RTLIL-UNSUPPORTED", "Construct the RTLIL output cannot represent";

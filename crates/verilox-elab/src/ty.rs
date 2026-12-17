@@ -73,6 +73,9 @@ pub struct Ty {
     pub name: Option<String>,
     /// Holds x and z; 2-state types turn them into 0.
     pub four_state: bool,
+    /// Has a queue, dynamic or associative dimension, which `unpacked`
+    /// leaves out.
+    pub(crate) resizable: bool,
 }
 
 pub(crate) fn dim_size((l, r): (i64, i64)) -> u32 {
@@ -101,6 +104,7 @@ impl Ty {
                     | Base::Union
                     | Base::Enum
             ),
+            resizable: false,
         }
     }
 

@@ -112,6 +112,55 @@ fn codes(design: &verilox_elab::Design) -> Vec<&'static str> {
 }
 
 #[test]
+fn loops_that_signals_end_stay_bounded() {
+    let text = |n: u32| {
+        format!(
+            "module top (input logic [{0}:0] d, output logic [15:0] y);
+  always_comb begin
+    int i;
+    i = 0;
+    while (i < {n} && !d[i]) i = i + 1;
+    y = 16'(i);
+  end
+endmodule
+",
+            n - 1
+        )
+    };
+    for (n, unrolls) in [(255, true), (4096, false)] {
+        let design = elaborate_text(text(n), verilox_elab::Options::default());
+        let df = verilox_analysis::analyze(&design);
+        assert_eq!(df.diagnostics.is_empty(), unrolls, "{:?}", df.diagnostics);
+        let sig = |i| verilox_elab::SignalId::new(design.tops[0], i);
+        let (sources, _) = df.fan_in(sig(1));
+        assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig(0)]);
+    }
+}
+
+#[test]
+fn nested_endless_loops_stay_bounded() {
+    let text = "module top (input logic a, output logic y);
+  always_comb begin
+    int i, j, k;
+    i = 0;
+    while (1) begin
+      j = 0;
+      while (1) begin
+        k = 0;
+        forever begin k = k + 1; y = a; end
+        j = j + 1;
+      end
+      i = i + 1;
+    end
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    let df = verilox_analysis::analyze(&design);
+    assert_eq!(df.diagnostics.len(), 3, "{:?}", df.diagnostics);
+}
+
+#[test]
 fn crc_loop_stays_bounded_and_keeps_dependencies() {
     let text = "module crc (input logic [31:0] d, output logic [31:0] y);
   always_comb begin
@@ -143,7 +192,7 @@ endmodule
 fn loops(s: &verilox_elab::ir::Stmt) -> usize {
     use verilox_elab::ir::Stmt;
     match s {
-        Stmt::Loop(b) => 1 + loops(b),
+        Stmt::Loop { body, .. } => 1 + loops(body),
         Stmt::Block(v) => v.iter().map(loops).sum(),
         Stmt::If {
             then_branch: then,

@@ -16,6 +16,11 @@ signals had before the process ran.
   with `always_latch`); in a clocked process it is the register's enable.
 - Constant conditions from parameters are folded, so branches a
   configuration turns off do not show up as dependencies.
+- Loops are unrolled: `for`, `while` and `do`-`while` when constants set in
+  the same procedure decide how often they run, also when a signal can end
+  them early; `repeat` with a constant count; `foreach` over an array of
+  fixed size. What any other loop assigns is unknown, over every signal it
+  reads, with a warning (`W-LOOP-UNROLL`).
 - `break`, `continue` and `disable` of an enclosing block guard the
   statements they skip.
 - A combinational write at a run-time index changes every element the index
@@ -68,5 +73,6 @@ sequential.
 | `W-MULTI-DRIVER` | the same bits have more than one driver |
 | `W-LATCH-INFERRED` | combinational logic keeps a value on some path |
 | `W-COMB-LOOP` | a combinational path from a bit back to itself |
+| `W-LOOP-UNROLL` | a loop runs a number of times that is not known, or over 4096 times (256 when a signal can end it) |
 | `W-UNDRIVEN` | a signal is read but never driven |
 | `N-UNUSED` | a signal is driven but never read |

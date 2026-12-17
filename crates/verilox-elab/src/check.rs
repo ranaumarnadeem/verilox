@@ -419,7 +419,6 @@ impl Elab<'_> {
             | SyntaxKind::StreamingExpr
             | SyntaxKind::Error
             | SyntaxKind::MinTypMaxExpr
-            | SyntaxKind::IncDecExpr
             | SyntaxKind::AssignExpr => false,
             _ => ast::exprs(e).iter().all(|c| self.is_const(env, c)),
         }
@@ -980,12 +979,7 @@ impl Elab<'_> {
                 self.rvalue(env, &x);
             }
             let Some(n) = ast::name_of(&d) else { continue };
-            let mut t = ty.clone();
-            for u in ast::children(&d, SyntaxKind::UnpackedDim) {
-                if let Some(r) = self.dim_range(env, &u) {
-                    t.unpacked.push(r);
-                }
-            }
+            let t = self.with_unpacked(env, &d, ty.clone());
             if let Some(f) = env.locals.last_mut() {
                 f.names.insert(n, Sym::Signal { ty: t, id: None });
             }

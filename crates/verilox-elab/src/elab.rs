@@ -14,9 +14,9 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::eval::{literal_too_wide, literal_value, ConstCall, Reads};
 use crate::ir::SignalId;
-use crate::lower::UNROLL_NODES;
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
+use crate::unroll::UNROLL_NODES;
 use crate::{
     Design, Direction, Instance, InstanceId, InstanceKind, Instances, Item, Options, Param,
     ParamValue, Port, Scope, Signal, SignalKind,
@@ -147,7 +147,7 @@ pub(crate) struct Elab<'a> {
     /// Syntax nodes the procedural `for` loops being lowered may still
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
-    pub jumps: crate::lower::Jumps,
+    pub jumps: crate::unroll::Jumps,
     /// Finished constant function calls by function and argument hash.
     pub calls: HashMap<(SyntaxNode, u64), Vec<ConstCall>>,
     /// Outside names read by the constant function calls in progress,
@@ -190,7 +190,7 @@ impl<'a> Elab<'a> {
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
             unroll_left: None,
-            jumps: crate::lower::Jumps::default(),
+            jumps: crate::unroll::Jumps::default(),
             calls: HashMap::new(),
             reads: Vec::new(),
             steps_left: None,
@@ -959,12 +959,8 @@ impl<'a> Elab<'a> {
         let Some(dt) = ast::child(node, SyntaxKind::DataType) else {
             return;
         };
-        let mut ty = self.resolve_type(env, &dt);
-        for d in ast::children(node, SyntaxKind::UnpackedDim) {
-            if let Some(r) = self.dim_range(env, &d) {
-                ty.unpacked.push(r);
-            }
-        }
+        let ty = self.resolve_type(env, &dt);
+        let mut ty = self.with_unpacked(env, node, ty);
         ty.name = Some(format!("{}{name}", env.type_prefix));
         self.enum_consts(env, &dt, &ty);
         self.define(env, name, Sym::Type(ty));
@@ -991,8 +987,9 @@ impl<'a> Elab<'a> {
 
     pub(crate) fn with_unpacked(&mut self, env: &Env, node: &SyntaxNode, mut ty: Ty) -> Ty {
         for d in ast::children(node, SyntaxKind::UnpackedDim) {
-            if let Some(r) = self.dim_range(env, &d) {
-                ty.unpacked.push(r);
+            match self.dim_range(env, &d) {
+                Some(r) => ty.unpacked.push(r),
+                None => ty.resizable = true,
             }
         }
         ty

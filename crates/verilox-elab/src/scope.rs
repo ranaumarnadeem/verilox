@@ -78,6 +78,16 @@ impl Env {
     pub fn scope_name(&self) -> String {
         self.scope.join(".")
     }
+
+    /// Name of the procedural local `name` in the IR, numbered when a block
+    /// around its own has another local of that name.
+    pub fn local_name(&self, name: &str) -> String {
+        let local = |f: &&Frame| matches!(f.names.get(name), Some(Sym::Signal { id: None, .. }));
+        match self.locals.iter().filter(local).count() {
+            0 | 1 => name.to_string(),
+            n => format!("{name}#{n}"),
+        }
+    }
 }
 
 /// A modport with its members.

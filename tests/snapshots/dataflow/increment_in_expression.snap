@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "i++ inside an expression gives the value before it and changes the variable, also in a loop condition"
+input_file: tests/fixtures/dataflow/increment_in_expression.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.y
+  [0] comb always_comb @6:3 <- (((32'd1 + 32'd1) == 0) ? top.a[1] : 1'b0)
+  [1] comb always_comb @6:3 <- (((32'd1 + 32'd1) == 1) ? top.a[1] : top.a[0])
+  [2] comb always_comb @6:3 <- (((32'd1 + 32'd1) == 2) ? top.a[1] : 1'b0)
+  [3] comb always_comb @6:3 <- (((32'd1 + 32'd1) == 3) ? top.a[1] : 1'b0)
+top.z
+  [0] comb always_comb @6:3 <- 1'b0
+  [1] comb always_comb @6:3 <- top.a[1]
+  [2] comb always_comb @6:3 <- top.a[2]
+  [3] comb always_comb @6:3 <- top.a[3]
+top.n
+  comb always_comb @6:3 <- ((32'd1 + 32'd1) + 32'd1)[3:0]
+-- constants --
+top.z[0] = 1'b0
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a
+fan-in of top.n: (none)

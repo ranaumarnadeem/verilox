@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "while and do-while run until a counter set before them reaches its bound, forever until its break"
+input_file: tests/fixtures/dataflow/loop_while.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.w, top.d, top.f
+top.w
+  [0] comb always_comb @6:3 <- 1'b0
+  [1] comb always_comb @6:3 <- top.a[2]
+  [2] comb always_comb @6:3 <- 1'b0
+  [3] comb always_comb @6:3 <- top.a[0]
+top.d
+  [0] comb always_comb @6:3 <- top.a[0]
+  [1] comb always_comb @6:3 <- top.a[1]
+  [2] comb always_comb @6:3 <- top.a[2]
+  [3] comb always_comb @6:3 <- 1'b0
+top.f
+  [0] comb always_comb @6:3 <- top.a[0]
+  [1] comb always_comb @6:3 <- top.a[1]
+  [3:2] comb always_comb @6:3 <- 2'b0
+-- constants --
+top.w[0] = 1'b0
+top.w[2] = 1'b0
+top.d[3] = 1'b0
+top.f[3:2] = 2'b0
+-- cones --
+fan-out of top.a: top.w, top.d, top.f
+fan-in of top.w: top.a
+fan-in of top.d: top.a
+fan-in of top.f: top.a

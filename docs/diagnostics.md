@@ -894,6 +894,50 @@ Reports:
 W-COMB-LOOP 9:10 combinational loop through 'top.loop_p', 'top.loop_q'
 ```
 
+## `W-LOOP-UNROLL`
+
+Loop whose iterations are not known, warning.
+
+Example, `tests/fixtures/dataflow/loop_not_unrolled.sv`:
+
+```systemverilog
+module top (input logic [3:0] a, b, n, output logic [3:0] ones, r, s, t);
+  always_comb begin
+    logic [3:0] left;
+    ones = '0;
+    left = a;
+    while (left != 0) begin
+      ones = ones + left[0];
+      left = left >> 1;
+    end
+  end
+  always_comb begin
+    r = b;
+    repeat (n) r = r ^ a;
+  end
+  always_comb begin
+    s = '0;
+    for (int i = 0; i < 4; i++)
+      if (a[i]) i = 4;
+      else s[i] = b[i];
+  end
+  always_comb begin
+    logic [3:0] queue[$];
+    t = a;
+    foreach (queue[i]) t = t + queue[i];
+  end
+endmodule
+```
+
+Reports:
+
+```text
+W-LOOP-UNROLL 12:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 19:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 23:5 loop cannot be unrolled, the values it assigns are unknown
+W-LOOP-UNROLL 30:5 loop cannot be unrolled, the values it assigns are unknown
+```
+
 ## `W-UNDRIVEN`
 
 Signal read but never driven, warning.
@@ -937,20 +981,19 @@ N-UNUSED 7:9 'top.never_read' is driven but never read
 
 Construct the RTLIL output cannot represent, error.
 
-Example, `tests/fixtures/codegen/rtlil_error_upward_reference.sv`:
+Example, `tests/fixtures/codegen/rtlil_error_loop.sv`:
 
 ```systemverilog
-module leaf (input logic a, output logic y);
-  assign y = a ^ top.mode;
-endmodule
-
-module top (input logic a, input logic mode, output logic y);
-  leaf u (.a(a), .y(y));
+module top (input logic [1:0] n, input logic [3:0] a, output logic [3:0] y);
+  always_comb begin
+    y = a;
+    repeat (n) y = y << 1;
+  end
 endmodule
 ```
 
 Reports:
 
 ```text
-E-RTLIL-UNSUPPORTED 8:18 a hierarchical reference that is not downward has no rtlil form
+E-RTLIL-UNSUPPORTED 10:5 a loop that does not unroll has no rtlil form
 ```

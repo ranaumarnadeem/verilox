@@ -402,8 +402,13 @@ pub enum Stmt {
     },
     /// Statements in order.
     Block(Vec<Stmt>),
-    /// A loop that could not be unrolled; the body is kept once.
-    Loop(Box<Stmt>),
+    /// A loop that could not be unrolled.
+    Loop {
+        /// What one iteration does, when its condition holds.
+        body: Box<Stmt>,
+        /// Location.
+        span: Span,
+    },
     /// Task or system task call.
     Call(String, Vec<Expr>),
     /// `return` in a function body, with the returned value.
@@ -455,7 +460,7 @@ impl Stmt {
                     s.visit_signals_mut(f);
                 }
             }
-            Stmt::Loop(s) => s.visit_signals_mut(f),
+            Stmt::Loop { body, .. } => body.visit_signals_mut(f),
             Stmt::Call(_, v) => {
                 for e in v {
                     e.visit_signals_mut(f);

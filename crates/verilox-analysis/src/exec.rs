@@ -6,6 +6,7 @@ use std::rc::Rc;
 use verilox_const::{Bit, LogicVec};
 use verilox_elab::ir::{self, CaseItem, CaseKind, Edge, ExprKind, Qualifier, Stmt};
 use verilox_elab::{Design, SignalId};
+use verilox_span::Span;
 
 use crate::node::Node;
 
@@ -176,6 +177,8 @@ pub(crate) struct Outcome {
     pub task_args: Vec<Node>,
     /// Every signal the process reads, including values it wrote first.
     pub reads: BTreeSet<SignalId>,
+    /// Loops whose iterations are not known.
+    pub loops: Vec<Span>,
 }
 
 pub(crate) fn slice(node: Node, off: u32, width: u32, total: u32) -> Node {
@@ -362,6 +365,7 @@ pub(crate) fn run(design: &Design, p: &ir::Process) -> Outcome {
         mem_writes: ex.mem,
         task_args: ex.tasks,
         reads: ex.reads,
+        loops: ex.loops,
     }
 }
 
@@ -734,6 +738,54 @@ fn merge(cond: &V, pre: &State, mut a: State, mut b: State, parallel: bool) -> S
     out
 }
 
+/// The targets of the blocking assignments in `s`.
+fn assigned<'s>(s: &'s Stmt, out: &mut Vec<&'s ir::Expr>) {
+    match s {
+        Stmt::Assign { lhs, blocking, .. } => {
+            if *blocking {
+                out.extend(lhs);
+            }
+        }
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            assigned(then_branch, out);
+            if let Some(s) = else_branch {
+                assigned(s, out);
+            }
+        }
+        Stmt::Case { items, default, .. } => {
+            for i in items {
+                assigned(&i.body, out);
+            }
+            if let Some(s) = default {
+                assigned(s, out);
+            }
+        }
+        Stmt::Block(v) => v.iter().for_each(|s| assigned(s, out)),
+        Stmt::Loop { body, .. } => assigned(body, out),
+        _ => {}
+    }
+}
+
+/// The pieces of `after` that are not in `before`.
+fn fresh(before: &State, after: &State) -> Vec<(Key, Piece)> {
+    let mut out = Vec::new();
+    for (key, segs) in after {
+        let old = before.get(key);
+        for s in segs {
+            let same =
+                |o: &Piece| o.lsb == s.lsb && o.width == s.width && Rc::ptr_eq(&o.val, &s.val);
+            if !old.into_iter().flatten().any(same) {
+                out.push((key.clone(), s.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// A target or operand behind run-time indexes: `width` bits from
 /// `bias` plus `stride * index` for every index.
 struct Place {
@@ -776,6 +828,7 @@ struct Exec<'a> {
     mem: Vec<MemWrite>,
     tasks: Vec<Node>,
     reads: BTreeSet<SignalId>,
+    loops: Vec<Span>,
 }
 
 impl Exec<'_> {
@@ -1194,6 +1247,57 @@ impl Exec<'_> {
         );
     }
 
+    /// Runs the body of a loop for an unknown number of iterations: what it
+    /// assigns becomes `Unknown` over all that any iteration reads.
+    fn any_iterations(&mut self, body: &Stmt) {
+        let before = (self.blk.clone(), self.nba.clone());
+        let mut targets = Vec::new();
+        assigned(body, &mut targets);
+        for e in targets {
+            let Some((key, lsb, width)) = self.extent(e) else {
+                continue;
+            };
+            let segs = before.0.get(&key).into_iter().flatten();
+            let old: Vec<&V> = segs.map(|s| &s.val).collect();
+            write(&mut self.blk, key, lsb, width, unknown_over(&old));
+        }
+        let start = (self.blk.clone(), self.nba.clone());
+        self.stmt(body);
+        let after = (
+            std::mem::replace(&mut self.blk, before.0),
+            std::mem::replace(&mut self.nba, before.1),
+        );
+        let blk = fresh(&start.0, &after.0);
+        let nba = fresh(&start.1, &after.1);
+        let vals: Vec<&V> = blk.iter().chain(&nba).map(|(_, s)| &s.val).collect();
+        let unknown = match &unknown_over(&vals).kind {
+            Kind::Unknown(args) => {
+                let kept = args.iter().filter(|a| !matches!(a.kind, Kind::Hold));
+                val(Kind::Unknown(kept.cloned().collect()))
+            }
+            _ => return,
+        };
+        for (state, pieces) in [(&mut self.blk, blk), (&mut self.nba, nba)] {
+            for (key, s) in pieces {
+                write(state, key, s.lsb, s.width, Rc::clone(&unknown));
+            }
+        }
+    }
+
+    /// The bits of a variable that an assignment to `e` can change.
+    fn extent(&self, e: &ir::Expr) -> Option<(Key, u32, u32)> {
+        match &e.kind {
+            ExprKind::Signal { signal, lsb, .. } => Some((Key::Sig(*signal), *lsb, e.width)),
+            ExprKind::Local(name) => Some((Key::Local(name.clone()), 0, e.width)),
+            ExprKind::LocalBits { name, lsb, .. } => {
+                Some((Key::Local(name.clone()), *lsb, e.width))
+            }
+            ExprKind::Dynamic { signal, .. } => Some((Key::Sig(*signal), 0, self.total(*signal))),
+            ExprKind::Slice { base, .. } | ExprKind::Select { base, .. } => self.extent(base),
+            _ => None,
+        }
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::Assign {
@@ -1243,7 +1347,10 @@ impl Exec<'_> {
                     self.stmt(x);
                 }
             }
-            Stmt::Loop(b) => self.stmt(b),
+            Stmt::Loop { body, span } => {
+                self.loops.push(*span);
+                self.any_iterations(body);
+            }
             Stmt::Call(_, args) => {
                 for a in args {
                     let v = self.eval(a);

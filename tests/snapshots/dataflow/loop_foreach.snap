@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "foreach visits each element, over several dimensions or with one left out"
+input_file: tests/fixtures/dataflow/loop_foreach.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.x
+top.m
+  comb input
+  read by top.y, top.z
+top.x
+  comb always_comb @6:3 <- ((2'b0 ^ top.a[3:2]) ^ top.a[1:0])
+top.y
+  [0] comb always_comb @6:3 <- ((1'b0 ^ top.m[6]) ^ top.m[2])
+  [1] comb always_comb @6:3 <- ((1'b0 ^ top.m[7]) ^ top.m[3])
+top.z
+  [0] comb always_comb @6:3 <- &top.m[5:4]
+  [1] comb always_comb @6:3 <- &top.m[7:6]
+  [2] comb always_comb @6:3 <- &top.m[1:0]
+  [3] comb always_comb @6:3 <- &top.m[3:2]
+-- cones --
+fan-out of top.a: top.x
+fan-out of top.m: top.y, top.z
+fan-in of top.x: top.a
+fan-in of top.y: top.m
+fan-in of top.z: top.m

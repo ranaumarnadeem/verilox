@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: the variable of an inner loop keeps its value for the next iteration of the outer one
+input_file: tests/fixtures/dataflow/loop_variable_reused.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.y
+  [0] comb always_comb @7:3 <- top.a[0]
+  [1] comb always_comb @7:3 <- top.a[3]
+top.z
+  [0] comb always_comb @7:3 <- top.a[0]
+  [1] comb always_comb @7:3 <- top.a[1]
+  [2] comb always_comb @7:3 <- top.a[2]
+  [3] comb always_comb @7:3 <- top.a[0]
+  [4] comb always_comb @7:3 <- top.a[1]
+  [5] comb always_comb @7:3 <- top.a[2]
+top.k
+  comb always_comb @7:3 <- 3
+-- constants --
+top.k = 3
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a

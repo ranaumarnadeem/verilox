@@ -11,6 +11,7 @@ mod list;
 mod lower;
 mod scope;
 mod ty;
+mod unroll;
 
 use std::fmt;
 use std::ops::{Index, IndexMut};

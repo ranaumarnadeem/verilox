@@ -415,6 +415,8 @@ struct Found {
     mem_writes: BTreeMap<SignalId, Vec<WritePort>>,
     task_reads: BTreeSet<SignalId>,
     event_users: Vec<(SignalId, InstanceId, usize)>,
+    /// Loops whose iterations are not known.
+    loops: BTreeSet<Span>,
     proc_reads: BTreeSet<SignalId>,
 }
 
@@ -426,6 +428,9 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
             found.event_users.push((s, id, index));
         }
         found.proc_reads.extend(out.reads.iter().copied());
+        if !matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
+            found.loops.extend(&out.loops);
+        }
         for (sig, seg) in out.values {
             let kind = match p.kind {
                 ProcessKind::Initial | ProcessKind::Final => DriverKind::Initial,
@@ -573,6 +578,13 @@ pub fn analyze(design: &Design) -> Dataflow {
     infer_registers(design, &mut df);
     infer_memories(&mut df, found.mem_writes);
     check(design, &mut df, &order, &found.task_reads);
+    df.diagnostics.extend(found.loops.into_iter().map(|span| {
+        Diagnostic::new(
+            Code::LoopUnroll,
+            span,
+            "loop cannot be unrolled, the values it assigns are unknown",
+        )
+    }));
     df
 }
 

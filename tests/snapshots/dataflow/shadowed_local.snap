@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a local of an inner block is not the local of the same name around it
+input_file: tests/fixtures/dataflow/shadowed_local.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.y
+  [0] comb always_comb @6:3 <- 1'b0
+  [1] comb always_comb @6:3 <- top.a[0]
+  [2] comb always_comb @6:3 <- 1'b0
+  [3] comb always_comb @6:3 <- top.a[1]
+-- constants --
+top.y[0] = 1'b0
+top.y[2] = 1'b0
+-- cones --
+fan-out of top.a: top.y
+fan-in of top.y: top.a

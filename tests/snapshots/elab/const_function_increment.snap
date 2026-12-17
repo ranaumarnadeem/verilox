@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a constant function increments variables inside conditions and other expressions; A=96 B=34012
+input_file: tests/fixtures/elab/const_function_increment.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam A = 96
+  localparam B = 34012
+-- specializations --
+top: 1

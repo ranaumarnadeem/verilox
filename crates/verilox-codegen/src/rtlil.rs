@@ -226,7 +226,7 @@ fn stmt_exprs(s: &Stmt, f: &mut impl FnMut(&Expr)) {
                 stmt_exprs(s, f);
             }
         }
-        Stmt::Loop(b) => stmt_exprs(b, f),
+        Stmt::Loop { body, .. } => stmt_exprs(body, f),
         Stmt::Call(_, args) => {
             for a in args {
                 a.visit(f);
@@ -1576,6 +1576,60 @@ impl<'a> Module<'a> {
         map.insert(p.wire, cur);
     }
 
+    /// Gives x to all that `s` assigns.
+    fn undefine(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Assign { lhs, blocking, .. } => {
+                for e in lhs {
+                    let mut e = e;
+                    while let ExprKind::Slice { base, .. } | ExprKind::Select { base, .. } = &e.kind
+                    {
+                        e = base;
+                    }
+                    let place = match &e.kind {
+                        ExprKind::Dynamic { signal, .. } => {
+                            let wire = self.signal_wire(*signal, e.span);
+                            wire.map(|wire| Place {
+                                wire,
+                                lsb: 0,
+                                width: self.wires[wire as usize].width,
+                            })
+                        }
+                        _ => match self.target(e) {
+                            Target::Bits(p) => Some(p),
+                            _ => None,
+                        },
+                    };
+                    if let Some(p) = place {
+                        let unknown = vec![X; p.width as usize];
+                        self.put(p, unknown, *blocking);
+                    }
+                }
+            }
+            Stmt::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                self.undefine(then_branch);
+                if let Some(s) = else_branch {
+                    self.undefine(s);
+                }
+            }
+            Stmt::Case { items, default, .. } => {
+                for i in items {
+                    self.undefine(&i.body);
+                }
+                if let Some(s) = default {
+                    self.undefine(s);
+                }
+            }
+            Stmt::Block(v) => v.iter().for_each(|s| self.undefine(s)),
+            Stmt::Loop { body, .. } => self.undefine(body),
+            _ => {}
+        }
+    }
+
     fn stmt(&mut self, s: &Stmt, case: &mut Case) {
         match s {
             Stmt::Assign {
@@ -1719,7 +1773,10 @@ impl<'a> Module<'a> {
             }
             Stmt::Call(name, _) if name.starts_with('$') => {}
             Stmt::Null => {}
-            Stmt::Loop(_) => self.unsupported(self.span, "a loop that does not unroll"),
+            Stmt::Loop { body, span } => {
+                self.unsupported(*span, "a loop that does not unroll");
+                self.undefine(body);
+            }
             Stmt::Call(name, args) => {
                 let span = args.first().map_or(self.span, |a| a.span);
                 self.unsupported(span, &format!("call of task '{name}'"));

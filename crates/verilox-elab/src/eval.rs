@@ -16,6 +16,7 @@ use crate::elab::{fit, to_f64, truth, Elab};
 use crate::lower::{flatten, total_width, Picked};
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{dim_size, Base, Member, Ty, Value};
+use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
 
 /// Loop iterations one constant function call may run (slang's default
 /// step limit).
@@ -214,7 +215,8 @@ impl Elab<'_> {
                 },
                 _ => INT,
             },
-            ParenExpr => sub.first().map_or(BIT, |s| self.shape(env, s)),
+            // A postfix `i++` has the value before it (LRM 11.4.2).
+            ParenExpr | IncDecExpr => sub.first().map_or(BIT, |s| self.shape(env, s)),
             UnaryExpr => match ast::operator(e) {
                 Some(Plus | Minus | Tilde) => sub.first().map_or(BIT, |s| self.shape(env, s)),
                 _ => BIT,
@@ -535,7 +537,7 @@ impl Elab<'_> {
                     x()
                 }
             },
-            ParenExpr => match sub.first() {
+            ParenExpr | IncDecExpr => match sub.first() {
                 Some(s) => self.eval_at(env, s, shape),
                 None => x(),
             },
@@ -1504,7 +1506,13 @@ impl Elab<'_> {
         }
     }
 
-    fn assign_var(&mut self, env: &mut Env, lhs: &SyntaxNode, rhs: &SyntaxNode, op: SyntaxKind) {
+    pub(crate) fn assign_var(
+        &mut self,
+        env: &mut Env,
+        lhs: &SyntaxNode,
+        rhs: &SyntaxNode,
+        op: SyntaxKind,
+    ) {
         use SyntaxKind::*;
         if let (NameExpr, Eq) = (lhs.kind(), op) {
             let Some(name) = ast::path_segments(lhs).pop() else {
@@ -1605,6 +1613,27 @@ impl Elab<'_> {
         }
     }
 
+    /// The value of a condition, with what evaluating it changes.
+    fn eval_cond(&mut self, env: &mut Env, e: &SyntaxNode) -> Value {
+        let value = self.eval_self(env, e);
+        self.run_effects(env, e);
+        value
+    }
+
+    fn run_effects(&mut self, env: &mut Env, e: &SyntaxNode) {
+        for (x, always) in effects(e) {
+            if always {
+                self.step(env, &x);
+                continue;
+            }
+            for name in ast::exprs(&x).first().map(roots).unwrap_or_default() {
+                if let Some(ty) = local(env, &name).map(|(_, ty)| Rc::clone(ty)) {
+                    set_var(env, &name, unset(&ty));
+                }
+            }
+        }
+    }
+
     /// Takes one step of the constant function evaluation in progress;
     /// false once it has none left.
     fn tick(&mut self) -> bool {
@@ -1681,12 +1710,14 @@ impl Elab<'_> {
                 if let (Some(l), Some(r)) = (sub.first(), sub.last()) {
                     self.assign_var(env, l, r, op);
                 }
+                self.run_effects(env, s);
                 Flow::Next
             }
             ExprStmt => {
                 if let Some(e) = ast::exprs(s).into_iter().next() {
                     self.step(env, &e);
                 }
+                self.run_effects(env, s);
                 Flow::Next
             }
             ReturnStmt => Flow::Return(
@@ -1703,7 +1734,7 @@ impl Elab<'_> {
                     .children()
                     .filter(|c| !ast::is_expr(c.kind()) && c.kind() != Attribute)
                     .collect();
-                let taken = cond.and_then(|c| truth(&self.eval_self(env, &c)));
+                let taken = cond.and_then(|c| truth(&self.eval_cond(env, &c)));
                 match (taken, branches.first(), branches.get(1)) {
                     (Some(true), Some(t), _) => self.exec(env, t),
                     (Some(false), _, Some(e)) => self.exec(env, e),
@@ -1714,7 +1745,7 @@ impl Elab<'_> {
                 let Some(sel) = ast::exprs(s).into_iter().next() else {
                     return Flow::Next;
                 };
-                let sv = self.eval_self(env, &sel);
+                let sv = self.eval_cond(env, &sel);
                 let mut default = None;
                 for item in ast::children(s, CaseItem) {
                     let stmt = item
@@ -1764,21 +1795,13 @@ impl Elab<'_> {
                         self.assign_var(env, l, r, Eq);
                     }
                 }
-                let cond = s.children().find(|c| {
-                    ast::is_expr(c.kind()) && !matches!(c.kind(), IncDecExpr | AssignExpr)
-                });
-                let steps: Vec<SyntaxNode> = s
-                    .children()
-                    .filter(|c| matches!(c.kind(), IncDecExpr | AssignExpr))
-                    .collect();
-                let body = s
-                    .children()
-                    .filter(|c| !ast::is_expr(c.kind()) && c.kind() != ForInit)
-                    .last();
+                let Parts {
+                    cond, steps, body, ..
+                } = Parts::of(s);
                 let mut flow = Flow::Next;
                 while self.steps_remain() {
                     if let Some(c) = &cond {
-                        if truth(&self.eval_self(env, c)) != Some(true) {
+                        if truth(&self.eval_cond(env, c)) != Some(true) {
                             break;
                         }
                     }
@@ -1800,6 +1823,45 @@ impl Elab<'_> {
                 env.locals.pop();
                 flow
             }
+            ForeachStmt => {
+                let Some(indexes) = self.indexes(env, s) else {
+                    for name in changed(s) {
+                        if let Some(ty) = local(env, &name).map(|(_, ty)| Rc::clone(ty)) {
+                            set_var(env, &name, unset(&ty));
+                        }
+                    }
+                    return Flow::Next;
+                };
+                let body = s
+                    .children()
+                    .filter(|c| !matches!(c.kind(), ForeachVars | Attribute))
+                    .last();
+                env.locals.push(Frame::default());
+                let mut flow = Flow::Next;
+                let mut n = 0;
+                while self.steps_remain() {
+                    let Some(values) = index_values(&indexes, n) else {
+                        break;
+                    };
+                    n += 1;
+                    if let Some(f) = env.locals.last_mut() {
+                        for (i, value) in indexes.iter().zip(values) {
+                            f.names.insert(i.name.clone(), index_const(value));
+                        }
+                    }
+                    match body.as_ref().map(|b| self.exec(env, b)) {
+                        Some(Flow::Break) => break,
+                        Some(Flow::Return(v)) => {
+                            flow = Flow::Return(v);
+                            break;
+                        }
+                        _ => {}
+                    }
+                    self.tick();
+                }
+                env.locals.pop();
+                flow
+            }
             WhileStmt | RepeatStmt | DoWhileStmt | ForeverStmt => {
                 let cond = ast::exprs(s).into_iter().next();
                 let body = s.children().find(|c| !ast::is_expr(c.kind()));
@@ -1813,7 +1875,7 @@ impl Elab<'_> {
                 let mut first = s.kind() == DoWhileStmt;
                 while self.steps_remain() && remaining > 0 {
                     if matches!(s.kind(), WhileStmt | DoWhileStmt) && !first {
-                        match cond.as_ref().map(|c| self.eval_self(env, c)) {
+                        match cond.as_ref().map(|c| self.eval_cond(env, c)) {
                             Some(v) if truth(&v) == Some(true) => {}
                             _ => break,
                         }

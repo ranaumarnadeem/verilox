@@ -19,7 +19,8 @@ First release, as a Rust crate and a Python package.
   with a cell library or with undefined cells as black boxes.
 - Dataflow: drivers, fan-in and fan-out, registers with clocks and resets,
   latches, memories, state machines, and lint for multiple drivers,
-  latches, combinational loops, undriven and unused signals.
+  latches, combinational loops, undriven and unused signals. Loops are
+  unrolled, with a warning for one whose iterations are not known.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with

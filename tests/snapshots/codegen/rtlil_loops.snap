@@ -1,0 +1,174 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: while and foreach loops become the cells of their iterations
+input_file: tests/fixtures/codegen/rtlil_loops.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \rst
+  wire input 3 \we
+  wire width 2 input 4 \at
+  wire width 4 input 5 \d
+  wire width 4 output 6 \y
+  wire output 7 \p
+  wire width 16 \m
+  wire width 16 $1\m
+  wire width 16 $2\m
+  wire width 64 $mul$3_Y
+  wire width 64 $add$4_Y
+  wire width 16 $5\m
+  wire width 16 $0\m
+  wire width 32 $local\i
+  wire width 4 $xor$7_Y
+  wire width 4 $xor$8_Y
+  wire width 4 $xor$9_Y
+  wire width 4 $xor$10_Y
+  wire $xor$11_Y
+  wire $xor$12_Y
+  wire $xor$13_Y
+  wire $xor$14_Y
+  wire width 4 $0\y
+  wire $0\p
+  cell $mul $mul$3
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \at }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111100
+    connect \Y $mul$3_Y
+  end
+  cell $add $add$4
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$3_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000001100
+    connect \Y $add$4_Y
+  end
+  cell $xor $xor$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A 4'0000
+    connect \B \m [15:12]
+    connect \Y $xor$7_Y
+  end
+  cell $xor $xor$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$7_Y
+    connect \B \m [11:8]
+    connect \Y $xor$8_Y
+  end
+  cell $xor $xor$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$8_Y
+    connect \B \m [7:4]
+    connect \Y $xor$9_Y
+  end
+  cell $xor $xor$10
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$9_Y
+    connect \B \m [3:0]
+    connect \Y $xor$10_Y
+  end
+  cell $xor $xor$11
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \d [3]
+    connect \Y $xor$11_Y
+  end
+  cell $xor $xor$12
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $xor$11_Y
+    connect \B \d [2]
+    connect \Y $xor$12_Y
+  end
+  cell $xor $xor$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $xor$12_Y
+    connect \B \d [1]
+    connect \Y $xor$13_Y
+  end
+  cell $xor $xor$14
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $xor$13_Y
+    connect \B \d [0]
+    connect \Y $xor$14_Y
+  end
+  process $proc$6
+    assign $1\m \m
+    assign $0\m $1\m
+    switch \rst
+      case 1'1
+        assign $1\m 16'0000000000000000
+      case 
+        assign $2\m \m
+        assign $1\m $2\m
+        switch \we
+          case 1'1
+            assign $5\m \m
+            assign $2\m $5\m
+            switch $add$4_Y
+              case 64'0000000000000000000000000000000000000000000000000000000000000000
+                assign $5\m [3:0] \d
+              case 64'0000000000000000000000000000000000000000000000000000000000000100
+                assign $5\m [7:4] \d
+              case 64'0000000000000000000000000000000000000000000000000000000000001000
+                assign $5\m [11:8] \d
+              case 64'0000000000000000000000000000000000000000000000000000000000001100
+                assign $5\m [15:12] \d
+              case 
+            end
+          case 
+        end
+    end
+    sync posedge \clk
+      update \m $0\m
+  end
+  process $proc$15
+    assign $0\y $xor$10_Y
+    assign $0\p $xor$14_Y
+    sync always
+      update \y $0\y
+      update \p $0\p
+  end
+end

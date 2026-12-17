@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: equal instances of a module with break are equal in all they hold
+input_file: tests/fixtures/dataflow/loop_jumps_instances.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u.a
+top.b
+  comb input
+  read by top.v.a
+top.x
+  comb connection @16:19 <- top.u.y
+top.y
+  comb connection @17:19 <- top.v.y
+top.u.a
+  comb connection @16:12 <- top.a
+  read by top.u.y
+top.u.y
+  [0] comb always_comb @6:3 <- (!top.u.a[0] ? 1'b1 : 1'b0)
+  [1] comb always_comb @6:3 <- (!top.u.a[0] ? (!(top.u.a[0] || top.u.a[1]) ? 1'b1 : 1'b0) : 1'b0)
+  [2] comb always_comb @6:3 <- (!(top.u.a[0] || top.u.a[1]) ? (!((top.u.a[0] || top.u.a[1]) || top.u.a[2]) ? 1'b1 : 1'b0) : 1'b0)
+  read by top.x
+top.v.a
+  comb connection @17:12 <- top.b
+  read by top.v.y
+top.v.y
+  [0] comb always_comb @6:3 <- (!top.v.a[0] ? 1'b1 : 1'b0)
+  [1] comb always_comb @6:3 <- (!top.v.a[0] ? (!(top.v.a[0] || top.v.a[1]) ? 1'b1 : 1'b0) : 1'b0)
+  [2] comb always_comb @6:3 <- (!(top.v.a[0] || top.v.a[1]) ? (!((top.v.a[0] || top.v.a[1]) || top.v.a[2]) ? 1'b1 : 1'b0) : 1'b0)
+  read by top.y
+-- cones --
+fan-out of top.a: top.x
+fan-out of top.b: top.y
+fan-in of top.x: top.a
+fan-in of top.y: top.b

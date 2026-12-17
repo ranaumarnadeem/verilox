@@ -115,6 +115,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 6.18 | User-defined types | 1 |
 | 6.19 | Enumerations | 1 |
 | 6.20 | Constants (parameters) | 1 |
+| 6.21 | Scope and lifetime | 1 |
 | 6.24 | Casting | 1 |
 | 7.2 | Structures | 1 |
 | 7.3 | Unions | 1 |
@@ -437,6 +438,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-084 | `elab/package_self_reference` | 26.3, 20.8.1 | 2 | a package names its own items through its scope |
 | EL-085 | `elab/const_function_members` | 13.4.3, 7.2.1, 11.4.12 | 2 | a constant function assigns members, part selects, elements and concatenations of its variables |
 | EL-086 | `elab/macro_across_files` | 3.12.1, 22.5.1 | 2 | a macro of the first file is defined in the library after it |
+| EL-087 | `elab/const_function_foreach` | 13.4.3, 12.7.3, 12.8 | 2 | a constant function loops with foreach, with break and over two dimensions |
+| EL-088 | `elab/const_function_increment` | 13.4.3, 11.4.2 | 2 | a constant function increments variables inside conditions and other expressions |
 
 ### 8.5 Dataflow
 
@@ -493,6 +496,15 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-51 | `dataflow/disable_block` | VLX-DATAFLOW, 9.6.2 | 3 | disable of an enclosing block skips the rest of it |
 | DF-52 | `dataflow/case_inside_range` | VLX-DATAFLOW, 12.5.4, 11.4.13 | 3 | case inside with range labels compares with both bounds |
 | DF-53 | `dataflow/parameter_table` | VLX-DATAFLOW, 6.20, 11.5.1 | 3 | a run-time index into a parameter reads its value |
+| DF-54 | `dataflow/loop_repeat` | VLX-DATAFLOW, 12.7.2 | 3 | repeat runs its body as often as its count says, also in a clocked process with a counter |
+| DF-55 | `dataflow/loop_while` | VLX-DATAFLOW, 12.7.4, 12.7.5, 12.7.6 | 3 | while and do-while run until a counter set before them reaches its bound, forever until its break |
+| DF-56 | `dataflow/loop_foreach` | VLX-DATAFLOW, 12.7.3 | 3 | foreach visits each element, over several dimensions or with one left out |
+| DF-57 | `dataflow/loop_runtime_exit` | VLX-DATAFLOW, 12.7.1, 12.7.4 | 3 | a loop that a signal can end early, each iteration under the condition of those before |
+| DF-58 | `dataflow/loop_not_unrolled` | VLX-DATAFLOW, 12.7.1, 12.7.2, 12.7.4 | 3 | loops whose iterations depend on signals give unknown values over all they read; W-LOOP-UNROLL |
+| DF-59 | `dataflow/shadowed_local` | VLX-DATAFLOW, 6.21 | 3 | a local of an inner block is not the local of the same name around it |
+| DF-60 | `dataflow/increment_in_expression` | VLX-DATAFLOW, 11.4.2, 12.7.4 | 3 | i++ inside an expression gives the value before it and changes the variable, also in a loop condition |
+| DF-61 | `dataflow/loop_variable_reused` | VLX-DATAFLOW, 12.7.1 | 3 | the variable of an inner loop keeps its value for the next iteration of the outer one |
+| DF-62 | `dataflow/loop_jumps_instances` | VLX-DATAFLOW, 12.8, 23.3.2 | 3 | equal instances of a module with break are equal in all they hold |
 
 ### 8.6 Codegen
 
@@ -524,3 +536,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-24 | `codegen/rtlil_generate_instances` | VLX-RTLIL, 27.4, 23.6 | 3 | instances of a generate loop become cells with different names |
 | CG-25 | `codegen/rtlil_reset_comparison` | VLX-RTLIL, 9.4.2, 11.4.5 | 3 | a reset compared with 0 stays a comparison of the reset alone, which Yosys recognizes |
 | CG-26 | `codegen/rtlil_function_bound` | VLX-RTLIL, 13.4, 12.7.1 | 3 | a loop bounded by an argument unrolls for a call with a constant |
+| CG-27 | `codegen/rtlil_loops` | VLX-RTLIL, 12.7.3, 12.7.4 | 3 | while and foreach loops become the cells of their iterations |
+| CG-28 | `codegen/rtlil_error_loop` | VLX-RTLIL, 12.7.2 | 3 | a loop whose iterations are not known has no RTLIL form; E-RTLIL-UNSUPPORTED |

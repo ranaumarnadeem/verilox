@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a constant function loops with foreach, with break and over two dimensions; SUM=10 FIRST=2 ALL=21"
+input_file: tests/fixtures/elab/const_function_foreach.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam V = [1,2,3,4]
+  localparam G = [[1,2,3],[4,5,6]]
+  localparam SUM = 10
+  localparam FIRST = 2
+  localparam ALL = 21
+-- specializations --
+top: 1

@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a loop whose iterations are not known has no RTLIL form; E-RTLIL-UNSUPPORTED
+input_file: tests/fixtures/codegen/rtlil_error_loop.sv
+---
+== diagnostics ==
+E-RTLIL-UNSUPPORTED 10:5 a loop that does not unroll has no rtlil form
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 input 1 \n
+  wire width 4 input 2 \a
+  wire width 4 output 3 \y
+  wire width 4 $0\y
+  process $proc$1
+    assign $0\y 4'xxxx
+    sync always
+      update \y $0\y
+  end
+end
