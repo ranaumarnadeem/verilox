@@ -582,3 +582,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-37 | `codegen/rtlil_read_after_process` | VLX-RTLIL, 10.3, 9.2.2.4 | 3 | continuous assignments and port connections after a process read the variables, not the values inside the process |
 | CG-38 | `codegen/rtlil_parallel_case_unchanged` | VLX-RTLIL, 12.5.3 | 3 | where unique case items overlap, bits that no matching item writes keep their value |
 | CG-39 | `codegen/rtlil_blackbox_params` | VLX-RTLIL, 23.10, 5.9 | 3 | a black-box cell keeps the parameters written on it, strings as strings and unnamed ones by position; N-BLACKBOX |
+| CG-40 | `codegen/rtlil_initial_condition` | VLX-RTLIL, 6.8, 11.6.1 | 3 | an initial block under a constant comparison of parameters is folded, so its value stays a constant |

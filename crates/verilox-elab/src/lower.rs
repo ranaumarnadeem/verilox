@@ -268,6 +268,34 @@ fn yields_pattern(e: &SyntaxNode) -> bool {
 }
 
 /// `n` copies of `e`.
+/// A comparison or logical operator: its 1-bit value does not depend on the
+/// width of the context (LRM 11.6.1).
+fn one_bit_result(e: &SyntaxNode) -> bool {
+    use SyntaxKind::*;
+    match e.kind() {
+        BinaryExpr => matches!(
+            ast::operator(e),
+            Some(
+                EqEq | BangEq
+                    | EqEqEq
+                    | BangEqEq
+                    | EqEqQuestion
+                    | BangEqQuestion
+                    | Lt
+                    | Le
+                    | Gt
+                    | Ge
+                    | AmpAmp
+                    | PipePipe
+                    | Arrow
+                    | DoubleArrow
+            )
+        ),
+        UnaryExpr => matches!(ast::operator(e), Some(Bang)),
+        _ => false,
+    }
+}
+
 fn replicate(e: Expr, n: u32, span: Span) -> Expr {
     if n == 1 {
         return e;
@@ -870,7 +898,8 @@ impl Elab<'_> {
                 | ConcatExpr
                 | ReplicationExpr
                 | InsideExpr
-        ) && !(e.kind() == ReplicationExpr && self.shape(env, e).width == 0);
+        ) && !(e.kind() == ReplicationExpr && self.shape(env, e).width == 0)
+            || one_bit_result(e);
         if context_free {
             let value = match self.try_const(env, e) {
                 Some(Value::Logic(v)) => Some(v),

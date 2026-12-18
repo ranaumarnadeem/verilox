@@ -1,0 +1,37 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an initial block under a constant comparison of parameters is folded, so its value stays a constant"
+input_file: tests/fixtures/codegen/rtlil_initial_condition.sv
+---
+== diagnostics ==
+N-NONSYNTH 6:3 initial block is kept but ignored by analysis
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire width 8 input 2 \d
+  wire width 8 output 3 \q
+  wire width 8 output 4 \r
+  wire width 8 $not$1_Y
+  wire width 8 $0\q
+  wire width 8 $0\r
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \d
+    connect \Y $not$1_Y
+  end
+  process $proc$2
+    assign $0\q \d
+    assign $0\r $not$1_Y
+    sync posedge \clk
+      update \q $0\q
+      update \r $0\r
+  end
+  process $proc$3
+    sync init
+      update \r 8'00000101
+  end
+end
