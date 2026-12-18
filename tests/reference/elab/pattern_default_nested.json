@@ -1,0 +1,26 @@
+{
+  "fixture": "elab/pattern_default_nested",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "[3'b10,3'b10]",
+        "B": "6'b110110",
+        "C": "7'b101110",
+        "D": "[3'b110,3'b110]",
+        "E": "3'b110",
+        "P": "[[3'b101,3'b101],[3'b101,3'b101]]",
+        "Z": "[[3'b0,3'b0],[3'b0,3'b0]]"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

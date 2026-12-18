@@ -17,9 +17,7 @@ module \top
   wire width 64 $mul$1_Y
   wire width 4 $shiftx$2_Y
   wire $shiftx$3_Y
-  wire width 64 $mul$4_Y
-  wire width 64 $add$5_Y
-  wire width 16 $6\d
+  wire width 16 $4\d
   wire width 16 $0\d
   cell $mul $mul$1
     parameter \A_SIGNED 1
@@ -51,38 +49,18 @@ module \top
     connect \B { 62'00000000000000000000000000000000000000000000000000000000000000 \j }
     connect \Y $shiftx$3_Y
   end
-  cell $mul $mul$4
-    parameter \A_SIGNED 1
-    parameter \B_SIGNED 1
-    parameter \A_WIDTH 64
-    parameter \B_WIDTH 64
-    parameter \Y_WIDTH 64
-    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \i }
-    connect \B 64'0000000000000000000000000000000000000000000000000000000000000100
-    connect \Y $mul$4_Y
-  end
-  cell $add $add$5
-    parameter \A_SIGNED 1
-    parameter \B_SIGNED 1
-    parameter \A_WIDTH 64
-    parameter \B_WIDTH 64
-    parameter \Y_WIDTH 64
-    connect \A $mul$4_Y
-    connect \B 64'0000000000000000000000000000000000000000000000000000000000000011
-    connect \Y $add$5_Y
-  end
-  process $proc$7
-    assign $6\d \a
-    assign $0\d $6\d
-    switch $add$5_Y
-      case 64'0000000000000000000000000000000000000000000000000000000000000011
-        assign $6\d [3] 1'0
-      case 64'0000000000000000000000000000000000000000000000000000000000000111
-        assign $6\d [7] 1'0
-      case 64'0000000000000000000000000000000000000000000000000000000000001011
-        assign $6\d [11] 1'0
-      case 64'0000000000000000000000000000000000000000000000000000000000001111
-        assign $6\d [15] 1'0
+  process $proc$5
+    assign $4\d \a
+    assign $0\d { $4\d [15] \a [14:12] $4\d [11] \a [10:8] $4\d [7] \a [6:4] $4\d [3] \a [2:0] }
+    switch \i
+      case 2'00
+        assign $4\d [3] 1'0
+      case 2'01
+        assign $4\d [7] 1'0
+      case 2'10
+        assign $4\d [11] 1'0
+      case 2'11
+        assign $4\d [15] 1'0
       case 
     end
     sync always

@@ -1,0 +1,52 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a cast in a wider expression is evaluated at its own width, so the carry is cut off"
+input_file: tests/fixtures/codegen/rtlil_cast.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 8 input 1 \a
+  wire width 8 input 2 \b
+  wire width 8 input 3 signed \s
+  wire width 16 output 4 \y
+  wire width 16 output 5 \z
+  wire width 8 $add$1_Y
+  wire width 8 $sshr$2_Y
+  wire width 16 $add$3_Y
+  cell $add $add$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B \b
+    connect \Y $add$1_Y
+  end
+  cell $sshr $sshr$2
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 8
+    connect \A \s
+    connect \B 32'00000000000000000000000000000001
+    connect \Y $sshr$2_Y
+  end
+  cell $add $add$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 16
+    parameter \B_WIDTH 16
+    parameter \Y_WIDTH 16
+    connect \A { 8'00000000 $sshr$2_Y }
+    connect \B { 8'00000000 \a }
+    connect \Y $add$3_Y
+  end
+  connect \y { 8'00000000 $add$1_Y }
+  connect \z $add$3_Y
+end

@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::rc::Rc;
 
-use verilox_const::LogicVec;
+use verilox_const::{Bit, LogicVec};
 use verilox_hir::internal as ast;
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::check::Res;
 use crate::elab::{Conn, Elab};
-use crate::eval::{is_assign_op, select_elem, string_bits, CastTo};
+use crate::eval::{
+    is_aggregate, is_assign_op, is_prefix, same_type, select_elem, string_bits, CastTo, Shape,
+};
+use crate::inline::{body_items, Actual, Callee, Inlining};
 use crate::ir::{
     BinaryOp, CaseKind, Connection, Edge, Event, Expr, ExprKind, Function, FunctionArg, Process,
     ProcessKind, Qualifier, SignalId, Stmt, UnaryOp,
 };
+use crate::range::Range;
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{dim_size, Base, Ty, Value};
 use crate::unroll::{guarded, join, set_flag, Jumps};
@@ -278,7 +282,7 @@ fn replicate(e: Expr, n: u32, span: Span) -> Expr {
 
 /// The value of a member or element a pattern leaves unassigned: x, or 0
 /// for a 2-state type.
-fn unset(ty: &Ty, span: Span) -> Expr {
+pub(crate) fn unset(ty: &Ty, span: Span) -> Expr {
     let width = total_width(ty).max(1);
     let v = if ty.four_state {
         LogicVec::xs(width)
@@ -297,8 +301,13 @@ fn unset(ty: &Ty, span: Span) -> Expr {
 /// when that differs from its own.
 fn with_sign(e: Expr, signed: bool) -> Expr {
     if e.signed == signed {
-        return e;
+        e
+    } else {
+        sign_call(e, signed)
     }
+}
+
+fn sign_call(e: Expr, signed: bool) -> Expr {
     let name = if signed { "$signed" } else { "$unsigned" };
     Expr {
         width: e.width,
@@ -306,6 +315,93 @@ fn with_sign(e: Expr, signed: bool) -> Expr {
         span: e.span,
         kind: ExprKind::Call(name.into(), vec![e]),
     }
+}
+
+/// `e` as one operand: the width and sign of its context stop at it instead
+/// of reaching its own operands (LRM 11.6.1).
+fn isolate(e: Expr) -> Expr {
+    let signed = e.signed;
+    if is_open(&e) {
+        sign_call(e, signed)
+    } else {
+        e
+    }
+}
+
+/// `cur` after the increment or decrement `e`.
+fn stepped(cur: Expr, e: &SyntaxNode, span: Span) -> Expr {
+    let op = if ast::has_token(e, SyntaxKind::PlusPlus) {
+        BinaryOp::Add
+    } else {
+        BinaryOp::Sub
+    };
+    let one = Expr {
+        kind: ExprKind::Const(LogicVec::from_u64(cur.width.max(1), 1, false)),
+        width: cur.width.max(1),
+        signed: false,
+        span,
+    };
+    Expr {
+        width: cur.width,
+        signed: cur.signed,
+        span,
+        kind: ExprKind::Binary(op, Box::new(cur), Box::new(one)),
+    }
+}
+
+/// Whether the context of `e` reaches its operands.
+fn is_open(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Binary(op, ..) => keeps_right(*op) || takes_context(*op),
+        ExprKind::Unary(op, _) => matches!(op, UnaryOp::Plus | UnaryOp::Neg | UnaryOp::Not),
+        ExprKind::Cond(..) => true,
+        _ => false,
+    }
+}
+
+/// Whether both operands of a binary operation take the width of the context.
+fn takes_context(op: BinaryOp) -> bool {
+    use BinaryOp as B;
+    matches!(
+        op,
+        B::Add | B::Sub | B::Mul | B::Div | B::Mod | B::And | B::Or | B::Xor | B::Xnor
+    )
+}
+
+/// Whether only the left operand takes the width of the context.
+fn keeps_right(op: BinaryOp) -> bool {
+    use BinaryOp as B;
+    matches!(op, B::Shl | B::Shr | B::AShl | B::AShr | B::Pow)
+}
+
+/// Undoes `isolate` where the context, `width` bits and `signed`, changes
+/// nothing.
+fn relax(e: Expr, width: u32, signed: bool) -> Expr {
+    let sub = |x: Box<Expr>| Box::new(relax(*x, width, signed));
+    let kind = match e.kind {
+        ExprKind::Call(name, mut args) if name == "$signed" || name == "$unsigned" => {
+            let same = |x: &Expr| is_open(x) && x.signed == e.signed && x.width == e.width;
+            if e.signed == signed && e.width >= width && args.len() == 1 && same(&args[0]) {
+                return relax(args.remove(0), width, signed);
+            }
+            ExprKind::Call(name, args)
+        }
+        ExprKind::Binary(op, a, b) if keeps_right(op) => ExprKind::Binary(op, sub(a), b),
+        ExprKind::Binary(op, a, b) if takes_context(op) => ExprKind::Binary(op, sub(a), sub(b)),
+        ExprKind::Unary(op @ (UnaryOp::Plus | UnaryOp::Neg | UnaryOp::Not), a) => {
+            ExprKind::Unary(op, sub(a))
+        }
+        ExprKind::Cond(c, a, b) => ExprKind::Cond(c, sub(a), sub(b)),
+        kind => kind,
+    };
+    Expr { kind, ..e }
+}
+
+/// `e` in a context of `width` bits without other operands.
+fn closed(e: Expr, width: u32) -> Expr {
+    let e = settle(e, width);
+    let (width, signed) = (width.max(e.width), e.signed);
+    relax(e, width, signed)
 }
 
 /// Where selected bits live.
@@ -329,6 +425,100 @@ enum Target {
     Run { place: Expr, ty: Ty },
     /// A select outside the signal (LRM 11.5.1): reads x, writes nothing.
     Outside { ty: Ty },
+    /// `inner` with `above` and `below` more bits outside the signal.
+    Partly {
+        inner: Box<Target>,
+        above: u32,
+        below: u32,
+    },
+}
+
+impl Target {
+    /// What a reference with the shape `s` reads.
+    fn into_expr(self, s: Shape, span: Span) -> Expr {
+        match self {
+            Target::Bits {
+                home: Home::Signal(signal),
+                lsb,
+                width,
+                ..
+            } => Expr {
+                kind: ExprKind::Signal { signal, lsb },
+                width,
+                signed: s.signed,
+                span,
+            },
+            Target::Bits {
+                home: Home::Local(name),
+                lsb,
+                width,
+                root,
+                ..
+            } => Expr {
+                kind: if lsb == 0 && width == root {
+                    ExprKind::Local(name)
+                } else {
+                    ExprKind::LocalBits { name, lsb }
+                },
+                width: if lsb == 0 && width == root {
+                    s.width
+                } else {
+                    width
+                },
+                signed: s.signed,
+                span,
+            },
+            Target::Run { place, .. } => Expr {
+                signed: s.signed,
+                span,
+                ..place
+            },
+            Target::Outside { ty } => Expr {
+                signed: s.signed,
+                ..no_bits(total_width(&ty).max(1), span)
+            },
+            Target::Partly { .. } => {
+                let parts = self.pieces(s, span);
+                Expr {
+                    width: parts.iter().map(|p| p.width).fold(0, u32::saturating_add),
+                    kind: ExprKind::Concat(parts),
+                    signed: false,
+                    span,
+                }
+            }
+        }
+    }
+
+    /// The target with the bits outside the signal apart, most significant
+    /// first.
+    fn pieces(self, s: Shape, span: Span) -> Vec<Expr> {
+        match self {
+            Target::Partly {
+                inner,
+                above,
+                below,
+            } => {
+                let outside = |n: u32| (n > 0).then(|| no_bits(n, span));
+                let inner = inner.into_expr(s, span);
+                outside(above)
+                    .into_iter()
+                    .chain([inner])
+                    .chain(outside(below))
+                    .collect()
+            }
+            target => vec![target.into_expr(s, span)],
+        }
+    }
+}
+
+/// Bits outside a signal: x when read, and a target nothing is written to.
+fn no_bits(width: u32, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Const(LogicVec::xs(width)),
+        width,
+        signed: false,
+        span,
+    }
 }
 
 /// The bits a select takes from a value of type `ty`.
@@ -350,13 +540,110 @@ pub(crate) enum Picked {
     Outside {
         ty: Ty,
     },
+    /// Bits `lsb..lsb + width` below `above` bits and above `below` bits that
+    /// the value does not have.
+    Partly {
+        lsb: u32,
+        width: u32,
+        above: u32,
+        below: u32,
+        ty: Ty,
+    },
 }
 
 impl Picked {
     fn into_ty(self) -> Ty {
         match self {
-            Picked::Fixed { ty, .. } | Picked::Run { ty, .. } | Picked::Outside { ty } => ty,
+            Picked::Fixed { ty, .. }
+            | Picked::Run { ty, .. }
+            | Picked::Outside { ty }
+            | Picked::Partly { ty, .. } => ty,
         }
+    }
+}
+
+/// The values of `index` that select `width` bits inside `size` bits from
+/// `bias + stride * index`, and whether it can have others below or above.
+fn index_bounds(index: &Expr, stride: i64, bias: i64, width: u32, size: u32) -> IndexBounds {
+    let last = i64::from(size) - i64::from(width) - bias;
+    let step = stride.saturating_abs().max(1);
+    let (low, high) = if stride < 0 {
+        (-last.div_euclid(step), bias.div_euclid(step))
+    } else {
+        (-bias.div_euclid(step), last.div_euclid(step))
+    };
+    let values = Range::of(index);
+    IndexBounds {
+        low,
+        high,
+        below: values.min < low,
+        above: values.max > high,
+    }
+}
+
+struct IndexBounds {
+    low: i64,
+    high: i64,
+    below: bool,
+    above: bool,
+}
+
+/// Whether a run-time index is in its bounds; `None` when it always is.
+fn in_bounds(index: &Expr, b: &IndexBounds) -> Option<Expr> {
+    let span = index.span;
+    let bit = |op, x: Expr, y: Expr| Expr {
+        kind: ExprKind::Binary(op, Box::new(x), Box::new(y)),
+        width: 1,
+        signed: false,
+        span,
+    };
+    let side = |op, limit: i64| {
+        let width = index.width.max(number_width(limit, index.signed));
+        let limit = number(limit, width, index.signed, span);
+        bit(op, index.clone(), limit)
+    };
+    let low = b.below.then(|| side(BinaryOp::Ge, b.low));
+    let high = b.above.then(|| side(BinaryOp::Le, b.high));
+    match (low, high) {
+        (Some(low), Some(high)) => Some(bit(BinaryOp::LogAnd, low, high)),
+        (low, high) => low.or(high),
+    }
+}
+
+fn number_width(v: i64, signed: bool) -> u32 {
+    64 - v.unsigned_abs().leading_zeros() + u32::from(signed)
+}
+
+fn number(v: i64, width: u32, signed: bool, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Const(LogicVec::from_i64(width, v, signed)),
+        width,
+        signed,
+        span,
+    }
+}
+
+/// `index` where `inside` holds, elsewhere one for which
+/// `bias + stride * index` is past `total` bits: an index outside a
+/// dimension must not reach another element of the array (LRM 7.4.6).
+fn held_outside(index: Expr, inside: Option<Expr>, stride: i64, bias: i64, total: u32) -> Expr {
+    let Some(inside) = inside else {
+        return index;
+    };
+    let past = if stride < 0 {
+        bias.div_euclid(stride.saturating_abs()) + 1
+    } else {
+        (i64::from(total) - bias).div_euclid(stride.max(1)) + 1
+    }
+    .max(0);
+    let (signed, span) = (index.signed, index.span);
+    let width = index.width.max(number_width(past, signed));
+    let past = number(past, width, signed, span);
+    Expr {
+        kind: ExprKind::Cond(Box::new(inside), Box::new(index), Box::new(past)),
+        width,
+        signed,
+        span,
     }
 }
 
@@ -374,7 +661,7 @@ fn joined_index(outer: Expr, inner: Expr, ratio: i64, size: u32) -> Expr {
         };
     }
     let width = outer.width.max(inner.width).max(32);
-    let wide = |e: Expr| with_sign(resize_expr(e, width), true);
+    let wide = |e: Expr| with_sign(resize_expr(isolate(e), width), true);
     let mk = |kind| Expr {
         kind,
         width,
@@ -463,17 +750,33 @@ fn has_loop(s: &Stmt) -> bool {
     }
 }
 
-/// Whether a function assigns to its argument `name`.
-fn assigns(f: &SyntaxNode, name: &str) -> bool {
-    f.descendants()
-        .filter(|n| matches!(n.kind(), SyntaxKind::AssignExpr | SyntaxKind::IncDecExpr))
-        .filter_map(|n| ast::exprs(&n).into_iter().next())
-        .flat_map(|target| target.descendants_with_tokens())
-        .any(|t| t.as_token().is_some_and(|t| t.text() == name))
+pub(crate) fn case_kind(s: &SyntaxNode) -> CaseKind {
+    if ast::has_token(s, SyntaxKind::KwInside) {
+        CaseKind::Inside
+    } else if ast::has_token(s, SyntaxKind::KwCasez) {
+        CaseKind::Casez
+    } else if ast::has_token(s, SyntaxKind::KwCasex) {
+        CaseKind::Casex
+    } else {
+        CaseKind::Case
+    }
+}
+
+/// The value of a `supply0` or `supply1` net declarator.
+pub fn supply(declarator: &SyntaxNode) -> Option<bool> {
+    let decl = declarator
+        .parent()
+        .filter(|d| d.kind() == SyntaxKind::NetDecl)?;
+    let has = |k| ast::has_token(&decl, k);
+    match (has(SyntaxKind::KwSupply0), has(SyntaxKind::KwSupply1)) {
+        (true, _) => Some(false),
+        (_, true) => Some(true),
+        _ => None,
+    }
 }
 
 /// The unbounded `$` side of a value range.
-fn is_dollar(e: &SyntaxNode) -> bool {
+pub(crate) fn is_dollar(e: &SyntaxNode) -> bool {
     e.kind() == SyntaxKind::LiteralExpr
         && ast::first_token(e).is_some_and(|t| t.kind() == SyntaxKind::Dollar)
 }
@@ -541,10 +844,10 @@ impl Elab<'_> {
         self.lower_sized(env, e, dflt, 0)
     }
 
-    /// Lowers an expression in a context of `width` bits.
+    /// Lowers a value assigned to `width` bits, or with width 0 a
+    /// self-determined expression.
     fn lower_sized(&mut self, env: &Env, e: &SyntaxNode, dflt: Span, width: u32) -> Expr {
-        let e = self.lower_operand(env, e, dflt);
-        settle(e, width)
+        closed(self.lower_operand(env, e, dflt), width)
     }
 
     /// Lowers an expression whose context is not known yet: `'0`, `'1`,
@@ -593,6 +896,13 @@ impl Elab<'_> {
             span,
         };
         match e.kind() {
+            IncDecExpr if is_prefix(e) => match sub.first() {
+                Some(x) => {
+                    let x = self.lower_expr(env, x, dflt);
+                    isolate(stepped(x, e, span))
+                }
+                None => mk(ExprKind::Opaque(Vec::new()), 1, false),
+            },
             ParenExpr | IncDecExpr => match sub.first() {
                 Some(x) => self.lower_operand(env, x, dflt),
                 None => mk(ExprKind::Opaque(Vec::new()), 1, false),
@@ -606,7 +916,7 @@ impl Elab<'_> {
                             let (w, sg) = (a.width, a.signed);
                             (a, w, sg)
                         }
-                        _ => (settle(a, 0), 1, false),
+                        _ => (closed(a, 0), 1, false),
                     };
                     mk(ExprKind::Unary(op, Box::new(a)), w, sg)
                 }
@@ -618,9 +928,12 @@ impl Elab<'_> {
                 sub.get(1),
             ) {
                 (Some(op), Some(a), Some(b)) => {
-                    let a = self.lower_operand(env, a, dflt);
-                    let b = self.lower_operand(env, b, dflt);
                     use BinaryOp as B;
+                    let a = self.lower_operand(env, a, dflt);
+                    let optional = matches!(op, B::LogAnd | B::LogOr | B::Implies);
+                    self.inlining.optional += u32::from(optional);
+                    let b = self.lower_operand(env, b, dflt);
+                    self.inlining.optional -= u32::from(optional);
                     let wider = a.width.max(b.width);
                     let (a, b, w, sg) = match op {
                         B::Eq
@@ -632,13 +945,17 @@ impl Elab<'_> {
                         | B::Lt
                         | B::Le
                         | B::Gt
-                        | B::Ge => (settle(a, wider), settle(b, wider), 1, false),
+                        | B::Ge => {
+                            let sg = a.signed && b.signed;
+                            let side = |x| relax(settle(x, wider), wider, sg);
+                            (side(a), side(b), 1, false)
+                        }
                         B::LogAnd | B::LogOr | B::Implies | B::Iff => {
-                            (settle(a, 0), settle(b, 0), 1, false)
+                            (closed(a, 0), closed(b, 0), 1, false)
                         }
                         B::Shl | B::Shr | B::AShl | B::AShr | B::Pow => {
                             let (w, sg) = (a.width, a.signed);
-                            (a, settle(b, 0), w, sg)
+                            (a, closed(b, 0), w, sg)
                         }
                         _ => {
                             let sg = a.signed && b.signed;
@@ -652,8 +969,10 @@ impl Elab<'_> {
             ConditionalExpr => match (sub.first(), sub.get(1), sub.get(2)) {
                 (Some(c), Some(a), Some(b)) => {
                     let c = self.lower_expr(env, c, dflt);
+                    self.inlining.optional += 1;
                     let a = self.lower_operand(env, a, dflt);
                     let b = self.lower_operand(env, b, dflt);
+                    self.inlining.optional -= 1;
                     let (w, sg) = (a.width.max(b.width), a.signed && b.signed);
                     mk(ExprKind::Cond(Box::new(c), Box::new(a), Box::new(b)), w, sg)
                 }
@@ -686,18 +1005,25 @@ impl Elab<'_> {
                 }
             }
             CallExpr => {
-                let written = ast::child(e, NameExpr)
-                    .map(|n| ast::path_segments(&n).join("::"))
-                    .unwrap_or_default();
-                let name = self.record_function(env, e, &written).unwrap_or(written);
-                let widths: Vec<u32> = self
-                    .current()
-                    .into_iter()
-                    .flat_map(|cur| &self.instances[cur].functions)
-                    .find(|f| f.name == name)
-                    .map(|f| f.args.iter().map(|a| a.width).collect())
-                    .unwrap_or_default();
-                let args = self.call_args(env, e, &widths, dflt);
+                let written = match e.children().next() {
+                    Some(n) if n.kind() == NameExpr => ast::path_segments(&n).join("::"),
+                    Some(n) => ast::text(&n),
+                    None => String::new(),
+                };
+                let callee = self
+                    .callee(env, e)
+                    .filter(|_| self.call_target(env, e).is_some());
+                let (name, args) = match callee {
+                    Some(c) if self.has_effects(&c) => {
+                        return self.lower_call_with_effects(env, e, &c, span);
+                    }
+                    Some(c) => {
+                        let name = self.record_function(env, e, &c, &written);
+                        let args = self.function_args(env, e, &c, dflt);
+                        (name.unwrap_or(written), args)
+                    }
+                    None => (written, self.call_args(env, e, dflt)),
+                };
                 let s = self.shape(env, e);
                 mk(ExprKind::Call(name, args), s.width, s.signed)
             }
@@ -705,16 +1031,18 @@ impl Elab<'_> {
                 let name = ast::first_token(e)
                     .map(|t| t.text().to_string())
                     .unwrap_or_default();
-                let args = self.call_args(env, e, &[], dflt);
+                let args = self.call_args(env, e, dflt);
                 let s = self.shape(env, e);
                 mk(ExprKind::Call(name, args), s.width, s.signed)
             }
             CastExpr => self
                 .lower_cast(env, e, &sub, dflt)
                 .unwrap_or_else(|| self.opaque(env, e, dflt)),
-            InsideExpr => self
-                .lower_inside(env, &sub, span, dflt)
-                .unwrap_or_else(|| self.opaque(env, e, dflt)),
+            InsideExpr => {
+                let common = self.common_shape(env, &sub);
+                self.lower_inside(env, &sub, common, span, dflt)
+                    .unwrap_or_else(|| self.opaque(env, e, dflt))
+            }
             _ => self.opaque(env, e, dflt),
         }
     }
@@ -734,15 +1062,16 @@ impl Elab<'_> {
         match self.cast_target(env, e)? {
             CastTo::Sign(signed) => {
                 let x = self.lower_expr(env, operand, dflt);
-                Some(with_sign(x, signed))
+                Some(isolate(with_sign(x, signed)))
             }
             CastTo::Width(w) => {
                 let x = self.lower_sized(env, operand, dflt, w);
-                Some(resize_expr(x, w))
+                Some(isolate(resize_expr(x, w)))
             }
             CastTo::Ty(t) if t.is_integral() && t.unpacked.is_empty() => {
                 let x = self.lower_sized(env, operand, dflt, t.width());
-                Some(with_sign(resize_expr(x, t.width().max(1)), t.signed))
+                let x = with_sign(resize_expr(x, t.width().max(1)), t.signed);
+                Some(isolate(x))
             }
             CastTo::Ty(_) => None,
         }
@@ -754,6 +1083,7 @@ impl Elab<'_> {
         &mut self,
         env: &Env,
         sub: &[SyntaxNode],
+        common: Shape,
         span: Span,
         dflt: Span,
     ) -> Option<Expr> {
@@ -767,7 +1097,20 @@ impl Elab<'_> {
                 return None;
             }
         }
-        let a = self.lower_expr(env, a, dflt);
+        let a = settle(self.lower_operand(env, a, dflt), common.width);
+        // Every comparison happens at the common width and signedness.
+        let (a_width, a_signed) = (a.width, a.signed);
+        let item_value = |v: Expr| {
+            let v = settle(v, common.width);
+            let v = match a_width.max(v.width) < common.width {
+                true => widen(v, common.width, common.signed),
+                false => v,
+            };
+            match a_signed && v.signed && !common.signed {
+                true => with_sign(v, false),
+                false => v,
+            }
+        };
         let bit = |kind| Expr {
             kind,
             width: 1,
@@ -786,7 +1129,7 @@ impl Elab<'_> {
                 let mut sides = Vec::new();
                 for (op, bound) in [(BinaryOp::Ge, lo), (BinaryOp::Le, hi)] {
                     if !is_dollar(bound) {
-                        let b = self.lower_expr(env, bound, dflt);
+                        let b = item_value(self.lower_operand(env, bound, dflt));
                         sides.push(cmp(op, &a, b));
                     }
                 }
@@ -802,7 +1145,7 @@ impl Elab<'_> {
                     },
                 });
             } else {
-                let v = self.lower_sized(env, item, dflt, a.width);
+                let v = item_value(self.lower_operand(env, item, dflt));
                 let op = match &v.kind {
                     ExprKind::Const(c) if c.is_known() => BinaryOp::Eq,
                     _ => BinaryOp::WildEq,
@@ -829,8 +1172,41 @@ impl Elab<'_> {
         )
     }
 
-    /// The arguments of a call; `widths` are those of the formals.
-    fn call_args(&mut self, env: &Env, e: &SyntaxNode, widths: &[u32], dflt: Span) -> Vec<Expr> {
+    /// The arguments of a function call in the order of the declaration.
+    fn function_args(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+        callee: &Callee,
+        dflt: Span,
+    ) -> Vec<Expr> {
+        let def_env = Env {
+            frames: callee.frames.clone(),
+            ..Env::default()
+        };
+        let formals = self.formals(&def_env, &callee.node);
+        let mut out = Vec::new();
+        for (f, actual) in formals.iter().zip(self.actuals(&formals, e)) {
+            let width = total_width(&f.ty).max(1);
+            let (env, x) = match &actual {
+                Some(Actual::Given(x)) => (env, x),
+                Some(Actual::Default(x)) => (&def_env, x),
+                None => {
+                    out.push(no_bits(width, self.span_or(e, dflt)));
+                    continue;
+                }
+            };
+            out.push(if yields_pattern(x) {
+                self.lower_to(env, x, &f.ty, dflt)
+            } else {
+                self.lower_sized(env, x, dflt, width)
+            });
+        }
+        out
+    }
+
+    /// The arguments of a system function call.
+    fn call_args(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Vec<Expr> {
         let Some(list) = ast::child(e, SyntaxKind::ArgList) else {
             return Vec::new();
         };
@@ -840,8 +1216,7 @@ impl Elab<'_> {
                 if matches!(self.lookup_expr(env, &x), Some(Sym::Type(_))) {
                     continue;
                 }
-                let width = widths.get(out.len()).copied().unwrap_or(0);
-                out.push(self.lower_sized(env, &x, dflt, width));
+                out.push(self.lower_expr(env, &x, dflt));
             }
         }
         out
@@ -851,51 +1226,7 @@ impl Elab<'_> {
         let s = self.shape(env, e);
         let span = self.span_or(e, dflt);
         match self.target(env, e, dflt) {
-            Some(Target::Bits {
-                home: Home::Signal(sig),
-                lsb,
-                width,
-                ..
-            }) => Expr {
-                kind: ExprKind::Signal { signal: sig, lsb },
-                width,
-                signed: s.signed,
-                span,
-            },
-            Some(Target::Bits {
-                home: Home::Local(name),
-                lsb,
-                width,
-                root,
-                ..
-            }) => Expr {
-                kind: if lsb == 0 && width == root {
-                    ExprKind::Local(name)
-                } else {
-                    ExprKind::LocalBits { name, lsb }
-                },
-                width: if lsb == 0 && width == root {
-                    s.width
-                } else {
-                    width
-                },
-                signed: s.signed,
-                span,
-            },
-            Some(Target::Run { place, .. }) => Expr {
-                signed: s.signed,
-                span,
-                ..place
-            },
-            Some(Target::Outside { ty }) => {
-                let width = total_width(&ty).max(1);
-                Expr {
-                    kind: ExprKind::Const(LogicVec::xs(width)),
-                    width,
-                    signed: s.signed,
-                    span,
-                }
-            }
+            Some(target) => target.into_expr(s, span),
             None => {
                 let idx: Vec<Expr> = if e.kind() == SyntaxKind::SelectExpr {
                     ast::exprs(e)
@@ -968,7 +1299,7 @@ impl Elab<'_> {
                         Some(m) if ty.unpacked.is_empty() => Some(Target::Bits {
                             home,
                             lsb: lsb.saturating_add(m.offset),
-                            width: m.ty.width(),
+                            width: total_width(&m.ty),
                             ty: m.ty.clone(),
                             root,
                         }),
@@ -980,7 +1311,7 @@ impl Elab<'_> {
                             return None;
                         }
                         Some(Target::Run {
-                            place: slice_expr(&place, m.offset, m.ty.width()),
+                            place: slice_expr(&place, m.offset, total_width(&m.ty)),
                             ty: m.ty.clone(),
                         })
                     }
@@ -988,6 +1319,7 @@ impl Elab<'_> {
                         let m = ty.members.iter().find(|m| m.name == name)?;
                         Some(Target::Outside { ty: m.ty.clone() })
                     }
+                    Some(Target::Partly { .. }) => None,
                     None => match self.resolve(env, e)? {
                         Res::Signal {
                             ty, id: Some(sig), ..
@@ -1011,17 +1343,35 @@ impl Elab<'_> {
                 let base = self.target(env, sub.first()?, dflt)?;
                 let ty = match &base {
                     Target::Bits { ty, .. } | Target::Run { ty, .. } | Target::Outside { ty } => ty,
+                    Target::Partly { .. } => return None,
                 };
                 let unpacked = !ty.unpacked.is_empty();
-                let picked = self.pick(env, e, &sub, ty)?;
+                let element = total_width(&select_elem(ty));
+                let mut edge = None;
+                let picked = match self.pick(env, e, &sub, ty)? {
+                    Picked::Partly {
+                        lsb,
+                        width,
+                        above,
+                        below,
+                        ty,
+                    } => {
+                        edge = Some((above, below));
+                        Picked::Fixed { lsb, width, ty }
+                    }
+                    picked => picked,
+                };
                 let mk = |kind, width| Expr {
                     kind,
                     width,
                     signed: false,
                     span,
                 };
-                Some(match (base, picked) {
-                    (Target::Outside { .. }, p) => Target::Outside { ty: p.into_ty() },
+                let found = match (base, picked) {
+                    (Target::Partly { .. }, _) | (_, Picked::Partly { .. }) => return None,
+                    (Target::Outside { .. }, p) => {
+                        return Some(Target::Outside { ty: p.into_ty() })
+                    }
                     (_, Picked::Outside { ty }) => Target::Outside { ty },
                     (
                         Target::Bits {
@@ -1051,21 +1401,39 @@ impl Elab<'_> {
                             ty,
                         },
                     ) => {
-                        let index = Box::new(self.lower_expr(env, &index, dflt));
+                        let index = self.lower_expr(env, &index, dflt);
+                        let whole = lsb == 0 && from == root;
+                        let bounds = index_bounds(&index, stride, bias, width, from);
+                        let inside = in_bounds(&index, &bounds).filter(|_| !whole);
                         let kind = match home {
-                            Home::Signal(signal) => ExprKind::Dynamic {
-                                signal,
-                                index,
-                                stride,
-                                bias: bias + i64::from(lsb),
-                            },
+                            Home::Signal(signal) if inside.is_some() && !unpacked => {
+                                ExprKind::Select {
+                                    base: Box::new(mk(ExprKind::Signal { signal, lsb }, from)),
+                                    index: Box::new(index),
+                                    stride,
+                                    bias,
+                                }
+                            }
+                            Home::Signal(signal) => {
+                                if inside.is_some() && width != element {
+                                    return None;
+                                }
+                                let bias = bias + i64::from(lsb);
+                                let index = held_outside(index, inside, stride, bias, root);
+                                ExprKind::Dynamic {
+                                    signal,
+                                    index: Box::new(index),
+                                    stride,
+                                    bias,
+                                }
+                            }
                             Home::Local(name) => ExprKind::Select {
                                 base: Box::new(if lsb == 0 && from == root {
                                     mk(ExprKind::Local(name), from)
                                 } else {
                                     mk(ExprKind::LocalBits { name, lsb }, from)
                                 }),
-                                index,
+                                index: Box::new(index),
                                 stride,
                                 bias,
                             },
@@ -1107,23 +1475,31 @@ impl Elab<'_> {
                     ) => {
                         let index = self.lower_expr(env, &index, dflt);
                         let size = place.width / width.max(1);
+                        let bounds = index_bounds(&index, stride, bias, width, place.width);
+                        let inside = in_bounds(&index, &bounds);
                         let kind = match place.kind {
                             ExprKind::Dynamic {
                                 signal,
                                 index: outer,
                                 stride: outer_stride,
                                 bias: outer_bias,
-                            } if unpacked && outer_stride % stride == 0 => ExprKind::Dynamic {
-                                signal,
-                                index: Box::new(joined_index(
-                                    *outer,
-                                    index,
-                                    outer_stride / stride,
-                                    size,
-                                )),
-                                stride,
-                                bias: outer_bias + bias,
-                            },
+                            } if unpacked && outer_stride % stride == 0 => {
+                                if inside.is_some() && width != element {
+                                    return None;
+                                }
+                                let bias = outer_bias + bias;
+                                let ratio = outer_stride / stride;
+                                let total = self.signal_width(signal);
+                                let index = joined_index(*outer, index, ratio, size);
+                                ExprKind::Dynamic {
+                                    signal,
+                                    index: Box::new(held_outside(
+                                        index, inside, stride, bias, total,
+                                    )),
+                                    stride,
+                                    bias,
+                                }
+                            }
                             _ => ExprKind::Select {
                                 base: Box::new(place),
                                 index: Box::new(index),
@@ -1136,10 +1512,30 @@ impl Elab<'_> {
                             ty,
                         }
                     }
+                };
+                Some(match edge {
+                    Some((above, below)) => Target::Partly {
+                        inner: Box::new(found),
+                        above,
+                        below,
+                    },
+                    None => found,
                 })
+            }
+            CallExpr | ConcatExpr | ReplicationExpr => {
+                let ty = self.expr_ty(env, e)?;
+                let place = self.lower_expr(env, e, dflt);
+                (place.width == total_width(&ty)).then_some(Target::Run { place, ty })
             }
             _ => None,
         }
+    }
+
+    fn signal_width(&self, signal: SignalId) -> u32 {
+        let signals = &self.instances[signal.instance()].signals;
+        signals
+            .get(signal.index())
+            .map_or(u32::MAX, |s| total_width(&s.ty))
     }
 
     /// The bits select `e`, whose operands are `sub`, takes from a value of
@@ -1180,7 +1576,12 @@ impl Elab<'_> {
                 t
             }
         };
-        let mut known = |x: Option<&SyntaxNode>| x.and_then(|x| self.eval_self(env, x).as_i64());
+        // Only a constant expression: a call can return a value for an
+        // unknown argument, through a `default` branch.
+        let mut known = |x: Option<&SyntaxNode>| {
+            x.filter(|x| self.is_const(env, x))
+                .and_then(|x| self.eval_self(env, x).as_i64())
+        };
         let (lo, count) = if range {
             let (a, b) = (known(sub.get(1))?, known(sub.get(2))?);
             (
@@ -1220,13 +1621,18 @@ impl Elab<'_> {
         if lo >= n || lo.checked_add(count)? <= 0 {
             return Some(Picked::Outside { ty: of(count) });
         }
-        if lo < 0 || lo + count > n {
-            return None;
+        let bits = |n: i64| u32::try_from(n).ok().map(|n| n.saturating_mul(ew));
+        let (from, to) = (lo.max(0), (lo + count).min(n));
+        let (lsb, width, ty) = (bits(from)?, bits(to - from)?, of(count));
+        if to - from == count {
+            return Some(Picked::Fixed { lsb, width, ty });
         }
-        Some(Picked::Fixed {
-            lsb: u32::try_from(lo).ok()?.saturating_mul(ew),
-            width: u32::try_from(count).ok()?.saturating_mul(ew),
-            ty: of(count),
+        Some(Picked::Partly {
+            lsb,
+            width,
+            above: bits(lo + count - to)?,
+            below: bits(from - lo)?,
+            ty,
         })
     }
 
@@ -1247,6 +1653,7 @@ impl Elab<'_> {
             }
         } else if width > 0
             && width <= verilox_const::MAX_WIDTH
+            && l.kind() != SyntaxKind::StreamingExpr
             && matches!(self.try_const(env, r), Some(Value::Logic(_)))
         {
             if let Value::Logic(v) = self.eval_to(env, r, &Ty::logic(width, false)) {
@@ -1258,7 +1665,12 @@ impl Elab<'_> {
                 };
             }
         }
-        self.lower_sized(env, r, dflt, width)
+        let value = self.lower_sized(env, r, dflt, width);
+        if l.kind() == SyntaxKind::StreamingExpr && value.width > width && width > 0 {
+            // LRM 11.4.14.3: the stream takes the leftmost bits.
+            return slice_expr(&value, value.width - width, width);
+        }
+        value
     }
 
     /// An assignment pattern assigned to type `ty`: folded when every item
@@ -1313,7 +1725,7 @@ impl Elab<'_> {
             let elem = select_elem(ty);
             let n = dim_size((l, r)).min(1 << 16);
             if let (true, Some(d)) = (only_default, &items.default) {
-                let one = self.lower_to(env, d, &elem, dflt);
+                let one = self.lower_default(env, d, &elem, dflt);
                 parts.push(replicate(one, n, span));
             } else {
                 let mut slots: Vec<Option<SyntaxNode>> = vec![None; n as usize];
@@ -1330,9 +1742,10 @@ impl Elab<'_> {
                     }
                 }
                 for slot in slots {
-                    parts.push(match slot.or_else(|| items.default.clone()) {
-                        Some(x) => self.lower_to(env, &x, &elem, dflt),
-                        None => unset(&elem, span),
+                    parts.push(match (slot, &items.default) {
+                        (Some(x), _) => self.lower_to(env, &x, &elem, dflt),
+                        (None, Some(d)) => self.lower_default(env, d, &elem, dflt),
+                        (None, None) => unset(&elem, span),
                     });
                 }
             }
@@ -1349,11 +1762,11 @@ impl Elab<'_> {
                 });
                 let src = by_name
                     .map(|(_, v)| v.clone())
-                    .or_else(|| items.positional.get(k).cloned())
-                    .or_else(|| items.default.clone());
-                parts.push(match src {
-                    Some(x) => self.lower_to(env, &x, &m.ty, dflt),
-                    None => unset(&m.ty, span),
+                    .or_else(|| items.positional.get(k).cloned());
+                parts.push(match (src, &items.default) {
+                    (Some(x), _) => self.lower_to(env, &x, &m.ty, dflt),
+                    (None, Some(d)) => self.lower_default(env, d, &m.ty, dflt),
+                    (None, None) => unset(&m.ty, span),
                 });
             }
         } else {
@@ -1369,7 +1782,7 @@ impl Elab<'_> {
             }
             let n = width / ew;
             if let (true, Some(d)) = (only_default, &items.default) {
-                let one = self.lower_to(env, d, &elem, dflt);
+                let one = self.lower_default(env, d, &elem, dflt);
                 parts.push(replicate(one, n, span));
             } else {
                 let (msb, lsb) = ty.msb_lsb();
@@ -1389,11 +1802,11 @@ impl Elab<'_> {
                         .iter()
                         .find(|(i, _)| *i == idx)
                         .map(|(_, x)| x.clone())
-                        .or_else(|| items.positional.get(k as usize).cloned())
-                        .or_else(|| items.default.clone());
-                    parts.push(match src {
-                        Some(x) => self.lower_to(env, &x, &elem, dflt),
-                        None => unset(&elem, span),
+                        .or_else(|| items.positional.get(k as usize).cloned());
+                    parts.push(match (src, &items.default) {
+                        (Some(x), _) => self.lower_to(env, &x, &elem, dflt),
+                        (None, Some(d)) => self.lower_default(env, d, &elem, dflt),
+                        (None, None) => unset(&elem, span),
                     });
                 }
             }
@@ -1417,7 +1830,44 @@ impl Elab<'_> {
     /// A value converted to type `ty` as an assignment converts it; an
     /// assignment pattern, also one in a `?:` branch, takes the type
     /// (LRM 10.9).
-    fn lower_to(&mut self, env: &Env, x: &SyntaxNode, ty: &Ty, dflt: Span) -> Expr {
+    /// A `default:` item of a pattern as a value of `ty`; see `eval_default`.
+    fn lower_default(&mut self, env: &Env, d: &SyntaxNode, ty: &Ty, dflt: Span) -> Expr {
+        if self.is_const(env, d) {
+            let width = total_width(ty);
+            if let Some(v) = flatten(&self.eval_default(env, d, ty)).filter(|v| v.width() == width)
+            {
+                return Expr {
+                    width,
+                    signed: ty.signed && ty.unpacked.is_empty(),
+                    span: self.span_or(d, dflt),
+                    kind: ExprKind::Const(v),
+                };
+            }
+        }
+        if !is_aggregate(ty) || self.expr_ty(env, d).is_some_and(|t| same_type(&t, ty)) {
+            return self.lower_to(env, d, ty, dflt);
+        }
+        let span = self.span_or(d, dflt);
+        let elem = select_elem(ty);
+        if let Some(&dim) = ty.unpacked.first().or(ty.packed.first()) {
+            let one = self.lower_default(env, d, &elem, dflt);
+            return replicate(one, dim_size(dim), span);
+        }
+        let mut members: Vec<_> = ty.members.iter().collect();
+        members.sort_by_key(|m| std::cmp::Reverse(m.offset));
+        let parts: Vec<Expr> = members
+            .into_iter()
+            .map(|m| self.lower_default(env, d, &m.ty, dflt))
+            .collect();
+        Expr {
+            width: parts.iter().map(|p| p.width).fold(0, u32::saturating_add),
+            signed: false,
+            span,
+            kind: ExprKind::Concat(parts),
+        }
+    }
+
+    pub(crate) fn lower_to(&mut self, env: &Env, x: &SyntaxNode, ty: &Ty, dflt: Span) -> Expr {
         let width = total_width(ty).max(1);
         match x.kind() {
             SyntaxKind::AssignPatternExpr => {
@@ -1469,8 +1919,68 @@ impl Elab<'_> {
                 .iter()
                 .flat_map(|x| self.lower_lhs(env, x, dflt))
                 .collect(),
+            SyntaxKind::StreamingExpr => match self.stream_target(env, e, dflt) {
+                Some(parts) => parts,
+                None => vec![self.lower_expr(env, e, dflt)],
+            },
+            SyntaxKind::SelectExpr => {
+                let (s, span) = (self.shape(env, e), self.span_or(e, dflt));
+                match self.target(env, e, dflt) {
+                    Some(target) => target.pieces(s, span),
+                    None => vec![self.lower_expr(env, e, dflt)],
+                }
+            }
             _ => vec![self.lower_expr(env, e, dflt)],
         }
+    }
+
+    /// The targets of a streaming concatenation (LRM 11.4.14.3): with `<<`,
+    /// its slices from the rightmost one on take the bits of the value from
+    /// the left.
+    fn stream_target(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Option<Vec<Expr>> {
+        let braces = e
+            .children_with_tokens()
+            .filter(|t| t.kind() == SyntaxKind::LBrace);
+        let start = braces.last()?.text_range().start();
+        let (items, size): (Vec<_>, Vec<_>) =
+            e.children().partition(|c| c.text_range().start() > start);
+        let mut parts = Vec::new();
+        for x in &items {
+            if !self.expr_ty(env, x).is_none_or(|t| t.is_integral()) {
+                return None;
+            }
+            parts.extend(self.lower_lhs(env, x, dflt));
+        }
+        if ast::has_token(e, SyntaxKind::Shr) {
+            return Some(parts);
+        }
+        let size = match size.first() {
+            None => 1,
+            Some(s) => match self.lookup_expr(env, s) {
+                Some(Sym::Type(t)) => t.width(),
+                _ if s.kind() == SyntaxKind::DataType => self.resolve_type(env, s).width(),
+                _ => u32::try_from(self.eval_self(env, s).as_i64()?).ok()?,
+            },
+        };
+        let total = parts.iter().map(|p| p.width).fold(0, u32::saturating_add);
+        if size == 0 || total > verilox_const::MAX_WIDTH {
+            return None;
+        }
+        let all = Expr {
+            kind: ExprKind::Concat(parts),
+            width: total,
+            signed: false,
+            span: self.span_or(e, dflt),
+        };
+        let mut out = Vec::new();
+        for lsb in (0..total).step_by(size as usize) {
+            let slice = slice_expr(&all, lsb, size.min(total - lsb));
+            match slice.kind {
+                ExprKind::Concat(parts) => out.extend(parts),
+                kind => out.push(Expr { kind, ..slice }),
+            }
+        }
+        Some(out)
     }
 
     /// Lowers a continuous assignment, net declaration assignment, gate or
@@ -1509,10 +2019,8 @@ impl Elab<'_> {
                     ))
                 })
                 .collect(),
-            Declarator => {
-                let (Some(name), Some(r)) =
-                    (ast::name_of(node), ast::exprs(node).into_iter().last())
-                else {
+            Declarator | AnsiPort => {
+                let Some(name) = ast::name_of(node) else {
                     return Vec::new();
                 };
                 let Some(Sym::Signal {
@@ -1520,6 +2028,12 @@ impl Elab<'_> {
                 }) = self.lookup(env, &name)
                 else {
                     return Vec::new();
+                };
+                // A variable gets its value once, before the first event
+                // (LRM 6.8).
+                let kind = match node.parent().map(|p| p.kind()) {
+                    Some(NetDecl) => ProcessKind::Continuous,
+                    _ => ProcessKind::Initial,
                 };
                 let lhs = vec![Expr {
                     kind: ExprKind::Signal {
@@ -1530,12 +2044,24 @@ impl Elab<'_> {
                     signed: ty.signed,
                     span: dflt,
                 }];
-                let rhs = if yields_pattern(&r) {
-                    self.lower_to(env, &r, &ty, dflt)
-                } else {
-                    self.lower_sized(env, &r, dflt, total_width(&ty))
+                let rhs = match (ast::exprs(node).last(), supply(node)) {
+                    (Some(r), _) if yields_pattern(r) || kind == ProcessKind::Initial => {
+                        self.lower_to(env, r, &ty, dflt)
+                    }
+                    (Some(r), _) => self.lower_sized(env, r, dflt, total_width(&ty)),
+                    (None, Some(level)) => {
+                        let width = total_width(&ty).max(1);
+                        let bit = if level { Bit::One } else { Bit::Zero };
+                        Expr {
+                            kind: ExprKind::Const(LogicVec::fill(width, bit)),
+                            width,
+                            signed: false,
+                            span: dflt,
+                        }
+                    }
+                    (None, None) => return Vec::new(),
                 };
-                vec![continuous(
+                let assign = continuous(
                     Stmt::Assign {
                         lhs,
                         rhs,
@@ -1543,7 +2069,8 @@ impl Elab<'_> {
                         span: dflt,
                     },
                     dflt,
-                )]
+                );
+                vec![Process { kind, ..assign }]
             }
             GateInstantiation => self.lower_gates(env, node, dflt, &scope),
             AlwaysConstruct | InitialConstruct | FinalConstruct => {
@@ -1572,6 +2099,7 @@ impl Elab<'_> {
                 }
                 let mut e = env.clone();
                 self.jumps = Jumps::default();
+                self.inlining = Inlining::default();
                 let body = self.lower_stmt(&mut e, &stmt, dflt);
                 vec![Process {
                     kind,
@@ -1658,6 +2186,27 @@ impl Elab<'_> {
                     kind: ExprKind::Binary(op, Box::new(acc), Box::new(x.clone())),
                 }),
                 None if matches!(kw, KwBuf | KwNot) => first,
+                None if matches!(kw, KwBufif0 | KwBufif1 | KwNotif0 | KwNotif1) => {
+                    let Some(enable) = ins.get(1).cloned() else {
+                        continue;
+                    };
+                    let bit = |kind| Expr {
+                        kind,
+                        width: 1,
+                        signed: false,
+                        span,
+                    };
+                    let on = match kw {
+                        KwNotif0 | KwNotif1 => bit(ExprKind::Unary(UnaryOp::Not, Box::new(first))),
+                        _ => first,
+                    };
+                    let off = bit(ExprKind::Const(LogicVec::fill(1, Bit::Z)));
+                    let (a, b) = match kw {
+                        KwBufif1 | KwNotif1 => (on, off),
+                        _ => (off, on),
+                    };
+                    bit(ExprKind::Cond(Box::new(enable), Box::new(a), Box::new(b)))
+                }
                 None => Expr {
                     kind: ExprKind::Opaque(ins.clone()),
                     width: 1,
@@ -1693,7 +2242,12 @@ impl Elab<'_> {
 
     /// The items of a block or function body: declarations go into the
     /// innermost local frame, initializers and statements are lowered.
-    fn block_items(&mut self, env: &mut Env, items: &[SyntaxNode], span: Span) -> Vec<Stmt> {
+    pub(crate) fn block_items(
+        &mut self,
+        env: &mut Env,
+        items: &[SyntaxNode],
+        span: Span,
+    ) -> Vec<Stmt> {
         use SyntaxKind::*;
         let mut out: Vec<Stmt> = Vec::new();
         for c in items {
@@ -1711,7 +2265,9 @@ impl Elab<'_> {
                         let Some(Sym::Signal { ty, .. }) = self.lookup(env, &n) else {
                             continue;
                         };
+                        let outer = self.start_statement();
                         let rhs = self.lower_to(env, &init, &ty, span);
+                        out.extend(self.end_statement(outer));
                         out.push(Stmt::Assign {
                             lhs: vec![Expr {
                                 width: total_width(&ty).max(1),
@@ -1742,9 +2298,15 @@ impl Elab<'_> {
     /// Lowers the function a call names into the current instance's
     /// `functions`, once, and returns the name its calls use: the name as
     /// written, numbered when another function of the instance has it.
-    fn record_function(&mut self, env: &Env, e: &SyntaxNode, name: &str) -> Option<String> {
+    fn record_function(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+        callee: &Callee,
+        name: &str,
+    ) -> Option<String> {
         let cur = self.current()?;
-        let (node, frames) = self.call_target(env, e)?;
+        let Callee { node, frames } = callee.clone();
         let general = self.lowered_function(&node, frames.clone(), Vec::new(), name, cur)?;
         let functions = &self.instances[cur].functions;
         let body = functions
@@ -1758,15 +2320,21 @@ impl Elab<'_> {
             frames: frames.clone(),
             ..Env::default()
         };
-        let formals = self.function_formals(&def_env, &node);
-        let actuals = self.sys_args(e);
+        let formals = self.formals(&def_env, &node);
+        let actuals = self.actuals(&formals, e);
+        let assigned = self.all_changed(&def_env, &node);
         let mut known = Vec::new();
-        for ((formal, ty), x) in formals.into_iter().zip(&actuals) {
-            if assigns(&node, &formal) || self.try_const(env, x).is_none() {
+        for (f, actual) in formals.into_iter().zip(&actuals) {
+            let (env, x) = match actual {
+                Some(Actual::Given(x)) => (env, x),
+                Some(Actual::Default(x)) => (&def_env, x),
+                None => continue,
+            };
+            if assigned.contains(&f.name) || self.try_const(env, x).is_none() {
                 continue;
             }
-            let value = self.eval_to(env, x, &ty);
-            known.push((formal, ty, value));
+            let value = self.eval_to(env, x, &f.ty);
+            known.push((f.name, f.ty, value));
         }
         if known.is_empty() {
             return Some(general);
@@ -1817,23 +2385,17 @@ impl Elab<'_> {
         key: &str,
         cur: InstanceId,
     ) -> Option<Function> {
-        use SyntaxKind::*;
         let result = ast::name_of(f)?;
         let ret = self.function_return_ty(&frames, f);
         let def_env = Env {
             frames,
             ..Env::default()
         };
-        let formals = self.function_formals(&def_env, f);
+        let formals = self.formals(&def_env, f);
         let mut frame = Frame::default();
-        for (n, ty) in &formals {
-            frame.names.insert(
-                n.clone(),
-                Sym::Signal {
-                    ty: ty.clone(),
-                    id: None,
-                },
-            );
+        for f in &formals {
+            let (ty, id) = (f.ty.clone(), None);
+            frame.names.insert(f.name.clone(), Sym::Signal { ty, id });
         }
         for (n, ty, value) in known {
             let ty = Rc::new(ty);
@@ -1854,29 +2416,22 @@ impl Elab<'_> {
         self.cur_unit = self.lib.unit_of(f);
         let saved_ret = self.fn_result.replace(ret.clone());
         let saved_jumps = std::mem::take(&mut self.jumps);
+        let saved_calls = std::mem::take(&mut self.inlining);
         let span = self.span_or_own(f, cur);
-        let items: Vec<SyntaxNode> = f
-            .children()
-            .filter(|c| {
-                !matches!(
-                    c.kind(),
-                    DataType | Name | TfPortList | PortDecl | EndLabel | Attribute
-                )
-            })
-            .collect();
-        let body = Stmt::Block(self.block_items(&mut env, &items, span));
+        let body = Stmt::Block(self.block_items(&mut env, &body_items(f), span));
         self.cur_unit = saved_unit;
         self.fn_result = saved_ret;
         self.jumps = saved_jumps;
+        self.inlining = saved_calls;
         Some(Function {
             name: key.to_string(),
             result,
             args: formals
                 .iter()
-                .map(|(n, ty)| FunctionArg {
-                    name: n.clone(),
-                    width: total_width(ty).max(1),
-                    signed: ty.signed,
+                .map(|f| FunctionArg {
+                    name: f.name.clone(),
+                    width: total_width(&f.ty).max(1),
+                    signed: f.ty.signed,
                 })
                 .collect(),
             width: total_width(&ret).max(1),
@@ -1887,6 +2442,17 @@ impl Elab<'_> {
     }
 
     pub(crate) fn lower_stmt(&mut self, env: &mut Env, s: &SyntaxNode, dflt: Span) -> Stmt {
+        let outer = self.start_statement();
+        let stmt = self.lower_with_effects(env, s, dflt);
+        let mut before = self.end_statement(outer);
+        if before.is_empty() {
+            return stmt;
+        }
+        before.push(stmt);
+        Stmt::Block(before)
+    }
+
+    fn lower_with_effects(&mut self, env: &mut Env, s: &SyntaxNode, dflt: Span) -> Stmt {
         use SyntaxKind::*;
         let span = self.span_or(s, dflt);
         match s.kind() {
@@ -1952,6 +2518,9 @@ impl Elab<'_> {
                                 self.lower_sized(env, &x, span, width)
                             }
                         });
+                if let Some(end) = self.lower_return(value.clone(), span) {
+                    return end;
+                }
                 self.end_loops(0);
                 Stmt::Return(value)
             }
@@ -1989,19 +2558,15 @@ impl Elab<'_> {
                 }
             }
             CaseStmt => {
-                let kind = if ast::has_token(s, KwInside) {
-                    CaseKind::Inside
-                } else if ast::has_token(s, KwCasez) {
-                    CaseKind::Casez
-                } else if ast::has_token(s, KwCasex) {
-                    CaseKind::Casex
-                } else {
-                    CaseKind::Case
-                };
+                let kind = case_kind(s);
                 let Some(selector) = ast::exprs(s).into_iter().next() else {
                     return Stmt::Null;
                 };
-                let sel = self.lower_expr(env, &selector, span);
+                let labels = ast::children(s, CaseItem).flat_map(|i| ast::exprs(&i));
+                let operands: Vec<SyntaxNode> =
+                    [selector.clone()].into_iter().chain(labels).collect();
+                let common = self.common_shape(env, &operands);
+                let sel = settle(self.lower_operand(env, &selector, span), common.width);
                 // Conditions of the items when some label is a range.
                 let mut ranges = Vec::new();
                 let has_range = kind == CaseKind::Inside
@@ -2028,14 +2593,14 @@ impl Elab<'_> {
                         let mut set = vec![selector.clone()];
                         set.extend(ast::exprs(&item));
                         let cond = self
-                            .lower_inside(env, &set, span, span)
+                            .lower_inside(env, &set, common, span, span)
                             .unwrap_or_else(|| self.opaque(env, &item, span));
                         ranges.push((cond, body));
                         continue;
                     }
                     let labels = ast::exprs(&item)
                         .iter()
-                        .map(|x| self.lower_sized(env, x, span, sel.width))
+                        .map(|x| settle(self.lower_operand(env, x, span), common.width))
                         .collect();
                     items.push(crate::ir::CaseItem { labels, body });
                 }
@@ -2071,7 +2636,11 @@ impl Elab<'_> {
                 }
             }
             ForStmt | ForeachStmt | WhileStmt | DoWhileStmt | RepeatStmt | ForeverStmt => {
-                self.lower_loop(env, s, span)
+                // Its condition is evaluated more than once.
+                self.inlining.optional += 1;
+                let s = self.lower_loop(env, s, span);
+                self.inlining.optional -= 1;
+                s
             }
             TimingStmt | LabeledStmt | WaitStmt => {
                 match s
@@ -2111,16 +2680,22 @@ impl Elab<'_> {
             self.lower_rhs(env, l, r, &lhs, span)
         } else {
             let width = lhs.iter().map(|e| e.width).fold(0, u32::saturating_add);
-            self.lower_sized(env, r, span, width)
+            settle(self.lower_operand(env, r, span), width)
         };
         if let (false, Some(bop)) = (matches!(op, Eq | Le), binary_op(op)) {
             let cur = self.lower_expr(env, l, span);
-            let shift = matches!(op, ShlEq | ShrEq | AShlEq | AShrEq);
+            let (width, signed, value) = if keeps_right(bop) {
+                (cur.width, cur.signed, closed(rhs, 0))
+            } else {
+                let width = cur.width.max(rhs.width);
+                let signed = cur.signed && rhs.signed;
+                (width, signed, relax(rhs, width, signed))
+            };
             rhs = Expr {
-                width: cur.width,
-                signed: cur.signed && (shift || rhs.signed),
+                width,
+                signed,
                 span,
-                kind: ExprKind::Binary(bop, Box::new(cur), Box::new(rhs)),
+                kind: ExprKind::Binary(bop, Box::new(cur), Box::new(value)),
             };
         }
         Stmt::Assign {
@@ -2142,36 +2717,28 @@ impl Elab<'_> {
                 };
                 let lhs = self.lower_lhs(env, &t, span);
                 let cur = self.lower_expr(env, &t, span);
-                let op = if ast::has_token(x, SyntaxKind::PlusPlus) {
-                    BinaryOp::Add
-                } else {
-                    BinaryOp::Sub
-                };
-                let one = Expr {
-                    kind: ExprKind::Const(LogicVec::from_u64(cur.width.max(1), 1, false)),
-                    width: cur.width.max(1),
-                    signed: false,
-                    span,
-                };
                 Stmt::Assign {
                     lhs,
-                    rhs: Expr {
-                        width: cur.width,
-                        signed: cur.signed,
-                        span,
-                        kind: ExprKind::Binary(op, Box::new(cur), Box::new(one)),
-                    },
+                    rhs: stepped(cur, x, span),
                     blocking: true,
                     span,
                 }
             }
             SyntaxKind::AssignExpr => self.lower_assign(env, x, span),
-            SyntaxKind::CallExpr | SyntaxKind::SystemCallExpr => {
-                match self.lower_expr(env, x, span).kind {
-                    ExprKind::Call(name, args) => Stmt::Call(name, args),
-                    _ => Stmt::Null,
-                }
+            SyntaxKind::SystemCallExpr => match self.lower_expr(env, x, span).kind {
+                ExprKind::Call(name, args) => Stmt::Call(name, args),
+                _ => Stmt::Null,
+            },
+            SyntaxKind::CallExpr | SyntaxKind::NameExpr | SyntaxKind::MemberExpr => {
+                self.lower_call_stmt(env, x, span)
             }
+            // `void'(f(x))`
+            SyntaxKind::CastExpr => match ast::exprs(x).last() {
+                Some(call) if call.kind() == SyntaxKind::CallExpr => {
+                    self.lower_call_stmt(env, call, span)
+                }
+                _ => Stmt::Null,
+            },
             _ => Stmt::Null,
         }
     }
@@ -2198,8 +2765,17 @@ impl Elab<'_> {
             let expr = match conn {
                 Some(Conn { expr: Some(x), .. }) => {
                     let width = p.ty.as_ref().map_or(0, total_width);
-                    Some(self.lower_sized(env, x, span, width))
+                    Some(match &p.ty {
+                        Some(ty) if yields_pattern(x) => self.lower_to(env, x, ty, span),
+                        _ => self.lower_sized(env, x, span, width),
+                    })
                 }
+                None => self.instances[first].default_of(&p.name).map(|v| Expr {
+                    width: v.width(),
+                    signed: v.is_signed(),
+                    kind: ExprKind::Const(v.clone()),
+                    span,
+                }),
                 Some(Conn {
                     expr: None,
                     implicit: true,

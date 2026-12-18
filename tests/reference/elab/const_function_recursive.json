@@ -1,0 +1,21 @@
+{
+  "fixture": "elab/const_function_recursive",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "Factorial": "120",
+        "Levels": "4"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

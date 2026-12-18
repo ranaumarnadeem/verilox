@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output keeps the default of a port and the value of a supply net
+input_file: tests/fixtures/codegen/emit_port_default.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [3:0] a, output logic [3:0] y);
+  wire logic vdd;
+  assign vdd = '1;
+  leaf u (.i({a[3:1], vdd}), .o(y));
+endmodule
+
+module leaf (input logic [3:0] i, input logic [3:0] j = 4'b101, output logic [3:0] o);
+  assign o = i + j;
+endmodule

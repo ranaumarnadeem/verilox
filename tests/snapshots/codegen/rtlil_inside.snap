@@ -1,0 +1,106 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: inside with a signal in the set is an equality; all items compare at the widest operand
+input_file: tests/fixtures/codegen/rtlil_inside.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 4 input 2 \b
+  wire output 3 \y
+  wire output 4 \z
+  wire $eq$1_Y
+  wire $eq$2_Y
+  wire $logic_or$3_Y
+  wire width 8 $add$4_Y
+  wire $eq$5_Y
+  wire width 8 $add$6_Y
+  wire $eq$7_Y
+  wire $logic_or$8_Y
+  cell $eq $eq$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B \b
+    connect \Y $eq$1_Y
+  end
+  cell $eq $eq$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 2'11
+    connect \Y $eq$2_Y
+  end
+  cell $logic_or $logic_or$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eq$1_Y
+    connect \B $eq$2_Y
+    connect \Y $logic_or$3_Y
+  end
+  cell $add $add$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 4'0000 \a }
+    connect \B 8'00000001
+    connect \Y $add$4_Y
+  end
+  cell $eq $eq$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A $add$4_Y
+    connect \B 5'10000
+    connect \Y $eq$5_Y
+  end
+  cell $add $add$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 4'0000 \a }
+    connect \B 8'00000001
+    connect \Y $add$6_Y
+  end
+  cell $eq $eq$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A $add$6_Y
+    connect \B { 4'0000 \b }
+    connect \Y $eq$7_Y
+  end
+  cell $logic_or $logic_or$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eq$5_Y
+    connect \B $eq$7_Y
+    connect \Y $logic_or$8_Y
+  end
+  connect \y $logic_or$3_Y
+  connect \z $logic_or$8_Y
+end

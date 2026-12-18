@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a constant function that calls itself; Factorial=120 Levels=4
+input_file: tests/fixtures/elab/const_function_recursive.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam Factorial = 120
+  localparam Levels = 4
+-- specializations --
+top: 1

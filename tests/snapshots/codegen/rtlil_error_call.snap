@@ -1,0 +1,37 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a call that assigns has no RTLIL form where it may not be evaluated; E-RTLIL-UNSUPPORTED
+input_file: tests/fixtures/codegen/rtlil_error_call.sv
+---
+== diagnostics ==
+E-RTLIL-UNSUPPORTED 13:15 this expression has no rtlil form
+E-RTLIL-UNSUPPORTED 13:15 this expression has no rtlil form
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \en
+  wire width 4 input 2 \a
+  wire output 3 \y
+  wire width 4 output 4 \z
+  wire $logic_and$1_Y
+  wire $0\y
+  wire width 4 $0\z
+  cell $logic_and $logic_and$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \en
+    connect \B 1'x
+    connect \Y $logic_and$1_Y
+  end
+  process $proc$2
+    assign $0\y $logic_and$1_Y
+    assign $0\z 4'xxxx
+    sync always
+      update \y $0\y
+      update \z $0\z
+  end
+end

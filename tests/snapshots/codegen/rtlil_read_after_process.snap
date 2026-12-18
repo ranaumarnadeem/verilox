@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "continuous assignments and port connections after a process read the variables, not the values inside the process"
+input_file: tests/fixtures/codegen/rtlil_read_after_process.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \a
+  wire input 3 \en
+  wire input 4 \d
+  wire output 5 \y
+  wire output 6 \z
+  wire output 7 \l
+  wire \t
+  wire \g
+  wire $0\t
+  wire $2\g
+  wire $0\g
+  cell \inv \u
+    connect \i \t
+    connect \o \z
+  end
+  process $proc$1
+    assign $0\t \a
+    sync posedge \clk
+      update \t $0\t
+  end
+  process $proc$3
+    assign $2\g \g
+    assign $0\g $2\g
+    switch \en
+      case 1'1
+        assign $2\g \d
+      case 
+    end
+    sync always
+      update \g $0\g
+  end
+  connect \y \t
+  connect \l \g
+end
+module \inv
+  wire input 1 \i
+  wire output 2 \o
+  wire $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i
+    connect \Y $not$1_Y
+  end
+  connect \o $not$1_Y
+end

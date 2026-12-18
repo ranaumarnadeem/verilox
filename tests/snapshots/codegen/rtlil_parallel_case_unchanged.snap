@@ -1,0 +1,41 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "where unique case items overlap, bits that no matching item writes keep their value"
+input_file: tests/fixtures/codegen/rtlil_parallel_case_unchanged.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \a
+  wire input 2 \b
+  wire width 4 input 3 \d
+  wire width 4 input 4 \s
+  wire width 4 output 5 \y
+  wire width 4 $1\y
+  wire width 4 $2\y
+  wire width 4 $0\y
+  process $proc$3
+    assign $1\y \s
+    assign $0\y { \s [3:2] $1\y [1:0] }
+    attribute \full_case 1
+    attribute \parallel_case 1
+    switch 1'1
+      case \a
+        assign $2\y \s
+        assign $1\y [0] $2\y [0]
+        switch \d [0]
+          case 1'1
+            assign $2\y [0] \d [1]
+          case 
+        end
+      case \b
+        assign $1\y [1] \d [2]
+      case 
+    end
+    sync always
+      update \y $0\y
+  end
+end

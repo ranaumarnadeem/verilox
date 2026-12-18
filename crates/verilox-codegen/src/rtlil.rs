@@ -5,11 +5,13 @@
 
 mod memory;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::{Code, Diagnostic};
+use verilox_elab::internal::Range;
 use verilox_elab::ir::{
     BinaryOp, CaseKind, Edge, Expr, ExprKind, Function, Process, ProcessKind, Stmt, UnaryOp,
 };
@@ -340,23 +342,41 @@ struct Place {
     width: u32,
 }
 
-/// A write at a position known only at run time: bit `offset`, one of
-/// `first`, `first + step` and so on.
+/// A write at a position known only at run time: what each value of the
+/// indexes, one after the other in `select`, writes.
 struct Dyn {
     wire: u32,
-    offset: Sig,
+    select: Sig,
+    parts: Vec<Part>,
     width: u32,
-    first: i64,
-    step: i64,
 }
 
-/// A write to `width` bits of a memory word, from bit `lsb` plus `offset`.
+/// Bits `from..from + place.width` of the value go to `place`.
+struct Part {
+    label: Sig,
+    place: Place,
+    from: u32,
+}
+
+/// A write to `width` bits of a memory word, at what `steps` select.
 struct Word {
     memory: Memory,
     address: Sig,
-    lsb: i64,
-    offset: Option<Sig>,
+    steps: Vec<WordStep>,
     width: u32,
+}
+
+/// A select of `width` bits: from bit `lsb`, or at a run-time `offset`.
+struct WordStep {
+    lsb: u32,
+    offset: Option<Shift>,
+    width: u32,
+}
+
+enum Shift {
+    Up(Sig),
+    /// Up by the negated amount, down where that is negative.
+    Either(Sig),
 }
 
 enum Target {
@@ -366,47 +386,102 @@ enum Target {
     None(u32),
 }
 
-/// A target or value behind selects: bits of `root` from `bias` plus
-/// `stride * index` for every index.
+/// A target behind selects: what `steps`, outermost first, select in `root`.
 struct Reach<'e> {
     root: &'e Expr,
-    runs: Vec<(&'e Expr, i64)>,
+    steps: Vec<Step<'e>>,
+}
+
+/// A select of `width` bits from `bias`, plus `stride * index`.
+struct Step<'e> {
+    index: Option<(&'e Expr, i64)>,
     bias: i64,
+    width: u32,
 }
 
 fn reach(e: &Expr) -> Reach<'_> {
-    match &e.kind {
-        ExprKind::Slice { base, lsb, .. } => {
-            let mut r = reach(base);
-            r.bias += i64::from(*lsb);
-            r
-        }
+    let (base, step) = match &e.kind {
+        ExprKind::Slice { base, lsb, .. } => (base, (None, i64::from(*lsb))),
         ExprKind::Select {
             base,
             index,
             stride,
             bias,
             ..
-        } => {
-            let mut r = reach(base);
-            r.runs.push((index, *stride));
-            r.bias += bias;
-            r
+        } => (base, (Some((&**index, *stride)), *bias)),
+        _ => {
+            return Reach {
+                root: e,
+                steps: Vec::new(),
+            }
         }
-        _ => Reach {
-            root: e,
-            runs: Vec::new(),
-            bias: 0,
-        },
-    }
+    };
+    let mut r = reach(base);
+    r.steps.push(Step {
+        index: step.0,
+        bias: step.1,
+        width: e.width,
+    });
+    r
 }
 
-fn gcd(a: i64, b: i64) -> i64 {
-    if b == 0 {
-        a.saturating_abs()
-    } else {
-        gcd(b, a % b)
+/// Bits of a wire that a target can write: those in `bounds` of the ones
+/// from `at`.
+#[derive(Clone)]
+struct Window {
+    label: Sig,
+    at: i64,
+    bounds: (i64, i64),
+}
+
+/// What each value of the indexes in `steps` selects in `start`; `None` for
+/// more than `limit` values.
+fn windows(start: Window, steps: &[Step], limit: usize) -> Option<Vec<Window>> {
+    let mut found = vec![start];
+    for step in steps {
+        let mut next = Vec::new();
+        for w in found {
+            let base = w.at + step.bias;
+            let (lo, hi) = w.bounds;
+            let size = i64::from(step.width);
+            let select = |label: Sig, at: i64| {
+                let bounds = (lo.max(at), hi.min(at + size));
+                (bounds.0 < bounds.1).then_some(Window { label, at, bounds })
+            };
+            let Some((index, stride)) = step.index else {
+                next.extend(select(w.label, base));
+                continue;
+            };
+            let stride = if stride == 0 { 1 } else { stride };
+            // The indexes whose bits end after `lo` and start before `hi`.
+            let (a, b) = (lo - size + 1 - base, hi - 1 - base);
+            let unit = stride.abs();
+            let (from, to) = if stride > 0 {
+                (-(-a).div_euclid(unit), b.div_euclid(unit))
+            } else {
+                (-b.div_euclid(unit), (-a).div_euclid(unit))
+            };
+            for k in Range::of(index).within(from, to) {
+                let mut label = w.label.clone();
+                label.extend(int_sig(k, index.width));
+                next.extend(select(label, base + stride * k));
+                if next.len() > limit {
+                    return None;
+                }
+            }
+        }
+        found = next;
     }
+    Some(found)
+}
+
+/// Calls that are equal have the same result.
+#[derive(PartialEq, Eq, Hash)]
+struct FunctionCall {
+    name: String,
+    args: Vec<Sig>,
+    /// Values the process has given wires that the function reads by name.
+    seen: Vec<(u32, Sig)>,
 }
 
 /// A `memwr` of the current process.
@@ -454,7 +529,15 @@ struct Module<'a> {
     span: Span,
     func: Option<Func>,
     inlining: Vec<String>,
-    calls: HashMap<(String, Vec<Sig>), Sig>,
+    calls: HashMap<FunctionCall, Sig>,
+    /// Bits that something other than an initial value drives.
+    driven: HashSet<(u32, u32)>,
+    /// Initial values by wire and bit.
+    initial: BTreeMap<(u32, u32), B>,
+    /// Signals that something other than an initial value uses.
+    used: Option<BTreeSet<SignalId>>,
+    /// What functions read besides their arguments.
+    function_reads: HashMap<String, Rc<Vec<SignalId>>>,
     hier: &'a Hier,
     hier_wires: HashMap<SignalId, u32>,
     /// Bits the current process assigns on some path, per wire.
@@ -492,6 +575,10 @@ impl<'a> Module<'a> {
             func: None,
             inlining: Vec::new(),
             calls: HashMap::new(),
+            driven: HashSet::new(),
+            initial: BTreeMap::new(),
+            used: None,
+            function_reads: HashMap::new(),
             hier,
             hier_wires: HashMap::new(),
             assigned: HashMap::new(),
@@ -608,12 +695,107 @@ impl<'a> Module<'a> {
                     .push((port.clone(), bits));
             }
         }
-        for p in &inst.processes {
+        let initial = |p: &&Process| p.kind == ProcessKind::Initial;
+        for p in inst.processes.iter().filter(|p| !initial(p)) {
             self.process(p);
         }
         for &child in &inst.children {
             self.instance(child);
         }
+        for p in inst.processes.iter().filter(initial) {
+            self.process(p);
+        }
+        self.initial_values();
+        self.memory_contents();
+    }
+
+    /// Initial values of registers become init rules; a variable that nothing
+    /// else drives keeps its initial value for good.
+    fn initial_values(&mut self) {
+        let mut updates: Vec<(Sig, Sig)> = Vec::new();
+        for ((wire, bit), value) in std::mem::take(&mut self.initial) {
+            let port = self.wires[wire as usize].port.map(|(dir, _)| dir);
+            let fixed =
+                !self.driven.contains(&(wire, bit)) && matches!(port, None | Some("output"));
+            let rules = if fixed {
+                &mut self.connects
+            } else {
+                &mut updates
+            };
+            match rules.last_mut() {
+                Some((dst, src)) if dst.last() == Some(&B::W(wire, bit.wrapping_sub(1))) => {
+                    dst.push(B::W(wire, bit));
+                    src.push(value);
+                }
+                _ => rules.push((vec![B::W(wire, bit)], vec![value])),
+            }
+        }
+        if !updates.is_empty() {
+            self.write_process(&Case::default(), &updates, &Sync::Init);
+        }
+    }
+
+    fn memory_contents(&mut self) {
+        let mut memories: Vec<(SignalId, Memory)> =
+            self.memories.iter().map(|(s, m)| (*s, m.clone())).collect();
+        memories.sort_by_key(|(s, _)| *s);
+        for (_, m) in memories {
+            let Some(words) = m.contents() else { continue };
+            let n = self.fresh();
+            let data: Sig = words.iter().flat_map(konst).collect();
+            let mut text = format!("  cell $meminit $meminit{}${n}\n", m.name);
+            let _ = writeln!(text, "    parameter \\MEMID {:?}", m.name);
+            for (k, v) in [
+                ("ABITS", 32),
+                ("WIDTH", m.word),
+                ("WORDS", m.size),
+                ("PRIORITY", n),
+            ] {
+                let _ = writeln!(text, "    parameter \\{k} {v}");
+            }
+            let _ = writeln!(text, "    connect \\ADDR {}", self.text(&int_sig(0, 32)));
+            let _ = writeln!(text, "    connect \\DATA {}", self.text(&data));
+            text.push_str("  end\n");
+            self.cells.push_str(&text);
+        }
+    }
+
+    /// Whether anything but initial values uses a signal.
+    fn is_read(&mut self, wire: u32) -> bool {
+        if self.wires[wire as usize].port.is_some() {
+            return true;
+        }
+        let inst = self.inst;
+        let design = self.design;
+        let used = self.used.get_or_insert_with(|| {
+            let mut used = BTreeSet::new();
+            let mut note = |e: &Expr| {
+                if let ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } = &e.kind
+                {
+                    used.insert(*signal);
+                }
+            };
+            for p in inst
+                .processes
+                .iter()
+                .filter(|p| p.kind != ProcessKind::Initial)
+            {
+                p.events.iter().for_each(|e| e.expr.visit(&mut note));
+                stmt_exprs(&p.body, &mut note);
+            }
+            for f in &inst.functions {
+                stmt_exprs(&f.body, &mut note);
+            }
+            for &c in &inst.children {
+                for e in design[c].connections.iter().filter_map(|c| c.expr.as_ref()) {
+                    e.visit(&mut note);
+                }
+            }
+            used
+        });
+        let of_wire =
+            |s: &SignalId| self.signal_wire.get(s.index()).copied().flatten() == Some(wire);
+        used.iter().any(of_wire)
     }
 
     fn write(&self, name: &str, out: &mut String) {
@@ -820,19 +1002,6 @@ impl<'a> Module<'a> {
         } else {
             self.binary("$add", &scaled, &int_sig(bias, 64), (true, true), 64)
         }
-    }
-
-    /// Bit offset `bias` plus `stride * index` for every index.
-    fn offsets(&mut self, runs: &[(&Expr, i64)], bias: i64) -> Sig {
-        let Some(((index, stride), rest)) = runs.split_first() else {
-            return int_sig(bias, 64);
-        };
-        let mut sum = self.offset(index, *stride, bias);
-        for (index, stride) in rest {
-            let next = self.offset(index, *stride, 0);
-            sum = self.binary("$add", &sum, &next, (true, true), 64);
-        }
-        sum
     }
 
     /// The address of a memory word at a run-time index, wide enough that
@@ -1068,9 +1237,14 @@ impl<'a> Module<'a> {
                             self.binary(ty, &xs, &ys, (false, false), 1)
                         }
                     }
+                    // Only x and z bits are wildcards, which hardware has not.
                     _ => {
-                        self.unsupported(e.span, "a wildcard comparison with a variable pattern");
-                        vec![X]
+                        let w = a.width.max(b.width);
+                        let s = a.signed && b.signed;
+                        let x = self.expr(a, w, s);
+                        let y = self.expr(b, w, s);
+                        let ty = if *op == Bo::WildEq { "$eq" } else { "$ne" };
+                        self.binary(ty, &x, &y, (s, s), 1)
                     }
                 },
                 Bo::LogAnd | Bo::LogOr => {
@@ -1187,68 +1361,111 @@ impl<'a> Module<'a> {
     }
 
     fn run_time_target(&mut self, e: &Expr) -> Target {
-        let Reach {
-            root,
-            mut runs,
-            mut bias,
-        } = reach(e);
-        let wire = match &root.kind {
+        let Reach { root, mut steps } = reach(e);
+        let (wire, lsb, width) = match &root.kind {
             ExprKind::Dynamic {
                 signal,
                 index,
                 stride,
-                bias: start,
+                bias,
                 ..
             } => {
                 if let Some(memory) = self.memories.get(signal).cloned() {
-                    let address = self.address(&memory, index, *stride, *start);
-                    let offset = (!runs.is_empty()).then(|| self.offsets(&runs, bias));
+                    let address = self.address(&memory, index, *stride, *bias);
+                    let steps = steps.iter().map(|s| self.word_step(s)).collect();
                     return Target::Word(Word {
                         memory,
                         address,
-                        lsb: bias,
-                        offset,
+                        steps,
                         width: e.width,
                     });
                 }
-                runs.insert(0, (index, *stride));
-                bias += start;
-                self.signal_wire(*signal, e.span)
+                let step = Step {
+                    index: Some((index, *stride)),
+                    bias: *bias,
+                    width: root.width,
+                };
+                steps.insert(0, step);
+                (self.signal_wire(*signal, e.span), 0, None)
             }
             ExprKind::Signal { signal, lsb, .. } => {
-                bias += i64::from(*lsb);
-                self.signal_wire(*signal, e.span)
+                let wire = self.signal_wire(*signal, e.span);
+                (wire, *lsb, Some(root.width))
             }
-            ExprKind::Local(name) => Some(self.local(name, root.width)),
+            ExprKind::Local(name) => (Some(self.local(name, root.width)), 0, Some(root.width)),
             ExprKind::LocalBits { name, lsb, .. } => {
-                bias += i64::from(*lsb);
-                Some(self.local(name, lsb.saturating_add(root.width)))
+                let wire = self.local(name, lsb.saturating_add(root.width));
+                (Some(wire), *lsb, Some(root.width))
             }
-            ExprKind::Const(_) => None,
+            ExprKind::Const(_) => (None, 0, None),
             _ => {
                 self.unsupported(e.span, "this assignment target");
-                None
+                (None, 0, None)
             }
         };
         let Some(wire) = wire else {
             return Target::None(e.width);
         };
-        if runs.is_empty() {
-            return Target::Bits(Place {
-                wire,
-                lsb: u32::try_from(bias).unwrap_or(0),
-                width: e.width,
-            });
+        let total = self.wires[wire as usize].width;
+        let lo = i64::from(lsb);
+        let start = Window {
+            label: Sig::new(),
+            at: lo,
+            bounds: (lo, lo + i64::from(width.unwrap_or(total))),
+        };
+        let limit = usize::try_from(MAX_WRITE_BITS / u64::from(total.max(1))).unwrap_or(0);
+        let Some(windows) = windows(start, &steps, limit) else {
+            let what = "a write at a variable position in a signal this wide";
+            self.unsupported(e.span, what);
+            return Target::None(e.width);
+        };
+        let mut select = Sig::new();
+        for (index, _) in steps.iter().filter_map(|s| s.index) {
+            select.extend(self.expr(index, index.width, index.signed));
         }
-        let step = runs.iter().fold(0, |g, r| gcd(g, r.1)).max(1);
-        let offset = self.offsets(&runs, bias);
+        let part = |w: Window| Part {
+            label: w.label,
+            place: Place {
+                wire,
+                lsb: w.bounds.0 as u32,
+                width: (w.bounds.1 - w.bounds.0) as u32,
+            },
+            from: (w.bounds.0 - w.at) as u32,
+        };
+        let mut parts: Vec<Part> = windows.into_iter().map(part).collect();
+        match parts.as_slice() {
+            [] => return Target::None(e.width),
+            [one] if select.is_empty() && one.place.width == e.width => {
+                return Target::Bits(one.place)
+            }
+            _ => {}
+        }
+        // Each position has its own label, in the order of the bits.
+        parts.sort_by_key(|p| (p.place.lsb, p.from));
         Target::Dynamic(Dyn {
             wire,
-            offset,
+            select,
+            parts,
             width: e.width,
-            first: bias.rem_euclid(step),
-            step,
         })
+    }
+
+    fn word_step(&mut self, step: &Step) -> WordStep {
+        let offset = step.index.map(|(index, stride)| {
+            let values = Range::of(index);
+            let lowest = [values.min, values.max]
+                .map(|k| step.bias.saturating_add(k.saturating_mul(stride)));
+            if lowest.iter().all(|&at| at >= 0) {
+                Shift::Up(self.offset(index, stride, step.bias))
+            } else {
+                Shift::Either(self.offset(index, -stride, -step.bias))
+            }
+        });
+        WordStep {
+            lsb: u32::try_from(step.bias).unwrap_or(0),
+            offset,
+            width: step.width,
+        }
     }
 
     fn target_width(t: &Target) -> u32 {
@@ -1268,13 +1485,22 @@ impl<'a> Module<'a> {
         let n = self.fresh();
         let name = format!("$memwr{}${n}", w.memory.name);
         let mask = vec![ONE; value.len()];
-        let mut placed = |v: Sig| match &w.offset {
-            Some(off) => self.binary("$shl", &fit(v, word, false), off, (false, false), word),
-            None => {
-                let mut bits = vec![ZERO; usize::try_from(w.lsb).unwrap_or(0)];
-                bits.extend(v);
-                fit(bits, word, false)
+        // Each step cuts off what is outside the value it selects from.
+        let mut placed = |mut v: Sig| {
+            for (i, step) in w.steps.iter().enumerate().rev() {
+                let around = i.checked_sub(1).map_or(word, |i| w.steps[i].width);
+                let (a, width) = (fit(v, around.max(step.width), false), around);
+                v = match &step.offset {
+                    Some(Shift::Up(by)) => self.binary("$shl", &a, by, (false, false), width),
+                    Some(Shift::Either(by)) => self.binary("$shift", &a, by, (false, true), width),
+                    None => {
+                        let mut bits = vec![ZERO; step.lsb as usize];
+                        bits.extend(a);
+                        fit(bits, width, false)
+                    }
+                };
             }
+            fit(v, word, false)
         };
         let (data, mask) = (placed(value), placed(mask));
         let write = MemoryWrite {
@@ -1324,11 +1550,7 @@ impl<'a> Module<'a> {
             }
         };
         self.span = p.span;
-        self.blk.clear();
-        self.nba.clear();
-        self.locals.clear();
-        self.assigned.clear();
-        self.memory_writes.clear();
+        self.leave_process();
         let mut root = Case::default();
         self.stmt(&p.body, &mut root);
         let idle = self.memory_writes.iter().flat_map(|w| {
@@ -1368,18 +1590,32 @@ impl<'a> Module<'a> {
             if let Sync::Init = sync {
                 // Yosys takes initial values only as constants.
                 if src.iter().all(|b| matches!(b, B::C(_))) {
-                    updates.push((dst, src));
-                } else {
+                    self.initial.extend(bits.iter().map(|&k| (t, k)).zip(src));
+                } else if self.is_read(t) {
                     self.unsupported(p.span, "an initial value that is not constant");
                 }
                 continue;
             }
+            self.driven.extend(bits.iter().map(|&k| (t, k)));
             let name = format!("$0{}", self.wires[t as usize].name);
             let tmp = self.temp(&name, dst.len() as u32);
             root.actions.push((tmp.clone(), src));
             updates.push((dst, tmp));
         }
-        self.write_process(&root, &updates, &sync);
+        if !matches!(sync, Sync::Init) {
+            self.write_process(&root, &updates, &sync);
+        }
+        // Continuous assignments and port connections that follow read the
+        // variables, not the values inside this process.
+        self.leave_process();
+    }
+
+    fn leave_process(&mut self) {
+        self.blk.clear();
+        self.nba.clear();
+        self.locals.clear();
+        self.assigned.clear();
+        self.memory_writes.clear();
     }
 
     fn write_process(&mut self, root: &Case, updates: &[(Sig, Sig)], sync: &Sync) {
@@ -1443,12 +1679,27 @@ impl<'a> Module<'a> {
             .zip(args)
             .map(|(a, x)| self.value(x, a.width))
             .collect();
-        let key = (f.name.clone(), values.clone());
+        // What the calling process has assigned so far to signals that the
+        // function reads by name.
+        let mut seen: Vec<(u32, Sig)> = Vec::new();
+        for &s in self.read_by(f).iter() {
+            if s.instance() != self.id {
+                continue;
+            }
+            let wire = self.signal_wire.get(s.index()).copied().flatten();
+            let now = wire.and_then(|w| Some((w, self.blk.get(&w)?.clone())));
+            seen.extend(now);
+        }
+        let key = FunctionCall {
+            name: f.name.clone(),
+            args: values.clone(),
+            seen: seen.clone(),
+        };
         if let Some(r) = self.calls.get(&key) {
             return r.clone();
         }
         let saved = (
-            std::mem::take(&mut self.blk),
+            std::mem::replace(&mut self.blk, seen.into_iter().collect()),
             std::mem::take(&mut self.nba),
             std::mem::take(&mut self.locals),
             std::mem::take(&mut self.assigned),
@@ -1494,6 +1745,34 @@ impl<'a> Module<'a> {
         out
     }
 
+    /// The signals that a function reads by name, also through the functions
+    /// it calls.
+    fn read_by(&mut self, f: &Function) -> Rc<Vec<SignalId>> {
+        if let Some(found) = self.function_reads.get(&f.name) {
+            return Rc::clone(found);
+        }
+        let mut called = vec![f.name.clone()];
+        let mut found = BTreeSet::new();
+        let mut next = 0;
+        while let Some(name) = called.get(next).cloned() {
+            next += 1;
+            let Some(f) = self.inst.functions.iter().find(|f| f.name == name) else {
+                continue;
+            };
+            stmt_exprs(&f.body, &mut |e| match &e.kind {
+                ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } => {
+                    found.insert(*signal);
+                }
+                ExprKind::Call(name, _) if !called.contains(name) => called.push(name.clone()),
+                _ => {}
+            });
+        }
+        let found: Rc<Vec<SignalId>> = Rc::new(found.into_iter().collect());
+        self.function_reads
+            .insert(f.name.clone(), Rc::clone(&found));
+        found
+    }
+
     fn case_text(&self, c: &Case, depth: usize, out: &mut String) {
         let pad = "  ".repeat(depth);
         for (dst, src) in &c.actions {
@@ -1528,6 +1807,8 @@ impl<'a> Module<'a> {
                         Target::Bits(p) => {
                             let dst: Sig =
                                 (p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)).collect();
+                            self.driven
+                                .extend((p.lsb..p.lsb + p.width).map(|i| (p.wire, i)));
                             self.connects.push((dst, part));
                         }
                         Target::Dynamic(_) | Target::Word(_) => {
@@ -1633,11 +1914,7 @@ impl<'a> Module<'a> {
     fn stmt(&mut self, s: &Stmt, case: &mut Case) {
         match s {
             Stmt::Assign {
-                lhs,
-                rhs,
-                blocking,
-                span,
-                ..
+                lhs, rhs, blocking, ..
             } => {
                 let targets: Vec<Target> = lhs.iter().map(|e| self.target(e)).collect();
                 let width: u32 = targets.iter().map(Self::target_width).sum();
@@ -1649,7 +1926,7 @@ impl<'a> Module<'a> {
                     let part: Sig = value[at..at + w].to_vec();
                     match t {
                         Target::Bits(p) => self.put(p, part, *blocking),
-                        Target::Dynamic(d) => self.dynamic_write(d, part, *blocking, *span, case),
+                        Target::Dynamic(d) => self.dynamic_write(d, part, *blocking, case),
                         Target::Word(w) => self.memory_write(w, part, case),
                         Target::None(_) => {}
                     }
@@ -1771,6 +2048,9 @@ impl<'a> Module<'a> {
                     self.blk.insert(f.done, vec![ONE]);
                 }
             }
+            Stmt::Call(name, _) if name.starts_with("$readmem") => {
+                self.unsupported(self.span, "memory contents from a file");
+            }
             Stmt::Call(name, _) if name.starts_with('$') => {}
             Stmt::Null => {}
             Stmt::Loop { body, span } => {
@@ -1779,59 +2059,28 @@ impl<'a> Module<'a> {
             }
             Stmt::Call(name, args) => {
                 let span = args.first().map_or(self.span, |a| a.span);
-                self.unsupported(span, &format!("call of task '{name}'"));
+                self.unsupported(span, &format!("call of '{name}'"));
             }
             _ => self.unsupported(self.span, "this statement"),
         }
     }
 
-    /// A write at a run-time position: one case per position the offset
-    /// can take, each writing its slice.
-    fn dynamic_write(&mut self, d: Dyn, value: Sig, blocking: bool, span: Span, case: &mut Case) {
-        let Dyn {
-            wire,
-            offset,
-            width,
-            first,
-            step,
-        } = d;
-        let total = i64::from(self.wires[wire as usize].width);
-        let count = (total - i64::from(width) - first).div_euclid(step) + 1;
-        if count
-            .max(0)
-            .unsigned_abs()
-            .saturating_mul(total.unsigned_abs())
-            > MAX_WRITE_BITS
-        {
-            self.unsupported(span, "a write at a variable position in a signal this wide");
-            return;
-        }
+    /// A write at a run-time position: one case per position the indexes can
+    /// select, each writing its slice.
+    fn dynamic_write(&mut self, d: Dyn, value: Sig, blocking: bool, case: &mut Case) {
         let mut branches = Vec::new();
-        for k in 0..count.max(0) {
-            let at = first + k * step;
-            let place = Place {
-                wire,
-                lsb: at as u32,
-                width,
-            };
-            branches.push((
-                vec![int_sig(at, 64)],
-                Body::Write(place, value.clone(), blocking),
-            ));
+        for p in d.parts {
+            let from = p.from as usize;
+            let part = value[from..from + p.place.width as usize].to_vec();
+            branches.push((vec![p.label], Body::Write(p.place, part, blocking)));
         }
-        branches.push((
-            Vec::new(),
-            Body::Write(
-                Place {
-                    wire,
-                    lsb: 0,
-                    width: 0,
-                },
-                Sig::new(),
-                blocking,
-            ),
-        ));
-        self.switch(offset, branches, &[], case);
+        let nothing = Place {
+            wire: d.wire,
+            lsb: 0,
+            width: 0,
+        };
+        branches.push((Vec::new(), Body::Write(nothing, Sig::new(), blocking)));
+        self.switch(d.select, branches, &[], case);
     }
 
     fn written(&mut self, body: &Body, out: &mut BTreeSet<(u32, bool)>) {
@@ -1984,9 +2233,21 @@ impl<'a> Module<'a> {
         }
         self.blk = pre_blk;
         self.nba = pre_nba;
-        for (wire, nba, tmp) in temps {
+        // A bit no branch changes keeps its value from before the switch, so
+        // an enclosing switch sees it unchanged and leaves it out of its mux
+        // too: under a `parallel_case` overlap it keeps its value instead of
+        // becoming x.
+        for (((wire, nba, tmp), before), mask) in temps.into_iter().zip(pre).zip(changed) {
+            let value: Sig = tmp
+                .iter()
+                .enumerate()
+                .map(|(k, &t)| match (mask.get(k), before.get(k)) {
+                    (Some(false), Some(&b)) => b,
+                    _ => t,
+                })
+                .collect();
             let map = if nba { &mut self.nba } else { &mut self.blk };
-            map.insert(wire, tmp);
+            map.insert(wire, value);
         }
         case.switches.push(sw);
     }
@@ -2013,7 +2274,11 @@ impl<'a> Module<'a> {
                     ParamValue::Value(Value::Str(v), _) => format!("{v:?}"),
                     _ => continue,
                 };
-                let _ = writeln!(text, "    parameter {} {value}", ident(&p.name));
+                let name = match p.name.starts_with('$') {
+                    true => p.name.clone(),
+                    false => ident(&p.name),
+                };
+                let _ = writeln!(text, "    parameter {name} {value}");
             }
         }
         for conn in &c.connections {
@@ -2033,6 +2298,8 @@ impl<'a> Module<'a> {
                 for x in lhs.iter().rev() {
                     match self.target(x) {
                         Target::Bits(p) => {
+                            self.driven
+                                .extend((p.lsb..p.lsb + p.width).map(|i| (p.wire, i)));
                             bits.extend((p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)))
                         }
                         other => {

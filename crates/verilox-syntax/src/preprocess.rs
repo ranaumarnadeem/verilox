@@ -361,6 +361,7 @@ fn preprocess_file(
         generated,
         event_token: None,
         cond_depth: 0,
+        translate_off: None,
         defer_lex: 0,
         pending_lex: Vec::new(),
         pending_at: HashMap::default(),
@@ -381,6 +382,13 @@ fn preprocess_file(
         lexer: Lexer::new(main, 0, end),
     });
     pp.run(0);
+    if let Some((span, _)) = pp.translate_off.take() {
+        pp.diags.push(Diagnostic::new(
+            Code::TranslateOff,
+            span,
+            "translate_off without a matching translate_on; the rest of the file is skipped",
+        ));
+    }
     for cond in std::mem::take(&mut pp.conds) {
         pp.diags.push(Diagnostic::new(
             Code::UnterminatedConditional,
@@ -467,6 +475,9 @@ struct Pp<'a> {
     generated: FileId,
     event_token: Option<usize>,
     cond_depth: usize,
+    /// Start of a region a `translate_off` comment opened, and the word
+    /// that closes it.
+    translate_off: Option<(Span, &'static str)>,
     defer_lex: usize,
     /// Lexer diagnostics held back inside macro arguments, in lexing order,
     /// with the span of their token; `None` once released.
@@ -543,7 +554,47 @@ impl Pp<'_> {
     }
 
     fn inactive(&self) -> bool {
-        self.conds.last().is_some_and(|c| !c.active)
+        self.translate_off.is_some() || self.conds.last().is_some_and(|c| !c.active)
+    }
+
+    /// A comment `// synthesis translate_off` and its kin, as slang reads
+    /// them by default, opens a region of skipped text, and the matching
+    /// `translate_on` closes it.
+    fn translate_pragma(&mut self, raw: Raw) {
+        const FORMATS: [(&str, &str, &str); 6] = [
+            ("pragma", "synthesis_off", "synthesis_on"),
+            ("pragma", "translate_off", "translate_on"),
+            ("synopsys", "synthesis_off", "synthesis_on"),
+            ("synopsys", "translate_off", "translate_on"),
+            ("synthesis", "translate_off", "translate_on"),
+            ("xilinx", "translate_off", "translate_on"),
+        ];
+        if raw.exp.is_some() || self.conds.last().is_some_and(|c| !c.active) {
+            return;
+        }
+        let text = self.text(raw.tok);
+        let body = text
+            .trim_start_matches(['/', '*'])
+            .trim_end_matches(['/', '*']);
+        let mut words = body.split_whitespace();
+        let (Some(common), Some(word)) = (words.next(), words.next()) else {
+            return;
+        };
+        match self.translate_off {
+            None => {
+                let opens = FORMATS
+                    .iter()
+                    .find(|(c, start, _)| *c == common && *start == word);
+                if let Some((_, _, end)) = opens {
+                    self.translate_off = Some((raw.tok.span, end));
+                }
+            }
+            Some((_, end)) => {
+                if word == end && FORMATS.iter().any(|(c, _, e)| *c == common && *e == end) {
+                    self.translate_off = None;
+                }
+            }
+        }
     }
 
     fn text(&self, tok: Token) -> String {
@@ -717,6 +768,17 @@ impl Pp<'_> {
     }
 
     fn step(&mut self, raw: Raw, floor: usize) {
+        if matches!(
+            raw.kind(),
+            SyntaxKind::LineComment | SyntaxKind::BlockComment
+        ) {
+            let off = self.translate_off.is_some();
+            self.translate_pragma(raw);
+            if off && self.translate_off.is_none() {
+                self.emit(raw, Role::Trivia);
+                return;
+            }
+        }
         match raw.kind() {
             SyntaxKind::Directive => {
                 let name = self.text(raw.tok);

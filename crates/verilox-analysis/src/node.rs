@@ -46,7 +46,8 @@ pub enum Node {
     Op {
         /// Operator spelling (`&`, `==`, `{}`), or the function name.
         op: String,
-        /// Operands.
+        /// Operands; for a function, its arguments and then the signals it
+        /// reads by name.
         args: Vec<Node>,
     },
     /// Bits of another value.

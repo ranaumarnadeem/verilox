@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "output arguments of functions are driven, for void functions and for calls in expressions, conditions and declarations"
+input_file: tests/fixtures/dataflow/function_output.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.inverted, top.total, top.chosen, top.side
+top.b
+  comb input
+  read by top.total, top.chosen, top.side
+top.inverted
+  comb always_comb @24:3 <- ~top.a
+top.total
+  comb always_comb @24:3 <- (((top.b[3] + top.a[3]) + top.a[2:0]) + top.b[2:0])
+top.chosen
+  comb always_comb @24:3 <- ((top.a ^ top.b)[3] ? {1'b0, (top.a ^ top.b)[2:0]} : top.b)
+top.side
+  comb always_comb @24:3 <- (top.a & top.b)
+-- cones --
+fan-out of top.a: top.inverted, top.total, top.chosen, top.side
+fan-out of top.b: top.total, top.chosen, top.side
+fan-in of top.inverted: top.a
+fan-in of top.total: top.a, top.b
+fan-in of top.chosen: top.a, top.b
+fan-in of top.side: top.a, top.b

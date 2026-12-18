@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a member of a function result and a select of a concatenation keep their dependencies
+input_file: tests/fixtures/dataflow/select_of_value.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.b
+  comb input
+  read by top.z
+top.i
+  comb input
+  read by top.z
+top.y
+  comb assign @10:10 <- swap(top.a)[3:2]
+top.z
+  comb assign @11:10 <- {top.a, top.b}[top.i]
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-out of top.b: top.z
+fan-out of top.i: top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a, top.b, top.i

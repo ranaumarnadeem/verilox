@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "compound assignments in constant functions use the wider operand, shifts keep their amount, and arguments go by name or default"
+input_file: tests/fixtures/elab/const_function_compound.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam Divided = 8'd5
+  localparam Mixed = 8'd82
+  localparam Shifted = 8'd6
+  localparam Named = 9
+  localparam Default = 7
+-- specializations --
+top: 1

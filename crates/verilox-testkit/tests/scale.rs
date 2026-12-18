@@ -343,6 +343,65 @@ endmodule
 }
 
 #[test]
+fn constant_function_writes_only_the_bits_inside() {
+    let text = "module top;
+  function automatic logic [7:0] fill(input logic [3:0] x);
+    fill = 8'h5a;
+    for (int i = 0; i < 8; i += 3) fill[i -: 3] = x ^ i;
+    fill[9:7] = 3'b001;
+  endfunction
+  localparam logic [7:0] P = fill(5);
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    let value = &design[design.tops[0]].params[0].value;
+    assert_eq!(value.display(), "8'd189");
+}
+
+#[test]
+fn endless_constant_recursion_is_one_error() {
+    let text = "module top;
+  function automatic int endless(input int n);
+    return endless(n + 1) + 1;
+  endfunction
+  localparam int P = endless(1);
+endmodule
+";
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(|| {
+            let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+            assert_eq!(codes(&design), ["E-ELAB-LIMIT"]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn calls_that_multiply_share_the_unroll_budget() {
+    let mut text = String::from(
+        "module top (input logic [7:0] a, output logic [7:0] y);
+  task automatic t0(inout logic [7:0] v); v = v + a; endtask
+",
+    );
+    for i in 1..40 {
+        let call = format!("t{}(v);", i - 1);
+        text.push_str(&format!(
+            "  task automatic t{i}(inout logic [7:0] v); {call} {call} endtask\n"
+        ));
+    }
+    text.push_str("  always_comb begin y = 0; t39(y); end\nendmodule\n");
+    let design = elaborate_text(text, verilox_elab::Options::default());
+    let df = verilox_analysis::analyze(&design);
+    let unfollowed = df
+        .diagnostics
+        .iter()
+        .any(|d| d.code.as_str() == "W-UNFOLLOWED");
+    assert!(unfollowed, "{:?}", df.diagnostics);
+}
+
+#[test]
 fn many_memories_keep_their_own_reads() {
     let text = "module top (input logic clk, input logic [7:0] a, input logic [1:0] s);
   for (genvar g = 0; g < 1000; g++) begin : b

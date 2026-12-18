@@ -14,6 +14,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::eval::{literal_too_wide, literal_value, ConstCall, Reads};
 use crate::ir::SignalId;
+use crate::lower::{flatten, supply};
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::unroll::UNROLL_NODES;
@@ -148,6 +149,8 @@ pub(crate) struct Elab<'a> {
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
     pub jumps: crate::unroll::Jumps,
+    pub inlining: crate::inline::Inlining,
+    pub call_effects: crate::inline::EffectsCache,
     /// Finished constant function calls by function and argument hash.
     pub calls: HashMap<(SyntaxNode, u64), Vec<ConstCall>>,
     /// Outside names read by the constant function calls in progress,
@@ -155,8 +158,9 @@ pub(crate) struct Elab<'a> {
     pub reads: Vec<Reads>,
     /// Steps the constant function evaluation in progress may still take.
     pub steps_left: Option<u64>,
-    /// Functions lowered into an instance's `functions`, by declaration,
-    /// with the name its calls use.
+    /// Whether the evaluation in progress stopped at its depth, which is
+    /// reported already.
+    pub too_deep: bool,
     /// Names of lowered functions by instance, declaration and the values of
     /// the arguments they are lowered for.
     pub lowered_fns: HashMap<(InstanceId, SyntaxNode, String), String>,
@@ -191,9 +195,12 @@ impl<'a> Elab<'a> {
             cur_unit: None,
             unroll_left: None,
             jumps: crate::unroll::Jumps::default(),
+            inlining: crate::inline::Inlining::default(),
+            call_effects: HashMap::new(),
             calls: HashMap::new(),
             reads: Vec::new(),
             steps_left: None,
+            too_deep: false,
             lowered_fns: HashMap::new(),
             fn_result: None,
         }
@@ -630,7 +637,11 @@ impl<'a> Elab<'a> {
                 }
                 SyntaxKind::TaskDecl => {
                     if let Some(n) = ast::name_of(item) {
-                        self.define(env, n, Sym::Task);
+                        let sym = Sym::Task {
+                            node: item.clone(),
+                            frames: env.frames.clone(),
+                        };
+                        self.define(env, n, sym);
                     }
                 }
                 SyntaxKind::ImportDecl => self.import(env, item),
@@ -933,6 +944,12 @@ impl<'a> Elab<'a> {
         let v = self.eval_self(env, e);
         match v {
             Value::Real(_) => (v, Ty::simple(Base::Real, 64, true)),
+            // LRM 5.9: a string literal is an unsigned packed value of 8 bits
+            // a character. The value stays text for cells that take strings.
+            Value::Str(ref s) if is_string_literal(e) => {
+                let width = crate::eval::string_bits(s).width();
+                (v, Ty::logic(width, false))
+            }
             Value::Str(_) => (v, Ty::simple(Base::String, 0, false)),
             Value::Array(_) => {
                 let ty = self.expr_ty(env, e).unwrap_or_else(|| Ty::logic(1, false));
@@ -1011,6 +1028,9 @@ impl<'a> Elab<'a> {
             let t = self.with_unpacked(env, &d, ty.clone());
             let span = self.lib.span(&d);
             self.declare_signal(env, &name, SignalKind::Var, t, span, DeclFrom::Data);
+            if !ast::exprs(&d).is_empty() {
+                self.record(env, &d, true);
+            }
         }
     }
 
@@ -1027,7 +1047,7 @@ impl<'a> Elab<'a> {
             let t = self.with_unpacked(env, &d, ty.clone());
             let span = self.lib.span(&d);
             self.declare_signal(env, &name, SignalKind::Net, t, span, DeclFrom::Net);
-            if !ast::exprs(&d).is_empty() {
+            if !ast::exprs(&d).is_empty() || supply(&d).is_some() {
                 self.record(env, &d, true);
             }
         }
@@ -1054,6 +1074,9 @@ impl<'a> Elab<'a> {
                 st.port_dirs.insert(name.clone(), dir);
             }
             self.declare_signal(env, &name, kind, t, span, DeclFrom::Port);
+            if !ast::exprs(&d).is_empty() {
+                self.record(env, &d, true);
+            }
         }
     }
 
@@ -1173,6 +1196,16 @@ impl<'a> Elab<'a> {
             prev = Some((dir, kind, ty.clone()));
             let ty = self.with_unpacked(env, &p, ty);
             self.declare_signal(env, &name, kind, ty.clone(), span, DeclFrom::Port);
+            let default = ast::exprs(&p).into_iter().last();
+            if default.is_some() && dir != Direction::In {
+                self.record(env, &p, true);
+            }
+            if let (Some(x), Direction::In, Some(id)) = (default, dir, self.current()) {
+                if let Some(value) = flatten(&self.eval_to(env, &x, &ty)) {
+                    let defaults = &mut self.instances[id].port_defaults;
+                    defaults.push((name.clone(), value));
+                }
+            }
             self.add_port(name, dir, Some(ty), span);
         }
     }
@@ -1416,7 +1449,15 @@ impl<'a> Elab<'a> {
             }
             SyntaxKind::CaseGenerate => {
                 let sel = node.children().find(|c| ast::is_expr(c.kind()))?;
-                let sv = self.eval_self(env, &sel);
+                let labels =
+                    ast::children(node, SyntaxKind::CaseGenerateItem).flat_map(|i| ast::exprs(&i));
+                let operands: Vec<SyntaxNode> = [sel.clone()].into_iter().chain(labels).collect();
+                let common = self.common_shape(env, &operands);
+                let mut at_common = |x: &SyntaxNode| match self.eval_self(env, x) {
+                    Value::Logic(_) => Value::Logic(self.eval_at(env, x, common)),
+                    other => other,
+                };
+                let sv = at_common(&sel);
                 let mut default = None;
                 for item in ast::children(node, SyntaxKind::CaseGenerateItem) {
                     let body = item.children().find(|c| !ast::is_expr(c.kind()));
@@ -1425,8 +1466,7 @@ impl<'a> Elab<'a> {
                         continue;
                     }
                     for e in ast::exprs(&item) {
-                        let v = self.eval_self(env, &e);
-                        if values_match(&sv, &v) {
+                        if values_match(&sv, &at_common(&e)) {
                             return body;
                         }
                     }
@@ -1496,7 +1536,7 @@ impl<'a> Elab<'a> {
                 Some(d) if d.kind == DefKind::Primitive => self.record_check(env, &hier),
                 _ => {
                     if self.opts.blackbox_unknown {
-                        self.blackbox(env, &def_name, &hier);
+                        self.blackbox(env, node, &def_name, &hier);
                     } else {
                         let span = self.lib.span(&tn);
                         self.diag(
@@ -1586,12 +1626,36 @@ impl<'a> Elab<'a> {
         false
     }
 
-    fn blackbox(&mut self, env: &Env, def_name: &str, hier: &SyntaxNode) {
+    fn blackbox(&mut self, env: &Env, inst: &SyntaxNode, def_name: &str, hier: &SyntaxNode) {
         let Some(parent) = self.current() else { return };
         let Some(name) = ast::name_of(hier) else {
             return;
         };
         let span = self.lib.span(hier);
+        let overrides = match ast::child(inst, SyntaxKind::ParamValueAssign) {
+            Some(p) => self.overrides(env, &p),
+            None => Vec::new(),
+        };
+        // Unnamed values are named by position as Yosys's own frontend does.
+        let params: Vec<Param> = overrides
+            .into_iter()
+            .filter_map(|o| {
+                let OvrVal::Value(value, ty) = o.val else {
+                    return None;
+                };
+                let name = match (o.name, o.pos) {
+                    (Some(n), _) => n,
+                    (None, Some(p)) => format!("${}", p + 1),
+                    (None, None) => return None,
+                };
+                Some(Param {
+                    name,
+                    value: ParamValue::Value(value, ty),
+                    local: false,
+                    span: o.span.unwrap_or(self.instances[parent].span),
+                })
+            })
+            .collect();
         if self.blackboxed.insert(def_name.to_string()) {
             self.diag(
                 Code::Blackbox,
@@ -1615,6 +1679,9 @@ impl<'a> Elab<'a> {
                 Some(parent),
                 span,
             ));
+            for p in &params {
+                self.instances[id].params.push(p.clone());
+            }
             self.instances[parent].children.push(id);
             ids.push((i, id));
         }
@@ -2069,7 +2136,7 @@ pub(crate) fn truth(v: &Value) -> Option<bool> {
     }
 }
 
-fn values_match(a: &Value, b: &Value) -> bool {
+pub(crate) fn values_match(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Logic(x), Value::Logic(y)) => {
             let w = x.width().max(y.width());
@@ -2147,7 +2214,27 @@ pub(crate) fn to_f64(l: &LogicVec) -> f64 {
     }
 }
 
-fn signed_as(v: Value, mut t: Ty, signed: Option<bool>) -> (Value, Ty) {
+fn is_string_literal(e: &SyntaxNode) -> bool {
+    match e.kind() {
+        SyntaxKind::ParenExpr => ast::exprs(e).first().is_some_and(is_string_literal),
+        SyntaxKind::LiteralExpr => {
+            ast::first_token(e).is_some_and(|t| t.kind() == SyntaxKind::StringLiteral)
+        }
+        _ => false,
+    }
+}
+
+/// LRM 6.20.2: a parameter without a type takes the type of its value, so a
+/// string literal makes it a packed value.
+pub(crate) fn packed_string(v: Value, t: Ty) -> (Value, Ty) {
+    match v {
+        Value::Str(s) if t.is_integral() => (Value::Logic(crate::eval::string_bits(&s)), t),
+        v => (v, t),
+    }
+}
+
+fn signed_as(v: Value, t: Ty, signed: Option<bool>) -> (Value, Ty) {
+    let (v, mut t) = packed_string(v, t);
     match (v, signed) {
         (Value::Logic(l), Some(s)) => {
             t.signed = s;

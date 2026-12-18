@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: supply0 and supply1 nets are constants
+input_file: tests/fixtures/dataflow/supply_net.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.y
+  comb assign @8:10 <- {top.vdd, top.vss, top.a}
+top.vdd
+  comb assign @6:11 <- 1'b1
+  read by top.y
+top.vss
+  comb assign @7:11 <- 1'b0
+  read by top.y
+-- constants --
+top.vdd = 1'b1
+top.vss = 1'b0
+-- cones --
+fan-out of top.a: top.y
+fan-in of top.y: top.a

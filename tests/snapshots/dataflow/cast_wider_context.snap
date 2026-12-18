@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a cast keeps its operand to itself in a wider expression, also in a comparison and a compound assignment"
+input_file: tests/fixtures/dataflow/cast_wider_context.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.no_carry, top.same_sign, top.arithmetic, top.wrapped, top.same_width, top.ratio
+top.b
+  comb input
+  read by top.no_carry, top.same_sign, top.wrapped, top.same_width, top.ratio
+top.s
+  comb input
+  read by top.arithmetic
+top.no_carry
+  comb assign @16:10 <- $unsigned((top.a + top.b))
+top.same_sign
+  comb assign @17:10 <- $unsigned((top.a - top.b))
+top.arithmetic
+  comb assign @18:10 <- ($signed((top.s >>> 1)) + top.a)
+top.wrapped
+  comb assign @19:10 <- ($unsigned((top.a + top.b)) < {1'b0, top.a})
+top.same_width
+  comb assign @20:10 <- ((top.a + top.b) ^ top.b)
+top.ratio
+  comb always_comb @21:3 <- (top.a / {top.b, 8'd1})
+-- cones --
+fan-out of top.a: top.no_carry, top.same_sign, top.arithmetic, top.wrapped, top.same_width, top.ratio
+fan-out of top.b: top.no_carry, top.same_sign, top.wrapped, top.same_width, top.ratio
+fan-out of top.s: top.arithmetic
+fan-in of top.no_carry: top.a, top.b
+fan-in of top.same_sign: top.a, top.b
+fan-in of top.arithmetic: top.a, top.s
+fan-in of top.wrapped: top.a, top.b
+fan-in of top.same_width: top.a, top.b
+fan-in of top.ratio: top.a, top.b

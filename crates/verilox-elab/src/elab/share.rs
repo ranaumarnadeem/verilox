@@ -108,7 +108,7 @@ impl Copied {
             Sym::Const { .. }
             | Sym::Type(_)
             | Sym::Func { .. }
-            | Sym::Task
+            | Sym::Task { .. }
             | Sym::Signal { id: None, .. }
             | Sym::IfacePort { iface: None, .. }
             | Sym::Modport => {}

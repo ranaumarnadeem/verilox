@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an input port with a default is not reported when it is left out
+input_file: tests/fixtures/elab/port_default.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port input b: logic[3:0]
+  port output y: logic[3:0]
+  port output z: logic[3:0]
+  net a: logic[3:0] width 4
+  net b: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var z: logic[3:0] width 4
+top.u (module leaf)
+  port input i: logic[3:0]
+  port input j: logic[3:0]
+  port output o: logic[3:0]
+  net i: logic[3:0] width 4
+  net j: logic[3:0] width 4
+  var o: logic[3:0] width 4
+top.v (module leaf)
+  port input i: logic[3:0]
+  port input j: logic[3:0]
+  port output o: logic[3:0]
+  net i: logic[3:0] width 4
+  net j: logic[3:0] width 4
+  var o: logic[3:0] width 4
+-- specializations --
+top: 1
+leaf: 2

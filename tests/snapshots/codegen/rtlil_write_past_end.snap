@@ -1,0 +1,136 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a write at a run-time position cuts off the bits past the end and does not reach the next element
+input_file: tests/fixtures/codegen/rtlil_write_past_end.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \i
+  wire width 2 input 3 \at
+  wire width 3 input 4 \bit_at
+  wire width 2 input 5 \d
+  wire width 4 input 6 \q
+  wire width 4 output 7 \y
+  wire width 8 output 8 \p
+  wire width 4 output 9 \r
+  wire width 4 $1\y
+  wire width 8 $2\p
+  wire width 4 $0\y
+  wire width 8 $0\p
+  wire width 64 $mul$4_Y
+  wire width 64 $add$5_Y
+  wire width 4 $shift$7_Y
+  wire width 4 $shift$8_Y
+  wire $memwr\m$6_ADDR
+  wire width 4 $memwr\m$6_DATA
+  wire width 4 $memwr\m$6_EN
+  wire width 4 $memrd\m$10_DATA
+  memory width 4 size 2 \m
+  cell $mul $mul$4
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \at }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111111
+    connect \Y $mul$4_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$4_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000000001
+    connect \Y $add$5_Y
+  end
+  cell $shift $shift$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 4
+    connect \A { 2'00 \d }
+    connect \B $add$5_Y
+    connect \Y $shift$7_Y
+  end
+  cell $shift $shift$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 4
+    connect \A 4'0011
+    connect \B $add$5_Y
+    connect \Y $shift$8_Y
+  end
+  cell $memrd $memrd\m$10
+    parameter \MEMID "\\m"
+    parameter \ABITS 1
+    parameter \WIDTH 4
+    parameter \CLK_ENABLE 0
+    parameter \CLK_POLARITY 0
+    parameter \TRANSPARENT 0
+    connect \CLK 1'x
+    connect \EN 1'x
+    connect \ADDR \i
+    connect \DATA $memrd\m$10_DATA
+  end
+  process $proc$3
+    assign $1\y \q
+    assign $2\p { \q \q }
+    assign $0\y $1\y
+    assign $0\p $2\p
+    switch \at
+      case 2'01
+        assign $1\y [1:0] \d
+      case 2'00
+        assign $1\y [0] \d [1]
+      case 2'10
+        assign $1\y [2:1] \d
+      case 2'11
+        assign $1\y [3:2] \d
+      case 
+    end
+    switch { \bit_at \i }
+      case 4'0000
+        assign $2\p [0] \d [0]
+      case 4'0010
+        assign $2\p [1] \d [0]
+      case 4'0100
+        assign $2\p [2] \d [0]
+      case 4'0110
+        assign $2\p [3] \d [0]
+      case 4'0001
+        assign $2\p [4] \d [0]
+      case 4'0011
+        assign $2\p [5] \d [0]
+      case 4'0101
+        assign $2\p [6] \d [0]
+      case 4'0111
+        assign $2\p [7] \d [0]
+      case 
+    end
+    sync always
+      update \y $0\y
+      update \p $0\p
+  end
+  process $proc$9
+    assign $memwr\m$6_ADDR 1'x
+    assign $memwr\m$6_DATA 4'xxxx
+    assign $memwr\m$6_EN 4'0000
+    assign $memwr\m$6_ADDR \i
+    assign $memwr\m$6_DATA $shift$7_Y
+    assign $memwr\m$6_EN $shift$8_Y
+    sync posedge \clk
+      memwr \m $memwr\m$6_ADDR $memwr\m$6_DATA $memwr\m$6_EN 0'x
+  end
+  connect \r $memrd\m$10_DATA
+end

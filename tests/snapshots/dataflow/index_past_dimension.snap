@@ -1,0 +1,44 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an index past the end of an inner array dimension does not select an element of the next row
+input_file: tests/fixtures/dataflow/index_past_dimension.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.we
+  comb input
+  read by top.m
+top.row
+  comb input
+  read by top.q, top.m
+top.col
+  comb input
+  read by top.q, top.q0, top.m
+top.d
+  comb input
+  read by top.m
+top.q
+  comb assign @16:10 <- top.m[((top.col <= 2'b10) ? (($signed({31'd0, top.row}) * 3) + $signed({30'd0, top.col})) : 6)]
+top.q0
+  comb assign @17:10 <- top.m[((top.col <= 2'b10) ? top.col : 3'b110)]
+top.m
+  memory <- write(((top.col <= 2'b10) ? (($signed({31'd0, top.row}) * 3) + $signed({30'd0, top.col})) : 6), top.d, top.we)
+  read by top.q, top.q0
+-- memories --
+top.m: 6 x 8
+  write: clock posedge top.clk, enable top.we, address ((top.col <= 2'b10) ? (($signed({31'd0, top.row}) * 3) + $signed({30'd0, top.col})) : 6), data top.d
+  read: address ((top.col <= 2'b10) ? (($signed({31'd0, top.row}) * 3) + $signed({30'd0, top.col})) : 6) to top.q, asynchronous
+  read: address ((top.col <= 2'b10) ? top.col : 3'b110) to top.q0, asynchronous
+-- cones --
+fan-out of top.clk: top.m
+fan-out of top.we: top.m
+fan-out of top.row: top.q, top.m
+fan-out of top.col: top.q, top.q0, top.m
+fan-out of top.d: top.m
+fan-in of top.q: top.row, top.col, top.m
+fan-in of top.q0: top.col, top.m

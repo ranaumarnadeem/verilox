@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a black-box cell keeps the parameters written on it, strings as strings and unnamed ones by position"
+input_file: tests/fixtures/codegen/rtlil_blackbox_params.sv
+---
+== diagnostics ==
+N-BLACKBOX 8:42 undefined module 'VENDOR_CELL' is treated as a black box
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \a
+  wire input 2 \b
+  wire output 3 \y
+  wire output 4 \z
+  cell \VENDOR_CELL \u
+    parameter \MODE "TDP"
+    parameter \WIDTH 32'00000000000000000000000000000100
+    connect \i \a
+    connect \o \y
+  end
+  cell \VENDOR_CELL \v
+    parameter $1 "SDP"
+    parameter $2 32'00000000000000000000000000000010
+    connect \i \b
+    connect \o \z
+  end
+end

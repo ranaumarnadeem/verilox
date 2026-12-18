@@ -167,6 +167,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | VLX-NETLIST | Gate-level netlists | 1 |
 | VLX-NONSYNTH | Non-synthesizable constructs kept, ignored by analysis | 1 |
 | VLX-RECOVERY | Parser error recovery | 1 |
+| VLX-TRANSLATE | Text skipped between translate_off and translate_on comments | 1 |
 | VLX-VERIF-SKIP | Verification constructs skipped | 1 |
 | 6.10 | Implicit declarations | 2 |
 | 11.6 | Expression bit lengths | 2 |
@@ -238,6 +239,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PP-39 | `preprocess/error_macro_recursion_in_string` | 22.5.1 | 1 | macro used inside its own `" string; E-MACRO-RECURSION once |
 | PP-40 | `preprocess/error_macro_recursion_through_args` | 22.5.1 | 1 | recursion through an argument list that runs past the body; E-MACRO-RECURSION once |
 | PP-41 | `preprocess/paste_comment` | 22.5.1, 5.4 | 1 | a comment whose delimiters are pasted together is a comment after expansion |
+| PP-42 | `preprocess/translate_off` | VLX-TRANSLATE, 5.4 | 1 | text between translate_off and translate_on comments is skipped, in the forms slang reads by default |
+| PP-43 | `preprocess/error_translate_off_open` | VLX-TRANSLATE, 5.4 | 1 | a translate_off comment with no translate_on skips the rest of the file and is reported; E-TRANSLATE-OFF |
 
 ### 8.2 Lex
 
@@ -440,6 +443,14 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-086 | `elab/macro_across_files` | 3.12.1, 22.5.1 | 2 | a macro of the first file is defined in the library after it |
 | EL-087 | `elab/const_function_foreach` | 13.4.3, 12.7.3, 12.8 | 2 | a constant function loops with foreach, with break and over two dimensions |
 | EL-088 | `elab/const_function_increment` | 13.4.3, 11.4.2 | 2 | a constant function increments variables inside conditions and other expressions |
+| EL-089 | `elab/const_function_compound` | 13.4.3, 11.4.1, 11.6.1, 13.5.3, 13.5.4 | 2 | compound assignments in constant functions at the width of the wider operand; arguments by name and default |
+| EL-090 | `elab/const_function_recursive` | 13.4.2, 13.4.3 | 2 | a constant function that calls itself |
+| EL-091 | `elab/const_function_widths` | 13.4.3, 11.6.1, 12.5, 12.5.1, 11.4.13 | 2 | a constant function returns at the width of its result, and case and inside compare at the widest operand, with the sign of all of them |
+| EL-092 | `elab/port_default` | 23.2.2.4 | 2 | an input port with a default is not reported when it is left out |
+| EL-093 | `elab/struct_unpacked` | 7.2, 13.4.3 | 2 | an array member of an unpacked struct takes the bits of all its elements |
+| EL-094 | `elab/width_truncation_concat` | VLX-LINT, 11.6, 11.4.12 | 2 | an assignment to a concatenation narrower than its value truncates; W-WIDTH-TRUNC |
+| EL-095 | `elab/param_string_literal` | 6.20, 5.9 | 2 | a parameter without a type set from a string literal is a packed value of 8 bits a character |
+| EL-096 | `elab/pattern_default_nested` | 10.9.1, 10.9.2 | 2 | a default item applies to every element of every unpacked dimension and to each struct member, unless its type matches the element |
 
 ### 8.5 Dataflow
 
@@ -505,6 +516,28 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-60 | `dataflow/increment_in_expression` | VLX-DATAFLOW, 11.4.2, 12.7.4 | 3 | i++ inside an expression gives the value before it and changes the variable, also in a loop condition |
 | DF-61 | `dataflow/loop_variable_reused` | VLX-DATAFLOW, 12.7.1 | 3 | the variable of an inner loop keeps its value for the next iteration of the outer one |
 | DF-62 | `dataflow/loop_jumps_instances` | VLX-DATAFLOW, 12.8, 23.3.2 | 3 | equal instances of a module with break are equal in all they hold |
+| DF-63 | `dataflow/cast_wider_context` | VLX-DATAFLOW, 6.24.1, 11.6.1, 11.4.1 | 3 | a cast keeps its operand to itself in a wider expression, a comparison or a compound assignment |
+| DF-64 | `dataflow/write_past_end` | VLX-DATAFLOW, 11.5.1, 7.4.6 | 3 | a write partly past the end keeps the bits inside and does not reach the next element or member |
+| DF-65 | `dataflow/index_past_dimension` | VLX-DATAFLOW, 7.4.6 | 3 | an index past the end of an inner dimension does not select an element of the next row |
+| DF-66 | `dataflow/function_arguments` | VLX-DATAFLOW, 13.3, 13.5.3, 13.5.4 | 3 | function arguments by name, left out with a default, and with a direction but no type |
+| DF-67 | `dataflow/function_reads_signal` | VLX-DATAFLOW, 13.4 | 3 | a function depends on the signals it reads by name, at their value when it is called |
+| DF-68 | `dataflow/task_call` | VLX-DATAFLOW, 13.3, 13.5 | 3 | tasks drive their outputs and the signals they assign by name, in comb and clocked processes |
+| DF-69 | `dataflow/task_return` | VLX-DATAFLOW, 12.8, 9.6.2, 13.3 | 3 | return and disable leave a task early without inferring a latch |
+| DF-70 | `dataflow/function_output` | VLX-DATAFLOW, 13.4.1, 13.5 | 3 | output arguments of void functions and of calls in expressions, conditions and declarations |
+| DF-71 | `dataflow/streaming_target` | VLX-DATAFLOW, 11.4.14.2, 11.4.14.3 | 3 | a streaming concatenation as an assignment target drives its operands |
+| DF-72 | `dataflow/call_not_followed` | VLX-DATAFLOW, 13.3, 25.3 | 3 | a call whose body is out of reach is reported; W-UNFOLLOWED |
+| DF-73 | `dataflow/port_default` | VLX-DATAFLOW, 23.2.2.4 | 3 | an input port left out of the connections has its default |
+| DF-74 | `dataflow/supply_net` | VLX-DATAFLOW, 6.7 | 3 | supply0 and supply1 nets are constants |
+| DF-75 | `dataflow/struct_unpacked` | VLX-DATAFLOW, 7.2, 10.9.2 | 3 | the elements of an array member of an unpacked struct do not overlap, also through a port and a pattern |
+| DF-76 | `dataflow/select_of_value` | VLX-DATAFLOW, 7.2.1, 11.4.12, 11.5.1 | 3 | a member of a function result and a select of a concatenation keep their dependencies |
+| DF-77 | `dataflow/increment_prefix` | VLX-DATAFLOW, 11.4.2 | 3 | ++i inside an expression gives the value after it |
+| DF-78 | `dataflow/tristate_gate` | VLX-DATAFLOW, 28.3 | 3 | bufif and notif gates drive their input while enabled and z otherwise |
+| DF-79 | `dataflow/inside_common_width` | VLX-DATAFLOW, 11.4.13, 12.5, 12.5.4 | 3 | inside and case compare every item at the widest operand, signed only when all are |
+| DF-80 | `dataflow/call_interface_function` | VLX-DATAFLOW, 13.4, 25.3 | 3 | a call of a function of an interface keeps its name and is reported, as what it reads is missing; W-UNFOLLOWED |
+| DF-81 | `dataflow/variable_initializer` | VLX-DATAFLOW, 6.8 | 3 | a variable declared with a value gets it once, at the start; one nothing else drives keeps it |
+| DF-82 | `dataflow/pattern_default_nested` | VLX-DATAFLOW, 10.9.1, 10.9.2 | 3 | a default item fills every element of a two-dimensional array and each member of its structs, in a reset and from a signal |
+| DF-83 | `dataflow/select_call_index` | VLX-DATAFLOW, 11.5.1, 13.4 | 3 | a select whose index is a call on a signal stays a run-time select, though the call has a value when the signal is unknown |
+| DF-84 | `dataflow/translate_off` | VLX-DATAFLOW, VLX-TRANSLATE | 3 | an instance and an assignment between translate_off and translate_on comments are not part of the design |
 
 ### 8.6 Codegen
 
@@ -538,3 +571,14 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-26 | `codegen/rtlil_function_bound` | VLX-RTLIL, 13.4, 12.7.1 | 3 | a loop bounded by an argument unrolls for a call with a constant |
 | CG-27 | `codegen/rtlil_loops` | VLX-RTLIL, 12.7.3, 12.7.4 | 3 | while and foreach loops become the cells of their iterations |
 | CG-28 | `codegen/rtlil_error_loop` | VLX-RTLIL, 12.7.2 | 3 | a loop whose iterations are not known has no RTLIL form; E-RTLIL-UNSUPPORTED |
+| CG-29 | `codegen/rtlil_cast` | VLX-RTLIL, 6.24.1, 11.6.1 | 3 | a cast in a wider expression is evaluated at its own width |
+| CG-30 | `codegen/rtlil_write_past_end` | VLX-RTLIL, 11.5.1, 7.4.6 | 3 | run-time writes cut off at the end of the vector, element or memory word |
+| CG-31 | `codegen/rtlil_call` | VLX-RTLIL, 13.3, 13.4, 13.5 | 3 | tasks and functions with outputs become part of the process; functions see what it assigned before |
+| CG-32 | `codegen/rtlil_error_call` | VLX-RTLIL, 11.3.5, 13.5 | 3 | a call that assigns, where it may not be evaluated; E-RTLIL-UNSUPPORTED |
+| CG-33 | `codegen/emit_port_default` | VLX-EMIT, 23.2.2.4, 6.7 | 3 | elaborated output keeps the default of a port and the value of a supply net |
+| CG-34 | `codegen/rtlil_inside` | VLX-RTLIL, 11.4.13 | 3 | inside with a signal in the set is an equality; all items compare at the widest operand |
+| CG-35 | `codegen/rtlil_initial_value` | VLX-RTLIL, 6.8 | 3 | initial values of variables become init rules, a constant where nothing else drives it, and memory contents |
+| CG-36 | `codegen/emit_variable_initializer` | VLX-EMIT, 6.8 | 3 | elaborated output gives variable initializers as initial assignments |
+| CG-37 | `codegen/rtlil_read_after_process` | VLX-RTLIL, 10.3, 9.2.2.4 | 3 | continuous assignments and port connections after a process read the variables, not the values inside the process |
+| CG-38 | `codegen/rtlil_parallel_case_unchanged` | VLX-RTLIL, 12.5.3 | 3 | where unique case items overlap, bits that no matching item writes keep their value |
+| CG-39 | `codegen/rtlil_blackbox_params` | VLX-RTLIL, 23.10, 5.9 | 3 | a black-box cell keeps the parameters written on it, strings as strings and unnamed ones by position; N-BLACKBOX |

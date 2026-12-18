@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a default item applies to every element of every unpacked dimension and to each struct member, unless its type matches the element"
+input_file: tests/fixtures/elab/pattern_default_nested.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam P = [[3'b101,3'b101],[3'b101,3'b101]]
+  localparam A = [3'b10,3'b10]
+  localparam B = 6'b110110
+  localparam C = 7'b101110
+  localparam E = 3'b110
+  localparam D = [3'b110,3'b110]
+  localparam Z = [[3'b0,3'b0],[3'b0,3'b0]]
+-- specializations --
+top: 1

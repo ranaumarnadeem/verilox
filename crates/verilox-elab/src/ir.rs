@@ -409,7 +409,8 @@ pub enum Stmt {
         /// Location.
         span: Span,
     },
-    /// Task or system task call.
+    /// Call of a system task, or of a task that could not be expanded: one
+    /// that is recursive, has delays or is not a name in scope.
     Call(String, Vec<Expr>),
     /// `return` in a function body, with the returned value.
     Return(Option<Expr>),

@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: ++i inside an expression gives the value after it
+input_file: tests/fixtures/dataflow/increment_prefix.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.y
+  comb always_comb @6:3 <- ((top.a + 4'b1) - 4'b1)
+top.z
+  comb always_comb @6:3 <- ((top.a + 4'b1) + ((top.a + 4'b1) - 4'b1))
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a

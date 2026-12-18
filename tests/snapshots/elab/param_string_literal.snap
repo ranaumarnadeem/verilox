@@ -1,0 +1,41 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a parameter without a type set from a string literal is a packed value of 8 bits a character
+input_file: tests/fixtures/elab/param_string_literal.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input d: logic[7:0]
+  port output a: logic[7:0]
+  port output b: logic[7:0]
+  port output wa: logic[31:0]
+  port output wb: logic[31:0]
+  net d: logic[7:0] width 8
+  var a: logic[7:0] width 8
+  var b: logic[7:0] width 8
+  var wa: logic[31:0] width 32
+  var wb: logic[31:0] width 32
+top.u (module leaf)
+  param Mode = 32'd1852796517
+  localparam Tag = 16'd24930
+  port input d: logic[7:0]
+  port output y: logic[7:0]
+  port output w: logic[31:0]
+  net d: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var w: logic[31:0] width 32
+top.v (module leaf)
+  param Mode = 40'h7a65726f73
+  localparam Tag = 16'd24930
+  port input d: logic[7:0]
+  port output y: logic[7:0]
+  port output w: logic[31:0]
+  net d: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var w: logic[31:0] width 32
+-- specializations --
+top: 1
+leaf Mode=32'd1852796517: 1
+leaf Mode=40'h7a65726f73: 1

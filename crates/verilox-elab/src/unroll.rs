@@ -327,7 +327,8 @@ fn in_branch(n: &SyntaxNode, around: &SyntaxNode) -> bool {
 }
 
 impl Elab<'_> {
-    pub(crate) fn enter_jump(&mut self, block: Option<String>) {
+    /// Starts a loop or named block; its index in the targets.
+    pub(crate) fn enter_jump(&mut self, block: Option<String>) -> usize {
         let n = self.jumps.count;
         self.jumps.count += 1;
         self.jumps.targets.push(JumpTarget {
@@ -336,6 +337,7 @@ impl Elab<'_> {
             next: format!("$next{n}"),
             unroll: None,
         });
+        self.jumps.targets.len() - 1
     }
 
     /// Ends a loop or named block; the flag that ends it when something in
@@ -381,7 +383,8 @@ impl Elab<'_> {
         Some(self.stop(at, span))
     }
 
-    fn stop(&mut self, at: usize, span: Span) -> Stmt {
+    /// Ends the target `at`.
+    pub(crate) fn stop(&mut self, at: usize, span: Span) -> Stmt {
         self.end_loops(at);
         let stop = self.jumps.targets[at].stop.clone();
         self.raise(&stop, span)
@@ -453,7 +456,9 @@ impl Elab<'_> {
         self.jumps.targets.iter().position(holds)
     }
 
-    fn lose(&mut self, env: &Env, name: &str) {
+    /// Notes that the loop around the statement cannot tell the value of its
+    /// variable `name`.
+    pub(crate) fn lose(&mut self, env: &Env, name: &str) {
         let Some(at) = self.loop_of(env, name) else {
             return;
         };
@@ -597,7 +602,7 @@ impl Elab<'_> {
                 (None, Some(t)) => {
                     self.lose(env, &name);
                     let local = matches!(self.resolve(env, t), Some(Res::Signal { id: None, .. }));
-                    if local || read_after(s, &name) {
+                    if local || read_after(s, &name) || self.used_by_calls(env, s, &name) {
                         place = self.lower_lhs(env, t, span).into_iter().next();
                     }
                     let ty = self.expr_ty(env, t);
@@ -707,7 +712,7 @@ impl Elab<'_> {
         loop {
             let before = std::iter::successors(at.prev_sibling(), |n| n.prev_sibling());
             for n in before.filter(|n| !ast::is_expr(n.kind())) {
-                let assigned = changed(&n);
+                let assigned = self.all_changed(env, &n);
                 if !assigned.contains(name) {
                     passed.extend(assigned);
                     continue;

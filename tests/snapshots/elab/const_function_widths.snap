@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a constant function returns at the width of its result, and case and inside compare at the widest operand, with the sign of all of them"
+input_file: tests/fixtures/elab/const_function_widths.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam Carry = 300
+  localparam Pick = 1
+  localparam Sign = 1
+  localparam First = 1
+  localparam Member = 1'b1
+  localparam Filled = 1'b0
+-- specializations --
+top: 1

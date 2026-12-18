@@ -38,7 +38,7 @@ fn res_of(sym: Sym) -> Res {
     match sym {
         Sym::Const { .. } => Res::Const,
         Sym::Type(_) => Res::Type,
-        Sym::Func { .. } | Sym::Task => Res::Func,
+        Sym::Func { .. } | Sym::Task { .. } => Res::Func,
         Sym::Signal { ty, id } => Res::Signal { ty, dir: None, id },
         Sym::Instance(id) => Res::Instance(id, None),
         Sym::InstArray(v) => Res::InstArray(v, None),
@@ -247,16 +247,11 @@ impl Elab<'_> {
                     }
                 }
             }
-            SyntaxKind::Declarator => {
-                let Some(r) = ast::exprs(node).into_iter().last() else {
-                    return;
-                };
-                if !self.rvalue(env, &r) {
-                    return;
-                }
-                if let Some(Sym::Signal { ty, .. }) =
-                    ast::name_of(node).and_then(|n| self.lookup(env, &n))
-                {
+            SyntaxKind::Declarator | SyntaxKind::AnsiPort => {
+                let value = ast::exprs(node).into_iter().last();
+                let checked = value.filter(|r| self.rvalue(env, r));
+                let declared = ast::name_of(node).and_then(|n| self.lookup(env, &n));
+                if let (Some(r), Some(Sym::Signal { ty, .. })) = (checked, declared) {
                     let span = self.lib.span(node);
                     self.width_check(env, &ty, &r, span);
                 }
@@ -407,7 +402,10 @@ impl Elab<'_> {
                 args.iter().all(|a| self.is_const(env, a))
             }
             SyntaxKind::CallExpr => {
-                if self.call_target(env, e).is_none() {
+                let callee = self
+                    .callee(env, e)
+                    .filter(|_| self.call_target(env, e).is_some());
+                if !callee.is_some_and(|c| self.is_closed(&c)) {
                     return false;
                 }
                 let args: Vec<SyntaxNode> = ast::child(e, SyntaxKind::ArgList)
@@ -730,6 +728,7 @@ impl Elab<'_> {
                 }
             };
             match conns.get(&p.name) {
+                None if self.instances[child].default_of(&p.name).is_some() => {}
                 None => unconnected(self),
                 Some(c) => match (&c.expr, c.implicit) {
                     (Some(x), _) => {
@@ -995,7 +994,10 @@ impl Elab<'_> {
             };
             let (value, ty) = match &declared {
                 Some(t) => (self.eval_to(env, &x, t), t.clone()),
-                None => self.eval_typed(env, &x),
+                None => {
+                    let (v, t) = self.eval_typed(env, &x);
+                    crate::elab::packed_string(v, t)
+                }
             };
             if let Some(f) = env.locals.last_mut() {
                 f.names.insert(

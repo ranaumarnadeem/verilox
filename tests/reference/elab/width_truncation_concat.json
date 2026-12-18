@@ -1,0 +1,86 @@
+{
+  "fixture": "elab/width_truncation_concat",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "carry"
+        },
+        {
+          "direction": "Out",
+          "name": "hi"
+        },
+        {
+          "direction": "Out",
+          "name": "lo"
+        },
+        {
+          "direction": "Out",
+          "name": "sum"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "carry",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "hi",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        },
+        {
+          "kind": "var",
+          "name": "lo",
+          "signed": false,
+          "type": "logic[2:0]",
+          "width": 3
+        },
+        {
+          "kind": "var",
+          "name": "sum",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

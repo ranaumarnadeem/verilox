@@ -118,6 +118,7 @@ becomes the source of truth and this table is generated from it.
 | `E-STRAY-DIRECTIVE` | preprocess | `` `else``/`` `elsif``/`` `endif`` without `` `ifdef`` |
 | `E-BAD-DIRECTIVE` | preprocess | Malformed compiler directive |
 | `N-PRAGMA-UNKNOWN` | preprocess | Unknown `` `pragma`` ignored |
+| `E-TRANSLATE-OFF` | preprocess | translate_off comment without a matching translate_on before the end of the file |
 | `E-BAD-DIGIT` | lex | Digit not valid for the literal's base |
 | `E-BAD-LITERAL-SIZE` | lex | Literal size of zero, or wider than 2^24 - 1 bits |
 | `E-UNTERMINATED-STRING` | lex | Newline or end of file inside a string |
@@ -150,6 +151,7 @@ becomes the source of truth and this table is generated from it.
 | `W-LATCH-INFERRED` | dataflow | Latch inferred from incomplete assignment |
 | `W-COMB-LOOP` | dataflow | Combinational loop |
 | `W-LOOP-UNROLL` | dataflow | Loop whose iterations are not known |
+| `W-UNFOLLOWED` | dataflow | Call or assignment whose effect the dataflow does not have |
 | `W-UNDRIVEN` | dataflow | Signal read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
 | `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |

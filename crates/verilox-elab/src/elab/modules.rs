@@ -186,6 +186,7 @@ impl Elab<'_> {
             scopes: m.scopes.clone(),
             signals: m.signals.clone(),
             modports: m.modports.clone(),
+            port_defaults: m.port_defaults.clone(),
             module: Some(module),
             ..self.instances[id].clone()
         };

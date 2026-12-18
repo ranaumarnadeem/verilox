@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the elements of an array member of an unpacked struct do not overlap, also through a port and a pattern"
+input_file: tests/fixtures/dataflow/struct_unpacked.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.s, top.u.r
+top.b
+  comb input
+  read by top.s, top.u.r
+top.y
+  comb assign @21:10 <- (top.s[3:0] ^ {top.s[9:8], 2'b0})
+top.z
+  comb connection @22:38 <- top.u.o
+top.s
+  [3:0] comb always_comb @16:3 <- top.a
+  [7:4] comb always_comb @16:3 <- top.b
+  [9:8] comb always_comb @16:3 <- top.a[1:0]
+  read by top.y
+top.u.r
+  comb connection @22:11 <- {top.a[0], top.b[2:0]}
+  read by top.u.o
+top.u.o
+  comb assign @9:10 <- (top.u.r[3] ? top.u.r[2:0] : 3'b0)
+  read by top.z
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-out of top.b: top.y, top.z
+fan-in of top.y: top.a, top.b
+fan-in of top.z: top.a, top.b

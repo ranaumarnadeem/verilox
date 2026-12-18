@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "inside and case compare every item at the widest operand, signed only when all are"
+input_file: tests/fixtures/dataflow/inside_common_width.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.carry, top.unsigned_set, top.label
+top.s
+  comb input
+  read by top.negative, top.unsigned_set
+top.carry
+  comb assign @13:10 <- (((top.a + 4'b1) == 8'd16) || ((top.a + 4'b1) ==? {4'b0, top.a}))
+top.negative
+  comb assign @14:10 <- ((top.s >= -8) && (top.s <= -1))
+top.unsigned_set
+  comb assign @15:10 <- ((top.s ==? $unsigned(-1)) || (top.s ==? {28'd0, top.a}))
+top.label
+  comb always_comb @16:3 <- ((top.a == 8'd255) ? 2'b1 : ((top.a == 8'd15) ? 2'b10 : 2'b0))
+-- cones --
+fan-out of top.a: top.carry, top.unsigned_set, top.label
+fan-out of top.s: top.negative, top.unsigned_set
+fan-in of top.carry: top.a
+fan-in of top.negative: top.s
+fan-in of top.unsigned_set: top.a, top.s
+fan-in of top.label: top.a

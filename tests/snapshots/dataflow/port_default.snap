@@ -1,0 +1,44 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an input port left out of the connections has its default
+input_file: tests/fixtures/dataflow/port_default.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u.i, top.v.i
+top.b
+  comb input
+  read by top.v.j
+top.y
+  comb connection @9:18 <- top.u.o
+top.z
+  comb connection @10:25 <- top.v.o
+top.u.i
+  comb connection @9:11 <- top.a
+  read by top.u.o
+top.u.j
+  comb connection @9:8 <- 4'b101
+  read by top.u.o
+top.u.o
+  comb assign @6:10 <- (top.u.i + top.u.j)
+  read by top.y
+top.v.i
+  comb connection @10:11 <- top.a
+  read by top.v.o
+top.v.j
+  comb connection @10:18 <- top.b
+  read by top.v.o
+top.v.o
+  comb assign @6:10 <- (top.v.i + top.v.j)
+  read by top.z
+-- constants --
+top.u.j = 4'b101
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-out of top.b: top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a, top.b

@@ -256,6 +256,7 @@ endmodule",
             "top.b.g[1].w",
             "top.y",
             "top.b.b.d",
+            "top.bad",
         ]
     );
     assert_eq!(codes(&d), ["E-UNDECLARED"]);

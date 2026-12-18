@@ -1,0 +1,25 @@
+{
+  "fixture": "elab/const_function_widths",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "Carry": "300",
+        "Filled": "1'b0",
+        "First": "1",
+        "Member": "1'b1",
+        "Pick": "1",
+        "Sign": "1"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

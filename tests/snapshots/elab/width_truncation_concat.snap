@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an assignment to a concatenation narrower than its value truncates; W-WIDTH-TRUNC
+input_file: tests/fixtures/elab/width_truncation_concat.sv
+---
+== diagnostics ==
+W-WIDTH-TRUNC 9:10 assignment truncates 8-bit value to 6 bits
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port output carry: logic
+  port output sum: logic[7:0]
+  port output hi: logic[2:0]
+  port output lo: logic[2:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  var carry: logic width 1
+  var sum: logic[7:0] width 8
+  var hi: logic[2:0] width 3
+  var lo: logic[2:0] width 3
+-- specializations --
+top: 1

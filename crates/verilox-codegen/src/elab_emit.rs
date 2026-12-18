@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{HashMap, HashSet};
 
-use verilox_elab::internal::{items, Item};
+use verilox_elab::internal::{items, port_default, supply, Item};
 use verilox_elab::{
     Base, Design, Direction, InstanceId, InstanceKind, ParamValue, SignalKind, Ty, Value,
 };
@@ -361,7 +361,10 @@ fn module(
                     Direction::Interface => "interface",
                 };
                 let w = if net { " wire" } else { "" };
-                format!("{d}{w} {t} {name} {u}")
+                let default = port_default(inst, &port.name)
+                    .map(|v| format!(" = {}", value_text(&Value::Logic(v.clone()))))
+                    .unwrap_or_default();
+                format!("{d}{w} {t} {name} {u}{default}")
             }
         };
         push_text(p, &decl, SyntaxKind::AnsiPort);
@@ -474,8 +477,19 @@ fn module(
                     sub.push(";", SyntaxKind::Semi, SyntaxKind::Instantiation);
                 }
             }
-            SyntaxKind::Declarator => {
-                sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
+            SyntaxKind::Declarator | SyntaxKind::AnsiPort => {
+                let net = item
+                    .node
+                    .parent()
+                    .is_some_and(|p| p.kind() == SyntaxKind::NetDecl);
+                match net {
+                    true => sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign),
+                    false => sub.push(
+                        "initial",
+                        SyntaxKind::KwInitial,
+                        SyntaxKind::InitialConstruct,
+                    ),
+                }
                 let name = ast::name_of(&item.node).unwrap_or_default();
                 let target = rename
                     .candidates(&name)
@@ -490,6 +504,10 @@ fn module(
                 sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
                 if let Some(e) = ast::exprs(&item.node).into_iter().last() {
                     sub.expr(&e, 0);
+                } else {
+                    let level = supply(&item.node).unwrap_or_default();
+                    let text = if level { "'1" } else { "'0" };
+                    sub.push(text, SyntaxKind::UnbasedUnsized, SyntaxKind::LiteralExpr);
                 }
                 sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
             }

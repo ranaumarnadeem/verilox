@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a function depends on the signals it reads by name, at the value they have when it is called"
+input_file: tests/fixtures/dataflow/function_reads_signal.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.en
+  comb input
+  read by top.count
+top.a
+  comb input
+  read by top.y
+top.b
+  comb input
+  read by top.y, top.z, top.m
+top.y
+  comb always_comb @24:3 <- outer(top.b, top.a)
+top.z
+  comb always_comb @24:3 <- outer(8'd2, top.b)
+top.count
+  register always_ff @30:3 <- next(top.en, top.count)
+  read by top.count
+top.m
+  comb always_comb @24:3 <- top.b
+-- registers --
+top.count: clock posedge top.clk, next next(top.en, top.count)
+-- cones --
+fan-out of top.clk: top.count
+fan-out of top.en: top.count
+fan-out of top.a: top.y
+fan-out of top.b: top.y, top.z
+fan-in of top.y: top.a, top.b
+fan-in of top.z: top.b
+fan-in of top.count: top.en, top.count

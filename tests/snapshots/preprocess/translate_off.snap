@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "text between translate_off and translate_on comments is skipped, in the forms slang reads by default"
+input_file: tests/fixtures/preprocess/translate_off.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic a, output logic y, z, w);
+  assign y = a;
+  assign z = ~a;
+  assign w = a;
+endmodule

@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a streaming concatenation on the left side of an assignment drives its operands, << in reverse order of the slices"
+input_file: tests/fixtures/dataflow/streaming_target.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.swapped, top.hi, top.lo, top.left
+top.swapped
+  [3:0] comb assign @12:10 <- top.a[7:4]
+  [7:4] comb assign @12:10 <- top.a[3:0]
+top.hi
+  [2:0] comb always_comb @13:3 <- top.a[4:2]
+  [4:3] comb always_comb @13:3 <- top.a[1:0]
+top.lo
+  comb always_comb @13:3 <- top.a[7:5]
+top.left
+  comb always_comb @13:3 <- top.a[7:4]
+-- cones --
+fan-out of top.a: top.swapped, top.hi, top.lo, top.left
+fan-in of top.swapped: top.a
+fan-in of top.hi: top.a
+fan-in of top.lo: top.a
+fan-in of top.left: top.a

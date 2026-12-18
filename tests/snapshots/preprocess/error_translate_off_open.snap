@@ -1,0 +1,11 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a translate_off comment with no translate_on skips the rest of the file and is reported
+input_file: tests/fixtures/preprocess/error_translate_off_open.sv
+---
+== diagnostics ==
+E-TRANSLATE-OFF 9:1 translate_off without a matching translate_on; the rest of the file is skipped
+== output ==
+module m (input logic a, output logic y);
+  assign y = a;
+endmodule

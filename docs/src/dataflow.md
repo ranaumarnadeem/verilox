@@ -16,6 +16,8 @@ signals had before the process ran.
   with `always_latch`); in a clocked process it is the register's enable.
 - Constant conditions from parameters are folded, so branches a
   configuration turns off do not show up as dependencies.
+- A variable declared with a value, `logic [3:0] k = 4'h5;`, gets it from
+  an `initial` driver, as from an `initial` block.
 - Loops are unrolled: `for`, `while` and `do`-`while` when constants set in
   the same procedure decide how often they run, also when a signal can end
   them early; `repeat` with a constant count; `foreach` over an array of
@@ -23,8 +25,15 @@ signals had before the process ran.
   reads, with a warning (`W-LOOP-UNROLL`).
 - `break`, `continue` and `disable` of an enclosing block guard the
   statements they skip.
+- A task, a void function or a function with output arguments is followed
+  where it is called: it drives its outputs and the signals it assigns by
+  name. A call that cannot be followed, such as of a recursive task, a task
+  of an interface or one with delays, is reported (`W-UNFOLLOWED`).
+- A call of any other function keeps its name, `f(a, b)`. The signals it
+  reads by name stand after its arguments.
 - A combinational write at a run-time index changes every element the index
-  can name, each when the index has its value.
+  can name, each when the index has its value. Bits past the end of the
+  vector, element or member it selects from are not written.
 - A `case` is complete when its labels cover every selector value, or when
   it is `unique`, `priority` or marked `(* full_case *)`.
 
@@ -74,5 +83,6 @@ sequential.
 | `W-LATCH-INFERRED` | combinational logic keeps a value on some path |
 | `W-COMB-LOOP` | a combinational path from a bit back to itself |
 | `W-LOOP-UNROLL` | a loop runs a number of times that is not known, or over 4096 times (256 when a signal can end it) |
+| `W-UNFOLLOWED` | a call or assignment target whose effect is not known, so what it assigns has no driver |
 | `W-UNDRIVEN` | a signal is read but never driven |
 | `N-UNUSED` | a signal is driven but never read |

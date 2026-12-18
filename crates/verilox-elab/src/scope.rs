@@ -26,7 +26,11 @@ pub(crate) enum Sym {
         node: SyntaxNode,
         frames: Vec<FrameId>,
     },
-    Task,
+    /// Task with the frames of the scope that declares it.
+    Task {
+        node: SyntaxNode,
+        frames: Vec<FrameId>,
+    },
     /// Net or variable; `id` is `None` for procedural locals.
     Signal {
         ty: Ty,
@@ -63,6 +67,8 @@ pub(crate) struct Env {
     pub scope: Vec<String>,
     /// Prefix of typedef names declared here: `p::`, `top.`, or empty.
     pub type_prefix: String,
+    /// Prefix of the locals of an expanded function or task, or empty.
+    pub prefix: String,
 }
 
 impl Env {
@@ -84,8 +90,8 @@ impl Env {
     pub fn local_name(&self, name: &str) -> String {
         let local = |f: &&Frame| matches!(f.names.get(name), Some(Sym::Signal { id: None, .. }));
         match self.locals.iter().filter(local).count() {
-            0 | 1 => name.to_string(),
-            n => format!("{name}#{n}"),
+            0 | 1 => format!("{}{name}", self.prefix),
+            n => format!("{}{name}#{n}", self.prefix),
         }
     }
 }

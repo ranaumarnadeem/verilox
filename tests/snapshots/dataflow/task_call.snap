@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a task drives its output arguments and the signals it assigns by name, in comb and clocked processes"
+input_file: tests/fixtures/dataflow/task_call.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.r
+top.a
+  comb input
+  read by top.sum, top.both, top.r
+top.b
+  comb input
+  read by top.sum, top.both, top.twice
+top.sum
+  comb always_comb @29:3 <- (top.a + top.b)
+top.both
+  comb always_comb @29:3 <- (top.a ^ top.b)
+top.twice
+  comb always_comb @29:3 <- (top.b + top.b)
+top.r
+  register always_ff @35:3 <- (top.rst ? 8'd0 : top.a)
+-- registers --
+top.r: clock posedge top.clk, sync reset when top.rst to 8'd0, next top.a
+-- cones --
+fan-out of top.clk: top.r
+fan-out of top.rst: top.r
+fan-out of top.a: top.sum, top.both, top.r
+fan-out of top.b: top.sum, top.both, top.twice
+fan-in of top.sum: top.a, top.b
+fan-in of top.both: top.a, top.b
+fan-in of top.twice: top.b
+fan-in of top.r: top.rst, top.a

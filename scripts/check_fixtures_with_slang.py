@@ -18,6 +18,17 @@ from pathlib import Path
 
 from pyslang.driver import Driver
 
+# The translate_off comment forms yosys-slang enables by default, which
+# verilox skips the same way.
+TRANSLATE_OFF = [
+    "pragma,synthesis_off,synthesis_on",
+    "pragma,translate_off,translate_on",
+    "synopsys,synthesis_off,synthesis_on",
+    "synopsys,translate_off,translate_on",
+    "synthesis,translate_off,translate_on",
+    "xilinx,translate_off,translate_on",
+]
+
 # Errors that are verilox policy, not language errors: slang accepts these.
 VERILOX_ONLY_ERRORS = {
     "E-VERIF-SKIP",
@@ -53,6 +64,8 @@ def header(src: str) -> dict:
 
 def slang_ok(path: Path, h: dict) -> bool:
     args = ["slang", str(path), "--std=1800-2023"]
+    for f in TRANSLATE_OFF:
+        args += ["--translate-off-format", f]
     for inc in h["include"]:
         args += ["-I", str(path.parent / inc)]
     for lib in h["library"]:

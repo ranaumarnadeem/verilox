@@ -33,6 +33,17 @@ import pyslang
 import pyslang.ast as ast
 from pyslang.driver import Driver
 
+# The translate_off comment forms yosys-slang enables by default, which
+# verilox skips the same way.
+TRANSLATE_OFF = [
+    "pragma,synthesis_off,synthesis_on",
+    "pragma,translate_off,translate_on",
+    "synopsys,synthesis_off,synthesis_on",
+    "synopsys,translate_off,translate_on",
+    "synthesis,translate_off,translate_on",
+    "xilinx,translate_off,translate_on",
+]
+
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "elab"
 OUT = ROOT / "tests" / "reference" / "elab"
@@ -62,6 +73,8 @@ def header(src: str) -> dict:
 
 def compile_fixture(path: Path, h: dict):
     args = ["slang", str(path), "--std=1800-2023"]
+    for f in TRANSLATE_OFF:
+        args += ["--translate-off-format", f]
     for inc in h["include"]:
         args += ["-I", str(path.parent / inc)]
     for lib in h["library"]:

@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a select whose index is a call on a signal stays a run-time select, though the call has a value when the signal is unknown"
+input_file: tests/fixtures/dataflow/select_call_index.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.op
+  comb input
+  read by top.y
+top.rdy
+  comb input
+  read by top.y
+top.y
+  comb assign @13:10 <- top.rdy[group(top.op)]
+-- cones --
+fan-out of top.op: top.y
+fan-out of top.rdy: top.y
+fan-in of top.y: top.op, top.rdy

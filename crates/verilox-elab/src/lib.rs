@@ -6,9 +6,11 @@ mod check;
 mod dump;
 mod elab;
 mod eval;
+mod inline;
 pub mod ir;
 mod list;
 mod lower;
+mod range;
 mod scope;
 mod ty;
 mod unroll;
@@ -17,6 +19,7 @@ use std::fmt;
 use std::ops::{Index, IndexMut};
 
 use la_arena::{Arena, Idx, RawIdx};
+use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
 use verilox_span::Span;
@@ -301,6 +304,8 @@ pub struct Instance {
     /// Modports of an interface.
     pub modports: List<Modport>,
     pub(crate) items: List<Item>,
+    /// Values input ports have when they are not connected (LRM 23.2.2.4).
+    pub(crate) port_defaults: List<(String, LogicVec)>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// The functions the processes call, each lowered once.
@@ -336,12 +341,18 @@ impl Instance {
             signals: List::default(),
             modports: List::default(),
             items: List::default(),
+            port_defaults: List::default(),
             processes: Vec::new(),
             functions: Vec::new(),
             connections: Vec::new(),
             module: None,
             span,
         }
+    }
+
+    pub(crate) fn default_of(&self, port: &str) -> Option<&LogicVec> {
+        let mut defaults = self.port_defaults.iter();
+        defaults.find(|(name, _)| name == port).map(|(_, v)| v)
     }
 
     /// The signal named `name`, relative to the instance.
@@ -454,10 +465,13 @@ pub fn elaborate(lib: &Library, options: &Options) -> Design {
 /// Items that sibling crates use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
+    use verilox_const::LogicVec;
     use verilox_hir::Library;
 
     use crate::{Design, InstanceId, Options};
 
+    pub use crate::lower::supply;
+    pub use crate::range::Range;
     pub use crate::Item;
 
     /// [`elaborate`](crate::elaborate) without copying equal instances.
@@ -468,6 +482,11 @@ pub mod internal {
     /// Position of an instance in [`Design::instances`].
     pub fn position(id: InstanceId) -> usize {
         id.slot()
+    }
+
+    /// The value an input port has when it is not connected.
+    pub fn port_default<'a>(inst: &'a crate::Instance, port: &str) -> Option<&'a LogicVec> {
+        inst.default_of(port)
     }
 
     /// Items of the body of `inst`, generate blocks unrolled.

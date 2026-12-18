@@ -10,7 +10,10 @@ design back out exactly as written, normalized or as RTLIL for Yosys.
 It works in stages, each usable on its own:
 
 1. **Preprocess**: macros, includes and conditional compilation, with a
-   source map from every token back to where it came from.
+   source map from every token back to where it came from. Text between
+   `// synthesis translate_off` and `translate_on` comments is skipped, in
+   the forms slang accepts by default (`synthesis`, `synopsys`, `pragma`,
+   `xilinx`).
 2. **Parse**: a lossless syntax tree; printing it gives back the file byte
    for byte, comments and errors included.
 3. **Elaborate**: parameters resolved, generate blocks unrolled, one

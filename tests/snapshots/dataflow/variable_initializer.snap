@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a variable declared with a value gets it once, at the start; one nothing else drives keeps it"
+input_file: tests/fixtures/dataflow/variable_initializer.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.a
+  comb input
+  read by top.y, top.q
+top.y
+  comb assign @12:10 <- (top.a ^ top.k)
+top.z
+  comb assign @13:10 <- top.q
+top.w
+  initial initial @5:95 <- 1'b1
+  register always_ff @8:3 <- ~top.w
+  read by top.w
+top.k
+  initial initial @6:15 <- 4'b101
+  read by top.y
+top.q
+  initial initial @7:15 <- 4'b1001
+  register always_ff @8:3 <- (top.q + top.a)
+  read by top.z, top.q
+-- registers --
+top.w: clock posedge top.clk, next ~top.w
+top.q: clock posedge top.clk, next (top.q + top.a)
+-- cones --
+fan-out of top.clk: top.w, top.q
+fan-out of top.a: top.y, top.q
+fan-in of top.y: top.a, top.k
+fan-in of top.z: top.q
+fan-in of top.w: top.w

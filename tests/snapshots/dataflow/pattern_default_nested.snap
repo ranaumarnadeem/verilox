@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a default item fills every element of a two-dimensional array and each member of its structs, in a reset and from a signal"
+input_file: tests/fixtures/dataflow/pattern_default_nested.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.q, event control
+top.a
+  comb input
+  read by top.n
+top.y
+  comb assign @13:10 <- top.q[8:6]
+top.z
+  comb assign @14:10 <- top.n[5:3]
+top.q
+  register always_ff @10:3 <- (!top.rst_n ? 12'd0 : top.n)
+  read by top.y
+top.n
+  comb assign @9:10 <- replicate2(replicate2({top.a[0], top.a[1:0]}))
+  read by top.z, top.q
+-- registers --
+top.q: clock posedge top.clk, async reset when !top.rst_n to 12'd0, next top.n
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.rst_n: top.q
+fan-out of top.a: top.z, top.q
+fan-in of top.y: top.q
+fan-in of top.z: top.a

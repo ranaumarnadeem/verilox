@@ -12,8 +12,10 @@ use verilox_hir::internal as ast;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::check::Res;
-use crate::elab::{fit, to_f64, truth, Elab};
-use crate::lower::{flatten, total_width, Picked};
+use crate::elab::{fit, to_f64, truth, values_match, Elab};
+use crate::inline::{body_items, Actual, Formal};
+use crate::ir::CaseKind;
+use crate::lower::{case_kind, flatten, is_dollar, total_width, Picked};
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{dim_size, Base, Member, Ty, Value};
 use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
@@ -537,6 +539,14 @@ impl Elab<'_> {
                     x()
                 }
             },
+            IncDecExpr if is_prefix(e) => match sub.first() {
+                Some(s) => {
+                    let own = self.shape(env, s);
+                    let v = self.eval_at(env, s, own);
+                    to_shape(&stepped(&v, e), shape)
+                }
+                None => x(),
+            },
             ParenExpr | IncDecExpr => match sub.first() {
                 Some(s) => self.eval_at(env, s, shape),
                 None => x(),
@@ -660,37 +670,94 @@ impl Elab<'_> {
                 None => x(),
             },
             InsideExpr => {
-                let Some(a) = sub.first() else { return x() };
-                let Value::Logic(va) = self.eval_self(env, a) else {
+                let Some((a, set)) = sub.split_first() else {
                     return x();
                 };
+                if self.eval_nonintegral(env, a).is_some() {
+                    return x();
+                }
+                let common = self.common_shape(env, &sub);
+                let va = self.eval_at(env, a, common);
                 let mut result = Some(false);
-                for item in &sub[1..] {
-                    let hit = if item.kind() == RangeExpr {
-                        let r = ast::exprs(item);
-                        match (r.first(), r.get(1)) {
-                            (Some(lo), Some(hi)) => {
-                                match (self.eval_self(env, lo), self.eval_self(env, hi)) {
-                                    (Value::Logic(lo), Value::Logic(hi)) => {
-                                        and3(va.ge(&lo).to_bool(), va.le(&hi).to_bool())
-                                    }
-                                    _ => None,
-                                }
-                            }
-                            _ => None,
-                        }
-                    } else {
-                        match self.eval_self(env, item) {
-                            Value::Logic(v) => va.wildcard_eq(&v).to_bool(),
-                            _ => None,
-                        }
-                    };
+                for item in set {
+                    let hit = self.is_member(env, &va, item, common);
                     result = or3(result, hit);
                 }
                 to_shape(&bool_vec(result), shape)
             }
             _ => x(),
         }
+    }
+
+    /// The width and signedness at which a value is compared with the items of
+    /// a set or a `case`: the widest, signed when all are (LRM 11.4.13, 12.5).
+    pub(crate) fn common_shape(&mut self, env: &Env, operands: &[SyntaxNode]) -> Shape {
+        let mut common: Option<Shape> = None;
+        for x in operands {
+            let parts = match x.kind() {
+                SyntaxKind::RangeExpr => ast::exprs(x),
+                _ => vec![x.clone()],
+            };
+            for p in parts.iter().filter(|p| !is_dollar(p)) {
+                let s = self.shape(env, p);
+                common = Some(common.map_or(s, |c| Shape {
+                    width: c.width.max(s.width),
+                    signed: c.signed && s.signed,
+                }));
+            }
+        }
+        common.unwrap_or(BIT)
+    }
+
+    /// Whether `value` matches an item of a set: a value, where x and z match
+    /// anything, or a range.
+    fn is_member(
+        &mut self,
+        env: &Env,
+        value: &LogicVec,
+        item: &SyntaxNode,
+        common: Shape,
+    ) -> Option<bool> {
+        if item.kind() != SyntaxKind::RangeExpr {
+            let v = self.eval_at(env, item, common);
+            return value.wildcard_eq(&v).to_bool();
+        }
+        let bounds = ast::exprs(item);
+        let mut side = |bound: Option<&SyntaxNode>, low: bool| {
+            let bound = bound?;
+            if is_dollar(bound) {
+                return Some(true);
+            }
+            let v = self.eval_at(env, bound, common);
+            let holds = if low { value.ge(&v) } else { value.le(&v) };
+            holds.to_bool()
+        };
+        let low = side(bounds.first(), true);
+        and3(low, side(bounds.get(1), false))
+    }
+
+    /// Whether the value of a `case` matches a label (LRM 12.5.1, 12.5.4).
+    fn label_matches(
+        &mut self,
+        env: &Env,
+        value: &LogicVec,
+        label: &SyntaxNode,
+        kind: CaseKind,
+        common: Shape,
+    ) -> bool {
+        if kind == CaseKind::Inside {
+            return self.is_member(env, value, label, common) == Some(true);
+        }
+        let label = self.eval_at(env, label, common);
+        let any = |b: Bit| match kind {
+            CaseKind::Casez => b == Bit::Z,
+            CaseKind::Casex => matches!(b, Bit::X | Bit::Z),
+            _ => false,
+        };
+        (0..common.width).all(|i| {
+            let (a, b) = (value.get(i), label.get(i));
+            a == b || any(a) || any(b)
+        })
     }
 
     fn eval_binary(
@@ -776,7 +843,7 @@ impl Elab<'_> {
         let base = sub.first()?;
         let ty = self.expr_ty(env, base);
         if ty.as_ref().is_some_and(|t| !t.unpacked.is_empty()) {
-            return None;
+            return self.element_bits(env, e);
         }
         let bs = self.shape(env, base);
         let bv = self.eval_at(env, base, bs);
@@ -925,7 +992,7 @@ impl Elab<'_> {
                 }
             }
             let fill = match &default {
-                Some(d) => self.eval_to(env, d, &elem),
+                Some(d) => self.eval_default(env, d, &elem),
                 None => {
                     crate::elab::convert(Value::Logic(LogicVec::xs(elem.width().max(1))), &elem)
                 }
@@ -944,12 +1011,17 @@ impl Elab<'_> {
                 let by_name = keyed.iter().find(|(key, _)| {
                     key.kind() == NameExpr && ast::path_segments(key).as_slice() == [m.name.clone()]
                 });
-                let src = by_name
+                let value = match by_name
                     .map(|(_, v)| v.clone())
                     .or_else(|| positional.get(k).cloned())
-                    .or_else(|| default.clone());
-                let Some(src) = src else { continue };
-                if let Value::Logic(bits) = self.eval_to(env, &src, &m.ty) {
+                {
+                    Some(src) => self.eval_to(env, &src, &m.ty),
+                    None => match &default {
+                        Some(d) => self.eval_default(env, d, &m.ty),
+                        None => continue,
+                    },
+                };
+                if let Some(bits) = flatten(&value) {
                     put_bits(&mut out, m.offset, &bits);
                 }
             }
@@ -978,15 +1050,68 @@ impl Elab<'_> {
                     .iter()
                     .find(|(i, _)| *i == idx)
                     .map(|(_, x)| x.clone())
-                    .or_else(|| positional.get(k as usize).cloned())
-                    .or_else(|| default.clone());
-                let Some(src) = src else { continue };
-                if let Value::Logic(bits) = self.eval_to(env, &src, &elem) {
+                    .or_else(|| positional.get(k as usize).cloned());
+                let value = match (src, &default) {
+                    (Some(src), _) => self.eval_to(env, &src, &elem),
+                    (None, Some(d)) => self.eval_default(env, d, &elem),
+                    (None, None) => continue,
+                };
+                if let Value::Logic(bits) = value {
                     put_bits(&mut out, (n - 1 - k) * ew, &bits);
                 }
             }
         }
         Value::Logic(fit(&out, ty))
+    }
+
+    /// LRM 10.9.1, 10.9.2: a `default:` value applies to each element of an
+    /// unpacked array and each member of a structure, down to a type it
+    /// matches or one that is neither, as slang reads it.
+    pub(crate) fn eval_default(&mut self, env: &Env, d: &SyntaxNode, ty: &Ty) -> Value {
+        if !is_aggregate(ty) || self.expr_ty(env, d).is_some_and(|t| same_type(&t, ty)) {
+            return self.eval_to(env, d, ty);
+        }
+        let elem = select_elem(ty);
+        if let Some(&dim) = ty.unpacked.first() {
+            let one = self.eval_default(env, d, &elem);
+            let n = (dim_size(dim) as usize).min(1 << 16);
+            return Value::Array(vec![one; n]);
+        }
+        let mut out = LogicVec::xs(ty.width().max(1));
+        if let Some(&dim) = ty.packed.first() {
+            if let Some(bits) = flatten(&self.eval_default(env, d, &elem)) {
+                for k in 0..dim_size(dim) {
+                    put_bits(&mut out, k.saturating_mul(bits.width()), &bits);
+                }
+            }
+        } else {
+            for m in &ty.members {
+                if let Some(bits) = flatten(&self.eval_default(env, d, &m.ty)) {
+                    put_bits(&mut out, m.offset, &bits);
+                }
+            }
+        }
+        Value::Logic(fit(&out, ty))
+    }
+
+    /// The bits of a member of a struct, or of an element of one that is an
+    /// array.
+    fn element_bits(&mut self, env: &Env, e: &SyntaxNode) -> Option<LogicVec> {
+        match e.kind() {
+            SyntaxKind::MemberExpr => self.member_value(env, e),
+            SyntaxKind::SelectExpr => {
+                let sub = ast::exprs(e);
+                let ty = self.expr_ty(env, sub.first()?)?;
+                let all = self.element_bits(env, sub.first()?)?;
+                match self.pick(env, e, &sub, &ty)? {
+                    Picked::Fixed { lsb, width, .. } => {
+                        Some(all.part_select(Some(i64::from(lsb)), width))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     fn member_value(&mut self, env: &Env, e: &SyntaxNode) -> Option<LogicVec> {
@@ -996,7 +1121,17 @@ impl Elab<'_> {
         let m = ty.members.iter().find(|m| m.name == name)?.clone();
         let bs = self.shape(env, &base);
         let v = self.eval_at(env, &base, bs);
-        Some(v.part_select(Some(i64::from(m.offset)), m.ty.width()))
+        Some(v.part_select(Some(i64::from(m.offset)), total_width(&m.ty)))
+    }
+
+    /// Looks up the name of a called function or task. In its own body the
+    /// name of a function is also the variable with its result.
+    pub(crate) fn lookup_subroutine(&mut self, env: &Env, name: &SyntaxNode) -> Option<Sym> {
+        let outside = Env {
+            frames: env.frames.clone(),
+            ..Env::default()
+        };
+        self.lookup_expr(&outside, name)
     }
 
     /// Looks up a `NameExpr`, plain or package-scoped.
@@ -1064,6 +1199,13 @@ impl Elab<'_> {
             SyntaxKind::ParenExpr => {
                 let inner = ast::exprs(e).into_iter().next()?;
                 self.expr_ty(env, &inner)
+            }
+            SyntaxKind::CallExpr => {
+                let (f, frames) = self.call_target(env, e)?;
+                Some(self.function_return_ty(&frames, &f))
+            }
+            SyntaxKind::ConcatExpr | SyntaxKind::ReplicationExpr => {
+                Some(Ty::logic(self.shape(env, e).width, false))
             }
             _ => None,
         }
@@ -1224,39 +1366,10 @@ impl Elab<'_> {
         e: &SyntaxNode,
     ) -> Option<(SyntaxNode, Vec<FrameId>)> {
         let callee = ast::child(e, SyntaxKind::NameExpr)?;
-        match self.lookup_expr(env, &callee)? {
+        match self.lookup_subroutine(env, &callee)? {
             Sym::Func { node, frames } => Some((node, frames)),
             _ => None,
         }
-    }
-
-    /// The arguments of a function declaration, from an ANSI argument list
-    /// or from argument declarations in the body.
-    pub(crate) fn function_formals(&mut self, def_env: &Env, f: &SyntaxNode) -> Vec<(String, Ty)> {
-        let mut formals: Vec<(String, Ty)> = Vec::new();
-        if let Some(list) = ast::child(f, SyntaxKind::TfPortList) {
-            let mut prev = Ty::logic(1, false);
-            for port in ast::children(&list, SyntaxKind::TfPort) {
-                if let Some(dt) = ast::child(&port, SyntaxKind::DataType) {
-                    prev = self.resolve_type(def_env, &dt);
-                }
-                if let Some(n) = ast::name_of(&port) {
-                    formals.push((n, prev.clone()));
-                }
-            }
-        }
-        for decl in ast::children(f, SyntaxKind::PortDecl) {
-            let ty = match ast::child(&decl, SyntaxKind::DataType) {
-                Some(dt) => self.resolve_type(def_env, &dt),
-                None => Ty::logic(1, false),
-            };
-            for d in ast::children(&decl, SyntaxKind::Declarator) {
-                if let Some(n) = ast::name_of(&d) {
-                    formals.push((n, ty.clone()));
-                }
-            }
-        }
-        formals
     }
 
     pub(crate) fn function_return_ty(&mut self, frames: &[FrameId], f: &SyntaxNode) -> Ty {
@@ -1274,6 +1387,16 @@ impl Elab<'_> {
     fn call_function(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
         let (f, frames) = self.call_target(env, e)?;
         let fname = ast::name_of(&f)?;
+        if self.reads.len() >= CONST_CALL_DEPTH {
+            self.steps_left = Some(0);
+            if !std::mem::replace(&mut self.too_deep, true) {
+                let message = format!(
+                    "constant function '{fname}' is called more than {CONST_CALL_DEPTH} levels deep"
+                );
+                self.diag(Code::ElabLimit, self.lib.span(e), message);
+            }
+            return None;
+        }
         self.reads.push(Reads {
             frames: frames.clone(),
             names: HashMap::new(),
@@ -1339,22 +1462,14 @@ impl Elab<'_> {
             frames,
             ..Env::default()
         };
-        let formals = self.function_formals(&def_env, f);
-        let args: Vec<SyntaxNode> = ast::child(e, SyntaxKind::ArgList)
-            .map(|l| l.children().collect())
-            .unwrap_or_default();
+        let formals = self.formals(&def_env, f);
+        let actuals = self.actuals(&formals, e);
         let mut frame = Frame::default();
         let mut values = Vec::with_capacity(formals.len());
-        for (i, (name, ty)) in formals.iter().enumerate() {
-            let arg = args
-                .iter()
-                .find(|a| {
-                    a.kind() == SyntaxKind::NamedArg
-                        && ast::name_of(a).as_deref() == Some(name.as_str())
-                })
-                .or_else(|| args.get(i).filter(|a| a.kind() == SyntaxKind::OrderedArg));
-            let value = match arg.and_then(|a| ast::exprs(a).into_iter().next()) {
-                Some(x) => self.eval_to(env, &x, ty),
+        for (Formal { name, ty, .. }, actual) in formals.iter().zip(&actuals) {
+            let value = match actual {
+                Some(Actual::Given(x)) => self.eval_to(env, x, ty),
+                Some(Actual::Default(x)) => self.eval_to(&def_env, x, ty),
                 None => Value::Logic(LogicVec::xs(ty.width().max(1))),
             };
             values.push(value.clone());
@@ -1400,20 +1515,8 @@ impl Elab<'_> {
         if outermost {
             self.steps_left = Some(LOOP_BUDGET);
         }
-        let body: Vec<SyntaxNode> = f
-            .children()
-            .filter(|c| {
-                !matches!(
-                    c.kind(),
-                    SyntaxKind::DataType
-                        | SyntaxKind::Name
-                        | SyntaxKind::TfPortList
-                        | SyntaxKind::PortDecl
-                        | SyntaxKind::EndLabel
-                        | SyntaxKind::Attribute
-                )
-            })
-            .collect();
+        let body = body_items(f);
+        let saved_ret = self.fn_result.replace(ret_ty.clone());
         let mut ret = None;
         for stmt in &body {
             match self.exec(&mut fenv, stmt) {
@@ -1425,6 +1528,7 @@ impl Elab<'_> {
                 Flow::Break | Flow::Continue => break,
             }
         }
+        self.fn_result = saved_ret;
         let exhausted = self.steps_left == Some(0);
         if outermost {
             self.steps_left = None;
@@ -1460,6 +1564,9 @@ impl Elab<'_> {
     }
 
     fn step_limit(&mut self, fname: &str, span: Option<verilox_span::Span>) {
+        if std::mem::take(&mut self.too_deep) {
+            return;
+        }
         self.diag(
             Code::ElabLimit,
             span,
@@ -1475,7 +1582,12 @@ impl Elab<'_> {
                 let name = ast::path_segments(target).pop()?;
                 let (_, ty) = local(env, &name)?;
                 let ty = Ty::clone(ty);
-                Some(ConstPlace { name, lsb: 0, ty })
+                Some(ConstPlace {
+                    name,
+                    lsb: 0,
+                    ty,
+                    part: None,
+                })
             }
             SyntaxKind::ParenExpr => {
                 let inner = ast::exprs(target).into_iter().next()?;
@@ -1493,10 +1605,25 @@ impl Elab<'_> {
             SyntaxKind::SelectExpr => {
                 let sub = ast::exprs(target);
                 let mut place = self.const_place(env, sub.first()?)?;
+                if place.part.is_some() {
+                    return None;
+                }
                 match self.pick(env, target, &sub, &place.ty)? {
                     Picked::Fixed { lsb, ty, .. } => {
                         place.lsb = place.lsb.checked_add(lsb)?;
                         place.ty = ty;
+                        Some(place)
+                    }
+                    Picked::Partly {
+                        lsb,
+                        width,
+                        below,
+                        ty,
+                        ..
+                    } => {
+                        place.lsb = place.lsb.checked_add(lsb)?;
+                        place.ty = ty;
+                        place.part = Some((below, width));
                         Some(place)
                     }
                     _ => None,
@@ -1548,13 +1675,20 @@ impl Elab<'_> {
             flatten(&self.eval_to(env, rhs, &place.ty))
         } else {
             read_place(env, &place).map(|old| {
-                let old = old.with_signed(place.ty.signed);
-                let shape = Shape {
-                    width: old.width().max(1),
-                    signed: place.ty.signed,
+                let own = self.shape(env, rhs);
+                let shift = matches!(op, ShlEq | ShrEq | AShlEq | AShrEq);
+                let (old, shape) = if shift {
+                    (old.with_signed(place.ty.signed), own)
+                } else {
+                    let shape = Shape {
+                        width: old.width().max(own.width).max(1),
+                        signed: place.ty.signed && own.signed,
+                    };
+                    let old = old.with_signed(shape.signed).resize(shape.width);
+                    (old, shape)
                 };
                 let r = self.eval_at(env, rhs, shape);
-                match op {
+                let new = match op {
                     PlusEq => old.add(&r),
                     MinusEq => old.sub(&r),
                     StarEq => old.mul(&r),
@@ -1567,7 +1701,8 @@ impl Elab<'_> {
                     ShrEq => old.shr(&r),
                     AShlEq => old.ashl(&r),
                     _ => old.ashr(&r),
-                }
+                };
+                new.part_select(Some(0), total_width(&place.ty))
             })
         };
         if let Some(bits) = value {
@@ -1585,13 +1720,7 @@ impl Elab<'_> {
         let Some(v) = read_place(env, &place) else {
             return;
         };
-        let one = LogicVec::from_u64(v.width(), 1, v.is_signed());
-        let new = if ast::has_token(e, SyntaxKind::PlusPlus) {
-            v.add(&one)
-        } else {
-            v.sub(&one)
-        };
-        write_place(env, &place, &new);
+        write_place(env, &place, &stepped(&v, e));
     }
 
     /// Runs a step expression such as `i++` or `i = i + 1` on `env`'s
@@ -1720,12 +1849,13 @@ impl Elab<'_> {
                 self.run_effects(env, s);
                 Flow::Next
             }
-            ReturnStmt => Flow::Return(
-                ast::exprs(s)
-                    .into_iter()
-                    .next()
-                    .map(|e| self.eval_self(env, &e)),
-            ),
+            ReturnStmt => {
+                let value = ast::exprs(s).into_iter().next();
+                Flow::Return(value.map(|e| match self.fn_result.clone() {
+                    Some(ty) => self.eval_to(env, &e, &ty),
+                    None => self.eval_self(env, &e),
+                }))
+            }
             BreakStmt => Flow::Break,
             ContinueStmt => Flow::Continue,
             IfStmt => {
@@ -1745,7 +1875,13 @@ impl Elab<'_> {
                 let Some(sel) = ast::exprs(s).into_iter().next() else {
                     return Flow::Next;
                 };
-                let sv = self.eval_cond(env, &sel);
+                let kind = case_kind(s);
+                let labels = ast::children(s, CaseItem).flat_map(|i| ast::exprs(&i));
+                let operands: Vec<SyntaxNode> = [sel.clone()].into_iter().chain(labels).collect();
+                let common = self.common_shape(env, &operands);
+                let other = self.eval_nonintegral(env, &sel);
+                let value = self.eval_at(env, &sel, common);
+                self.run_effects(env, &sel);
                 let mut default = None;
                 for item in ast::children(s, CaseItem) {
                     let stmt = item
@@ -1756,17 +1892,10 @@ impl Elab<'_> {
                         default = stmt;
                         continue;
                     }
-                    let mut hit = false;
-                    for l in ast::exprs(&item) {
-                        let lv = self.eval_self(env, &l);
-                        if let (Value::Logic(a), Value::Logic(b)) = (&sv, &lv) {
-                            let w = a.width().max(b.width());
-                            if a.resize(w).case_eq(&b.resize(w)).to_bool() == Some(true) {
-                                hit = true;
-                                break;
-                            }
-                        }
-                    }
+                    let hit = ast::exprs(&item).iter().any(|l| match &other {
+                        Some(v) => values_match(v, &self.eval_self(env, l)),
+                        None => self.label_matches(env, &value, l, kind, common),
+                    });
                     if hit {
                         return stmt.map_or(Flow::Next, |st| self.exec(env, &st));
                     }
@@ -2012,19 +2141,23 @@ impl Elab<'_> {
                 if let Some(name) = ast::name_of(&d) {
                     members.push(Member {
                         name,
-                        ty: ty.clone(),
+                        ty: self.with_unpacked(env, &d, ty.clone()),
                         offset: 0,
                     });
                 }
             }
         }
         let width = if union {
-            members.iter().map(|m| m.ty.width()).max().unwrap_or(0)
+            members
+                .iter()
+                .map(|m| total_width(&m.ty))
+                .max()
+                .unwrap_or(0)
         } else {
             let mut offset = 0u32;
             for m in members.iter_mut().rev() {
                 m.offset = offset;
-                offset = offset.saturating_add(m.ty.width());
+                offset = offset.saturating_add(total_width(&m.ty));
             }
             offset
         };
@@ -2111,14 +2244,34 @@ impl Elab<'_> {
     }
 }
 
-/// Element type selected by one index: the next unpacked dimension, or the
-/// next packed one.
+/// Whether an increment or decrement gives the value after it: `++i`.
+pub(crate) fn is_prefix(e: &SyntaxNode) -> bool {
+    e.children_with_tokens()
+        .find(|c| !c.kind().is_trivia())
+        .is_some_and(|c| matches!(c.kind(), SyntaxKind::PlusPlus | SyntaxKind::MinusMinus))
+}
+
+/// `v` after the increment or decrement `e`.
+fn stepped(v: &LogicVec, e: &SyntaxNode) -> LogicVec {
+    let one = LogicVec::from_u64(v.width(), 1, v.is_signed());
+    match ast::has_token(e, SyntaxKind::PlusPlus) {
+        true => v.add(&one),
+        false => v.sub(&one),
+    }
+}
+
+/// Most constant function calls inside each other. Each takes up to 14 KB of
+/// stack in a release build.
+const CONST_CALL_DEPTH: usize = 64;
+
 /// Bits of a variable of a constant function: those of a value of type `ty`
-/// from bit `lsb` of the variable.
+/// from bit `lsb` of the variable. With a `part`, only that many bits from
+/// that one on are in the variable, and `lsb` is where they start.
 struct ConstPlace {
     name: String,
     lsb: u32,
     ty: Ty,
+    part: Option<(u32, u32)>,
 }
 
 /// Most elements of an array in a constant function: each read copies it.
@@ -2191,13 +2344,28 @@ fn store(value: &mut Value, ty: &Ty, lsb: u32, bits: &LogicVec) {
 
 fn read_place(env: &Env, place: &ConstPlace) -> Option<LogicVec> {
     let (value, ty) = local(env, &place.name)?;
-    load(value, ty, place.lsb, total_width(&place.ty))
+    let width = total_width(&place.ty);
+    let Some((below, part)) = place.part else {
+        return load(value, ty, place.lsb, width);
+    };
+    let found = load(value, ty, place.lsb, part)?;
+    let mut all = LogicVec::xs(width);
+    for k in 0..part {
+        all.set(below.saturating_add(k), found.get(k));
+    }
+    Some(all)
 }
 
 fn write_place(env: &mut Env, place: &ConstPlace, bits: &LogicVec) {
     for f in env.locals.iter_mut().rev() {
         if let Some(Sym::Const { value, ty }) = f.names.get_mut(&place.name) {
-            store(value, ty, place.lsb, bits);
+            match place.part {
+                Some((below, width)) => {
+                    let bits = bits.part_select(Some(i64::from(below)), width);
+                    store(value, ty, place.lsb, &bits);
+                }
+                None => store(value, ty, place.lsb, bits),
+            }
             return;
         }
     }
@@ -2216,6 +2384,22 @@ fn unflatten(bits: &LogicVec, ty: &Ty) -> Value {
         unflatten(&bits.part_select(Some(at), width), &elem)
     };
     Value::Array((0..count).map(item).collect())
+}
+
+/// Element type selected by one index: the next unpacked dimension, or the
+/// next packed one.
+/// An unpacked array, a structure or a packed array of structures.
+pub(crate) fn is_aggregate(t: &Ty) -> bool {
+    !t.unpacked.is_empty() || (t.base == Base::Struct && !t.members.is_empty())
+}
+
+pub(crate) fn same_type(a: &Ty, b: &Ty) -> bool {
+    a.base == b.base
+        && a.signed == b.signed
+        && a.elem_width == b.elem_width
+        && a.packed == b.packed
+        && a.unpacked == b.unpacked
+        && a.members == b.members
 }
 
 pub(crate) fn select_elem(t: &Ty) -> Ty {

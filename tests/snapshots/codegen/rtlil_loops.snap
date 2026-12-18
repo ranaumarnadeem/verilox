@@ -19,42 +19,20 @@ module \top
   wire width 16 \m
   wire width 16 $1\m
   wire width 16 $2\m
-  wire width 64 $mul$3_Y
-  wire width 64 $add$4_Y
-  wire width 16 $5\m
+  wire width 16 $3\m
   wire width 16 $0\m
   wire width 32 $local\i
+  wire width 4 $xor$5_Y
+  wire width 4 $xor$6_Y
   wire width 4 $xor$7_Y
   wire width 4 $xor$8_Y
-  wire width 4 $xor$9_Y
-  wire width 4 $xor$10_Y
+  wire $xor$9_Y
+  wire $xor$10_Y
   wire $xor$11_Y
   wire $xor$12_Y
-  wire $xor$13_Y
-  wire $xor$14_Y
   wire width 4 $0\y
   wire $0\p
-  cell $mul $mul$3
-    parameter \A_SIGNED 1
-    parameter \B_SIGNED 1
-    parameter \A_WIDTH 64
-    parameter \B_WIDTH 64
-    parameter \Y_WIDTH 64
-    connect \A { 62'00000000000000000000000000000000000000000000000000000000000000 \at }
-    connect \B 64'1111111111111111111111111111111111111111111111111111111111111100
-    connect \Y $mul$3_Y
-  end
-  cell $add $add$4
-    parameter \A_SIGNED 1
-    parameter \B_SIGNED 1
-    parameter \A_WIDTH 64
-    parameter \B_WIDTH 64
-    parameter \Y_WIDTH 64
-    connect \A $mul$3_Y
-    connect \B 64'0000000000000000000000000000000000000000000000000000000000001100
-    connect \Y $add$4_Y
-  end
-  cell $xor $xor$7
+  cell $xor $xor$5
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
     parameter \A_WIDTH 4
@@ -62,6 +40,26 @@ module \top
     parameter \Y_WIDTH 4
     connect \A 4'0000
     connect \B \m [15:12]
+    connect \Y $xor$5_Y
+  end
+  cell $xor $xor$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$5_Y
+    connect \B \m [11:8]
+    connect \Y $xor$6_Y
+  end
+  cell $xor $xor$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$6_Y
+    connect \B \m [7:4]
     connect \Y $xor$7_Y
   end
   cell $xor $xor$8
@@ -71,27 +69,27 @@ module \top
     parameter \B_WIDTH 4
     parameter \Y_WIDTH 4
     connect \A $xor$7_Y
-    connect \B \m [11:8]
+    connect \B \m [3:0]
     connect \Y $xor$8_Y
   end
   cell $xor $xor$9
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
-    parameter \A_WIDTH 4
-    parameter \B_WIDTH 4
-    parameter \Y_WIDTH 4
-    connect \A $xor$8_Y
-    connect \B \m [7:4]
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \d [3]
     connect \Y $xor$9_Y
   end
   cell $xor $xor$10
     parameter \A_SIGNED 0
     parameter \B_SIGNED 0
-    parameter \A_WIDTH 4
-    parameter \B_WIDTH 4
-    parameter \Y_WIDTH 4
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
     connect \A $xor$9_Y
-    connect \B \m [3:0]
+    connect \B \d [2]
     connect \Y $xor$10_Y
   end
   cell $xor $xor$11
@@ -100,8 +98,8 @@ module \top
     parameter \A_WIDTH 1
     parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
-    connect \A 1'0
-    connect \B \d [3]
+    connect \A $xor$10_Y
+    connect \B \d [1]
     connect \Y $xor$11_Y
   end
   cell $xor $xor$12
@@ -111,30 +109,10 @@ module \top
     parameter \B_WIDTH 1
     parameter \Y_WIDTH 1
     connect \A $xor$11_Y
-    connect \B \d [2]
+    connect \B \d [0]
     connect \Y $xor$12_Y
   end
-  cell $xor $xor$13
-    parameter \A_SIGNED 0
-    parameter \B_SIGNED 0
-    parameter \A_WIDTH 1
-    parameter \B_WIDTH 1
-    parameter \Y_WIDTH 1
-    connect \A $xor$12_Y
-    connect \B \d [1]
-    connect \Y $xor$13_Y
-  end
-  cell $xor $xor$14
-    parameter \A_SIGNED 0
-    parameter \B_SIGNED 0
-    parameter \A_WIDTH 1
-    parameter \B_WIDTH 1
-    parameter \Y_WIDTH 1
-    connect \A $xor$13_Y
-    connect \B \d [0]
-    connect \Y $xor$14_Y
-  end
-  process $proc$6
+  process $proc$4
     assign $1\m \m
     assign $0\m $1\m
     switch \rst
@@ -145,17 +123,17 @@ module \top
         assign $1\m $2\m
         switch \we
           case 1'1
-            assign $5\m \m
-            assign $2\m $5\m
-            switch $add$4_Y
-              case 64'0000000000000000000000000000000000000000000000000000000000000000
-                assign $5\m [3:0] \d
-              case 64'0000000000000000000000000000000000000000000000000000000000000100
-                assign $5\m [7:4] \d
-              case 64'0000000000000000000000000000000000000000000000000000000000001000
-                assign $5\m [11:8] \d
-              case 64'0000000000000000000000000000000000000000000000000000000000001100
-                assign $5\m [15:12] \d
+            assign $3\m \m
+            assign $2\m $3\m
+            switch \at
+              case 2'11
+                assign $3\m [3:0] \d
+              case 2'10
+                assign $3\m [7:4] \d
+              case 2'01
+                assign $3\m [11:8] \d
+              case 2'00
+                assign $3\m [15:12] \d
               case 
             end
           case 
@@ -164,9 +142,9 @@ module \top
     sync posedge \clk
       update \m $0\m
   end
-  process $proc$15
-    assign $0\y $xor$10_Y
-    assign $0\p $xor$14_Y
+  process $proc$13
+    assign $0\y $xor$8_Y
+    assign $0\p $xor$12_Y
     sync always
       update \y $0\y
       update \p $0\p

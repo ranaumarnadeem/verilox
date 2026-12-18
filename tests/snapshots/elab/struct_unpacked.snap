@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an array member of an unpacked struct takes the bits of all its elements
+input_file: tests/fixtures/elab/struct_unpacked.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam Width = 16
+  localparam Joined = 16'd4660
+-- specializations --
+top: 1

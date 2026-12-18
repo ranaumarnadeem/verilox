@@ -1,0 +1,33 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: bufif and notif gates drive their input while enabled and z otherwise
+input_file: tests/fixtures/dataflow/tristate_gate.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.b
+  comb input
+  read by top.y
+top.en
+  comb input
+  read by top.y, top.z
+top.y
+  comb assign @6:10 <- (top.en ? top.a : 1'bz)
+  comb assign @7:10 <- (top.en ? 1'bz : top.b)
+top.z
+  comb assign @8:10 <- (top.en ? ~top.a : 1'bz)
+-- tristate --
+top.y <- (top.en ? top.a : 1'bz)
+top.y <- (top.en ? 1'bz : top.b)
+top.z <- (top.en ? ~top.a : 1'bz)
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-out of top.b: top.y
+fan-out of top.en: top.y, top.z
+fan-in of top.y: top.a, top.b, top.en
+fan-in of top.z: top.a, top.en

@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: return and disable leave a task early; an output set on every path is no latch
+input_file: tests/fixtures/dataflow/task_return.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z, top.first
+top.y
+  comb always_comb @30:3 <- (!(top.a[0] || top.a[1]) ? top.a : (!top.a[0] ? 4'b10 : 4'b1))
+top.z
+  comb always_comb @30:3 <- (!(~top.a[0] || ~top.a[1]) ? ~top.a : (!~top.a[0] ? 4'b10 : 4'b1))
+top.first
+  comb always_comb @30:3 <- (!top.a[0] ? (top.a[1] ? 3'b1 : 3'b100) : 3'b0)
+-- cones --
+fan-out of top.a: top.y, top.z, top.first
+fan-in of top.y: top.a
+fan-in of top.z: top.a
+fan-in of top.first: top.a

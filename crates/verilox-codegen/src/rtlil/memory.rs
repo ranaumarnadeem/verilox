@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
 
+use verilox_const::LogicVec;
 use verilox_elab::ir::{Edge, Expr, ExprKind, Process, ProcessKind, Stmt};
 use verilox_elab::{Design, Direction, InstanceId, SignalId};
 
@@ -17,6 +18,8 @@ pub(super) struct Memory {
     /// The first dimension counts up, so that the word at the lowest index
     /// is in the highest bits of the flat array.
     ascending: bool,
+    /// The contents it starts with, laid out as in the flat array.
+    init: Option<LogicVec>,
 }
 
 impl Memory {
@@ -30,6 +33,20 @@ impl Memory {
         } else {
             (start, step)
         }
+    }
+
+    /// The contents it starts with, the word at address 0 in the lowest bits.
+    pub fn contents(&self) -> Option<Vec<LogicVec>> {
+        let flat = self.init.as_ref()?;
+        let word = |address: u32| {
+            let place = if self.ascending {
+                self.size - 1 - address
+            } else {
+                address
+            };
+            flat.part_select(Some(i64::from(place) * i64::from(self.word)), self.word)
+        };
+        Some((0..self.size).map(word).collect())
     }
 
     fn holds_word(&self, width: u32, stride: i64, bias: i64) -> bool {
@@ -66,6 +83,7 @@ pub(super) fn memories(
             word: s.ty.width().max(1),
             size,
             ascending: left < right,
+            init: None,
         };
         found.insert(SignalId::new(id, i), memory);
     }
@@ -80,9 +98,12 @@ pub(super) fn memories(
         for e in &p.events {
             uses.reject_all(&e.expr);
         }
+        if p.kind == ProcessKind::Initial && uses.initialize(&p.body) {
+            continue;
+        }
         uses.statement(&p.body, clocked(p));
         if matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
-            stmt_exprs(&p.body, &mut |e| uses.reject(e));
+            live_exprs(&p.body, &mut |e| uses.reject(e));
         }
     }
     for f in &inst.functions {
@@ -107,6 +128,41 @@ pub(super) fn memories(
     found
 }
 
+/// The truth of a condition that is a constant.
+fn constant(cond: &Expr) -> Option<bool> {
+    match &cond.kind {
+        ExprKind::Const(v) => v.to_bool(),
+        _ => None,
+    }
+}
+
+/// The expressions of `s` outside branches that a constant condition rules out.
+fn live_exprs(s: &Stmt, f: &mut impl FnMut(&Expr)) {
+    match s {
+        Stmt::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            cond.visit(f);
+            let taken = constant(cond);
+            if taken != Some(false) {
+                live_exprs(then_branch, f);
+            }
+            if let (Some(e), false) = (else_branch, taken == Some(true)) {
+                live_exprs(e, f);
+            }
+        }
+        Stmt::Block(v) => {
+            for s in v {
+                live_exprs(s, f);
+            }
+        }
+        _ => stmt_exprs(s, f),
+    }
+}
+
 fn clocked(p: &Process) -> bool {
     !matches!(p.kind, ProcessKind::Initial | ProcessKind::Final)
         && matches!(p.events.as_slice(), [e] if matches!(e.edge, Edge::Pos | Edge::Neg))
@@ -118,6 +174,29 @@ struct Uses {
 }
 
 impl Uses {
+    /// Takes the contents of a whole array from a constant; whether `s` is
+    /// such an assignment.
+    fn initialize(&mut self, s: &Stmt) -> bool {
+        let Stmt::Assign { lhs, rhs, .. } = s else {
+            return false;
+        };
+        let ([target], ExprKind::Const(value)) = (lhs.as_slice(), &rhs.kind) else {
+            return false;
+        };
+        let ExprKind::Signal { signal, lsb: 0, .. } = &target.kind else {
+            return false;
+        };
+        let Some(memory) = self.found.get_mut(signal) else {
+            return false;
+        };
+        let whole = u64::from(memory.word) * u64::from(memory.size);
+        if u64::from(target.width) != whole || u64::from(value.width()) != whole {
+            return false;
+        }
+        memory.init = Some(value.clone());
+        true
+    }
+
     fn reject(&mut self, e: &Expr) {
         if let ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } = &e.kind {
             self.found.remove(signal);
@@ -192,8 +271,11 @@ impl Uses {
                 ..
             } => {
                 cond.visit(&mut |e| self.read(e));
-                self.statement(then_branch, clocked);
-                if let Some(s) = else_branch {
+                let taken = constant(cond);
+                if taken != Some(false) {
+                    self.statement(then_branch, clocked);
+                }
+                if let (Some(s), false) = (else_branch, taken == Some(true)) {
                     self.statement(s, clocked);
                 }
             }

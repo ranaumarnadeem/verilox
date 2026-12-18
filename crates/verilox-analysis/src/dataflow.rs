@@ -417,12 +417,14 @@ struct Found {
     event_users: Vec<(SignalId, InstanceId, usize)>,
     /// Loops whose iterations are not known.
     loops: BTreeSet<Span>,
+    /// What the analysis leaves out, and where.
+    unfollowed: BTreeSet<(Span, String)>,
     proc_reads: BTreeSet<SignalId>,
 }
 
 fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
     for (index, p) in design[id].processes.iter().enumerate() {
-        let out: Outcome = exec::run(design, p);
+        let out: Outcome = exec::run(design, id, p);
         let edge = is_edge_triggered(p);
         for (s, _) in event_signals(p) {
             found.event_users.push((s, id, index));
@@ -430,6 +432,7 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
         found.proc_reads.extend(out.reads.iter().copied());
         if !matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
             found.loops.extend(&out.loops);
+            found.unfollowed.extend(out.unfollowed);
         }
         for (sig, seg) in out.values {
             let kind = match p.kind {
@@ -585,6 +588,12 @@ pub fn analyze(design: &Design) -> Dataflow {
             "loop cannot be unrolled, the values it assigns are unknown",
         )
     }));
+    df.diagnostics.extend(
+        found
+            .unfollowed
+            .into_iter()
+            .map(|(span, message)| Diagnostic::new(Code::Unfollowed, span, message)),
+    );
     df
 }
 
@@ -604,7 +613,10 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                 signal: child_sig,
                 lsb: 0,
                 width: total_width(design, child_sig),
-                value: exec::pure(expr),
+                value: match inst.parent {
+                    Some(parent) => exec::value(design, parent, expr),
+                    None => exec::pure(expr),
+                },
                 origin: Origin::PortIn {
                     instance: id,
                     port: c.port.clone(),

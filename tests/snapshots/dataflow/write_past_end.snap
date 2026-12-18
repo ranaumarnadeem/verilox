@@ -1,0 +1,55 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a write partly past the end of a vector keeps the bits inside, and an index past an element or member does not reach the next one"
+input_file: tests/fixtures/dataflow/write_past_end.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.i
+  comb input
+  read by top.up, top.down, top.steps
+top.j
+  comb input
+  read by top.elem, top.pair
+top.d
+  comb input
+  read by top.up, top.down, top.steps, top.elem, top.pair
+top.q
+  comb input
+  read by top.up, top.down, top.elem, top.pair
+top.up
+  [0] comb always_comb @16:3 <- ((top.i == 2'b0) ? top.d : top.q[1:0])[0]
+  [1] comb always_comb @16:3 <- ((top.i == 2'b1) ? top.d : {top.q[2], ((top.i == 2'b0) ? top.d : top.q[1:0])[1]})[0]
+  [2] comb always_comb @16:3 <- ((top.i == 2'b10) ? top.d : {top.q[3], ((top.i == 2'b1) ? top.d : {top.q[2], ((top.i == 2'b0) ? top.d : top.q[1:0])[1]})[1]})[0]
+  [3] comb always_comb @16:3 <- ((top.i == 2'b11) ? top.d[0] : ((top.i == 2'b10) ? top.d : {top.q[3], ((top.i == 2'b1) ? top.d : {top.q[2], ((top.i == 2'b0) ? top.d : top.q[1:0])[1]})[1]})[1])
+top.down
+  [0] comb always_comb @16:3 <- ((top.i == 2'b1) ? top.d : {top.q[1], ((top.i == 2'b0) ? top.d[1] : top.q[0])})[0]
+  [1] comb always_comb @16:3 <- ((top.i == 2'b10) ? top.d : {top.q[2], ((top.i == 2'b1) ? top.d : {top.q[1], ((top.i == 2'b0) ? top.d[1] : top.q[0])})[1]})[0]
+  [3:2] comb always_comb @16:3 <- ((top.i == 2'b11) ? top.d : {top.q[3], ((top.i == 2'b10) ? top.d : {top.q[2], ((top.i == 2'b1) ? top.d : {top.q[1], ((top.i == 2'b0) ? top.d[1] : top.q[0])})[1]})[1]})
+top.steps
+  [2:0] comb always_comb @16:3 <- {top.d, top.i[0]}
+  [3] comb always_comb @16:3 <- {top.d, top.i[0]}[0]
+top.elem
+  [0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d[0] : {top.q, top.q}[0])
+  [1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d[0] : {top.q, top.q}[1])
+  [2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d[0] : {top.q, top.q}[2])
+  [3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : {top.q, top.q}[3])
+  [7:4] comb always_comb @16:3 <- {top.q, top.q}[7:4]
+top.pair
+  [0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[0]
+  [1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[0]
+  [2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[0]
+  [3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[1])
+  [4] comb always_comb @16:3 <- {top.d[1], top.q}[4]
+-- cones --
+fan-out of top.i: top.up, top.down, top.steps
+fan-out of top.j: top.elem, top.pair
+fan-out of top.d: top.up, top.down, top.steps, top.elem, top.pair
+fan-out of top.q: top.up, top.down, top.elem, top.pair
+fan-in of top.up: top.i, top.d, top.q
+fan-in of top.down: top.i, top.d, top.q
+fan-in of top.steps: top.i, top.d
+fan-in of top.elem: top.j, top.d, top.q
+fan-in of top.pair: top.j, top.d, top.q

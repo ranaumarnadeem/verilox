@@ -67,6 +67,7 @@ codes! {
     StrayDirective => "E-STRAY-DIRECTIVE", "`else, `elsif or `endif without `ifdef";
     BadDirective => "E-BAD-DIRECTIVE", "Malformed compiler directive";
     PragmaUnknown => "N-PRAGMA-UNKNOWN", "Unknown `pragma ignored";
+    TranslateOff => "E-TRANSLATE-OFF", "translate_off comment without a matching translate_on before the end of the file";
     BadDigit => "E-BAD-DIGIT", "Digit not valid for the literal's base";
     BadLiteralSize => "E-BAD-LITERAL-SIZE", "Literal size of zero, or wider than 2^24 - 1 bits";
     UnterminatedString => "E-UNTERMINATED-STRING", "Newline or end of file inside a string";
@@ -99,6 +100,7 @@ codes! {
     LatchInferred => "W-LATCH-INFERRED", "Latch inferred from incomplete assignment";
     CombLoop => "W-COMB-LOOP", "Combinational loop";
     LoopUnroll => "W-LOOP-UNROLL", "Loop whose iterations are not known";
+    Unfollowed => "W-UNFOLLOWED", "Call or assignment whose effect the dataflow does not have";
     Undriven => "W-UNDRIVEN", "Signal read but never driven";
     Unused => "N-UNUSED", "Signal driven but never read";
     RtlilUnsupported => "E-RTLIL-UNSUPPORTED", "Construct the RTLIL output cannot represent";

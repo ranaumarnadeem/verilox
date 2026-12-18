@@ -1,0 +1,21 @@
+{
+  "fixture": "elab/struct_unpacked",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "Joined": "16'd4660",
+        "Width": "16"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

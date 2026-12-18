@@ -1,0 +1,24 @@
+{
+  "fixture": "elab/const_function_compound",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "Default": "7",
+        "Divided": "8'd5",
+        "Mixed": "8'd82",
+        "Named": "9",
+        "Shifted": "8'd6"
+      },
+      "path": "top",
+      "ports": [],
+      "scopes": [],
+      "signals": []
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

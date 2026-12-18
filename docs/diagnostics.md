@@ -199,6 +199,27 @@ Reports:
 N-PRAGMA-UNKNOWN 5:9 unknown pragma 'verilox_unknown_pragma' ignored
 ```
 
+## `E-TRANSLATE-OFF`
+
+translate_off comment without a matching translate_on before the end of the file, error.
+
+Example, `tests/fixtures/preprocess/error_translate_off_open.sv`:
+
+```systemverilog
+module m (input logic a, output logic y);
+  assign y = a;
+endmodule
+// synthesis translate_off
+module sim_only;
+endmodule
+```
+
+Reports:
+
+```text
+E-TRANSLATE-OFF 9:1 translate_off without a matching translate_on; the rest of the file is skipped
+```
+
 ## `E-BAD-DIGIT`
 
 Digit not valid for the literal's base, error.
@@ -938,6 +959,33 @@ W-LOOP-UNROLL 23:5 loop cannot be unrolled, the values it assigns are unknown
 W-LOOP-UNROLL 30:5 loop cannot be unrolled, the values it assigns are unknown
 ```
 
+## `W-UNFOLLOWED`
+
+Call or assignment whose effect the dataflow does not have, warning.
+
+Example, `tests/fixtures/dataflow/call_interface_function.sv`:
+
+```systemverilog
+interface bus_if;
+  logic [7:0] key;
+  function automatic logic [7:0] mix(input logic [7:0] x);
+    return x ^ key;
+  endfunction
+endinterface
+module top (input logic [7:0] a, b, output logic [7:0] y);
+  bus_if bus ();
+  assign bus.key = b;
+  wire [7:0] mixed = bus.mix(a);
+  assign y = mixed;
+endmodule
+```
+
+Reports:
+
+```text
+W-UNFOLLOWED 16:22 call of 'bus.mix' is not followed, what it reads is missing
+```
+
 ## `W-UNDRIVEN`
 
 Signal read but never driven, warning.
@@ -981,13 +1029,16 @@ N-UNUSED 7:9 'top.never_read' is driven but never read
 
 Construct the RTLIL output cannot represent, error.
 
-Example, `tests/fixtures/codegen/rtlil_error_loop.sv`:
+Example, `tests/fixtures/codegen/rtlil_error_call.sv`:
 
 ```systemverilog
-module top (input logic [1:0] n, input logic [3:0] a, output logic [3:0] y);
+module top (input logic en, input logic [3:0] a, output logic y, output logic [3:0] z);
+  function automatic logic carry(input logic [3:0] x, output logic [3:0] o);
+    {carry, o} = x + 4'd3;
+  endfunction
   always_comb begin
-    y = a;
-    repeat (n) y = y << 1;
+    z = a;
+    y = en && carry(a, z);
   end
 endmodule
 ```
@@ -995,5 +1046,6 @@ endmodule
 Reports:
 
 ```text
-E-RTLIL-UNSUPPORTED 10:5 a loop that does not unroll has no rtlil form
+E-RTLIL-UNSUPPORTED 13:15 this expression has no rtlil form
+E-RTLIL-UNSUPPORTED 13:15 this expression has no rtlil form
 ```

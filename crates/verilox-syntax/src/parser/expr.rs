@@ -129,13 +129,17 @@ fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
 
 fn unary(p: &mut Parser) -> Option<CompletedMarker> {
     if is_unary(p.current()) {
+        let kind = match p.current() {
+            PlusPlus | MinusMinus => IncDecExpr,
+            _ => UnaryExpr,
+        };
         let m = p.start();
         p.bump();
         attributes(p);
         if expr_bp(p, UNARY_BP).is_none() {
             missing_expr(p);
         }
-        return Some(m.complete(p, UnaryExpr));
+        return Some(m.complete(p, kind));
     }
     postfix(p)
 }

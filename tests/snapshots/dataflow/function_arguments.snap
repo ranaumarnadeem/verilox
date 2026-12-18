@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "arguments by name go to the argument of that name, one left out has its default, and a direction without a type starts a new one"
+input_file: tests/fixtures/dataflow/function_arguments.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.named, top.left_out, top.one_bit
+top.b
+  comb input
+  read by top.named, top.one_bit
+top.named
+  comb assign @19:10 <- sub(top.b, top.a)
+top.left_out
+  comb assign @20:10 <- sub(top.a, 8'd3)
+top.one_bit
+  comb assign @21:10 <- add(top.a, top.b)
+-- cones --
+fan-out of top.a: top.named, top.left_out, top.one_bit
+fan-out of top.b: top.named, top.one_bit
+fan-in of top.named: top.a, top.b
+fan-in of top.left_out: top.a
+fan-in of top.one_bit: top.a, top.b
