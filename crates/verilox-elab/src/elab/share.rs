@@ -90,6 +90,11 @@ impl Copied {
             e.visit_signals_mut(&mut |s| s.inst = self.id(s.inst));
         }
         out.parent = out.parent.map(|p| self.id(p));
+        let mut bound = crate::list::List::default();
+        for (p, i, m) in out.interface_ports.iter() {
+            bound.push((p.clone(), self.id(*i), m.clone()));
+        }
+        out.interface_ports = bound;
         out
     }
 

@@ -1160,12 +1160,17 @@ impl<'a> Elab<'a> {
                 if let (Some(bound), Some(module)) = (inst, self.open_module()) {
                     inst = self.port_interface(module, &name, bound);
                 }
+                let modport = modport.or(conn_mp);
+                if let (Some(bound), Some(id)) = (inst, self.current()) {
+                    let entry = (name.clone(), bound, modport.clone());
+                    self.instances[id].interface_ports.push(entry);
+                }
                 self.define(
                     env,
                     name.clone(),
                     Sym::IfacePort {
                         iface: inst,
-                        modport: modport.or(conn_mp),
+                        modport,
                     },
                 );
                 self.add_port(name, Direction::Interface, None, span);

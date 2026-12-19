@@ -1,0 +1,85 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an interface becomes wires and logic in the module that instantiates it, and one port per modport member in the modules it is passed to"
+input_file: tests/fixtures/codegen/rtlil_interface.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire width 8 input 2 \a
+  wire input 3 \en
+  wire width 8 output 4 \y
+  wire width 8 output 5 \s
+  wire \bus.clk
+  wire width 8 \bus.data
+  wire \bus.valid
+  wire width 8 \bus.seen
+  wire width 8 $1\bus.seen
+  wire width 8 $0\bus.seen
+  cell \mid \m
+    connect \a \a
+    connect \en \en
+    connect \b.data \bus.data
+    connect \b.valid \bus.valid
+    connect \b.seen \bus.seen
+  end
+  cell \sink \k
+    connect \y \y
+    connect \b.data \bus.data
+    connect \b.valid \bus.valid
+  end
+  process $proc$2
+    assign $1\bus.seen \bus.seen
+    assign $0\bus.seen $1\bus.seen
+    switch \bus.valid
+      case 1'1
+        assign $1\bus.seen \bus.data
+      case 
+    end
+    sync posedge \bus.clk
+      update \bus.seen $0\bus.seen
+  end
+  connect \s \bus.seen
+  connect \bus.clk \clk
+end
+module \sink
+  wire width 8 output 2 \y
+  wire width 8 input 3 \b.data
+  wire input 4 \b.valid
+  wire width 8 $mux$1_Y
+  cell $mux $mux$1
+    parameter \WIDTH 8
+    connect \A 8'00000000
+    connect \B \b.data
+    connect \S \b.valid
+    connect \Y $mux$1_Y
+  end
+  connect \y $mux$1_Y
+end
+module \mid
+  wire width 8 input 2 \a
+  wire input 3 \en
+  wire width 8 output 4 \b.data
+  wire output 5 \b.valid
+  wire width 8 input 6 \b.seen
+  cell \leaf \l
+    connect \a \a
+    connect \en \en
+    connect \b.data \b.data
+    connect \b.valid \b.valid
+    connect \b.seen \b.seen
+  end
+end
+module \leaf
+  wire width 8 input 2 \a
+  wire input 3 \en
+  wire width 8 output 4 \b.data
+  wire output 5 \b.valid
+  wire width 8 input 6 \b.seen
+  connect \b.data \a
+  connect \b.valid \en
+end

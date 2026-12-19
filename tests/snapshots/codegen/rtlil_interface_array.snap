@@ -1,0 +1,65 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "each element of an interface array has its own wires, and an interface port without a modport carries every signal"
+input_file: tests/fixtures/codegen/rtlil_interface_array.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a0
+  wire width 4 input 2 \a1
+  wire width 4 output 3 \y
+  wire width 4 \ch[0].v
+  wire width 4 \ch[0].w
+  wire width 4 \ch[1].v
+  wire width 4 \ch[1].w
+  wire width 4 $and$1_Y
+  wire width 4 $not$2_Y
+  wire width 4 $not$3_Y
+  cell $and $and$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \ch[0].w
+    connect \B \ch[1].v
+    connect \Y $and$1_Y
+  end
+  cell $not $not$2
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \ch[0].v
+    connect \Y $not$2_Y
+  end
+  cell $not $not$3
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \ch[1].v
+    connect \Y $not$3_Y
+  end
+  cell \drv \d0
+    connect \a \a0
+    connect \c.v \ch[0].v
+    connect \c.w \ch[0].w
+  end
+  cell \drv \d1
+    connect \a \a1
+    connect \c.v \ch[1].v
+    connect \c.w \ch[1].w
+  end
+  connect \y $and$1_Y
+  connect \ch[0].w $not$2_Y
+  connect \ch[1].w $not$3_Y
+end
+module \drv
+  wire width 4 input 2 \a
+  wire width 4 output 3 \c.v
+  wire width 4 input 4 \c.w
+  connect \c.v \a
+end

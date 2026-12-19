@@ -583,3 +583,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-38 | `codegen/rtlil_parallel_case_unchanged` | VLX-RTLIL, 12.5.3 | 3 | where unique case items overlap, bits that no matching item writes keep their value |
 | CG-39 | `codegen/rtlil_blackbox_params` | VLX-RTLIL, 23.10, 5.9 | 3 | a black-box cell keeps the parameters written on it, strings as strings and unnamed ones by position; N-BLACKBOX |
 | CG-40 | `codegen/rtlil_initial_condition` | VLX-RTLIL, 6.8, 11.6.1 | 3 | an initial block under a constant comparison of parameters is folded, so its value stays a constant |
+| CG-41 | `codegen/rtlil_interface` | VLX-RTLIL, 25.3, 25.5 | 3 | an interface becomes wires and logic in the module that instantiates it, and one port per modport member in the modules it is passed to |
+| CG-42 | `codegen/rtlil_interface_array` | VLX-RTLIL, 25.3 | 3 | each element of an interface array has its own wires, and an interface port without a modport carries every signal |

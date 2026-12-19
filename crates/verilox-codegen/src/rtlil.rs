@@ -3,6 +3,7 @@
 //! `read_rtlil`. Operators become cells at their context width (LRM 11.6),
 //! procedures become RTLIL processes for Yosys's `proc` passes.
 
+mod iface;
 mod memory;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -11,7 +12,7 @@ use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::{Code, Diagnostic};
-use verilox_elab::internal::Range;
+use verilox_elab::internal::{port_interface, Range};
 use verilox_elab::ir::{
     BinaryOp, CaseKind, Edge, Expr, ExprKind, Function, Process, ProcessKind, Stmt, UnaryOp,
 };
@@ -21,6 +22,7 @@ use verilox_elab::{
 use verilox_span::Span;
 
 use crate::elab_emit::specializations;
+use iface::Ifaces;
 use memory::Memory;
 
 /// Most bits the branches of one write at a run-time position may copy.
@@ -41,10 +43,14 @@ pub fn emit_rtlil(design: &Design) -> Rtlil {
     let (specs, names) = specializations(design);
     let reps: Vec<InstanceId> = specs.iter().map(|s| s.inst).collect();
     let hier = Hier::collect(design, &reps, &names);
+    let ifaces = Ifaces::collect(design, &names, &reps);
     let mut text = String::from("autoidx 1\n");
     let mut diagnostics = Vec::new();
     for spec in specs {
-        let mut m = Module::new(design, spec.inst, &names, &hier);
+        if design[spec.inst].kind == InstanceKind::Interface {
+            continue;
+        }
+        let mut m = Module::new(design, spec.inst, &names, &hier, &ifaces);
         m.build();
         if design.tops.contains(&spec.inst) {
             text.push_str("attribute \\top 1\n");
@@ -93,7 +99,9 @@ impl Hier {
             let mut refs = BTreeSet::new();
             let mut note = |e: &Expr| {
                 for s in e.signals() {
-                    if s.instance() != reader {
+                    if s.instance() != reader
+                        && design[s.instance()].kind != InstanceKind::Interface
+                    {
                         refs.insert(s);
                     }
                 }
@@ -540,6 +548,10 @@ struct Module<'a> {
     function_reads: HashMap<String, Rc<Vec<SignalId>>>,
     hier: &'a Hier,
     hier_wires: HashMap<SignalId, u32>,
+    ifaces: &'a Ifaces,
+    /// Wires of interface signals: those of interfaces instantiated here,
+    /// and the ports for interfaces bound to interface ports.
+    foreign: HashMap<SignalId, u32>,
     /// Bits the current process assigns on some path, per wire.
     assigned: HashMap<u32, Vec<bool>>,
     /// Extra connections of child cells: port name and the bits on it.
@@ -552,6 +564,7 @@ impl<'a> Module<'a> {
         id: InstanceId,
         names: &'a HashMap<InstanceId, String>,
         hier: &'a Hier,
+        ifaces: &'a Ifaces,
     ) -> Self {
         Module {
             design,
@@ -581,6 +594,8 @@ impl<'a> Module<'a> {
             function_reads: HashMap::new(),
             hier,
             hier_wires: HashMap::new(),
+            ifaces,
+            foreign: HashMap::new(),
             assigned: HashMap::new(),
             extra: HashMap::new(),
         }
@@ -658,6 +673,7 @@ impl<'a> Module<'a> {
                 Direction::In => "input",
                 Direction::Out => "output",
                 Direction::InOut => "inout",
+                Direction::Interface => continue,
                 _ => {
                     self.unsupported(p.span, &format!("port '{}' of this direction", p.name));
                     continue;
@@ -695,18 +711,96 @@ impl<'a> Module<'a> {
                     .push((port.clone(), bits));
             }
         }
+        self.interface_wires(&mut index);
         let initial = |p: &&Process| p.kind == ProcessKind::Initial;
         for p in inst.processes.iter().filter(|p| !initial(p)) {
             self.process(p);
         }
+        let design = self.design;
+        let interfaces: Vec<&Instance> = inst
+            .children
+            .iter()
+            .map(|&c| &design[c])
+            .filter(|c| c.kind == InstanceKind::Interface)
+            .collect();
+        // An interface's own assignments and procedures run here, where its
+        // signals are.
+        for &i in &interfaces {
+            self.inst = i;
+            for p in i.processes.iter().filter(|p| !initial(p)) {
+                self.process(p);
+            }
+        }
+        self.inst = inst;
         for &child in &inst.children {
             self.instance(child);
         }
         for p in inst.processes.iter().filter(initial) {
             self.process(p);
         }
+        for &i in &interfaces {
+            self.inst = i;
+            for p in i.processes.iter().filter(initial) {
+                self.process(p);
+            }
+        }
+        self.inst = inst;
         self.initial_values();
         self.memory_contents();
+    }
+
+    /// Wires for the signals of interfaces instantiated here, and ports for
+    /// those of interfaces bound to interface ports.
+    fn interface_wires(&mut self, index: &mut usize) {
+        let design = self.design;
+        let inst = self.inst;
+        for &c in &inst.children {
+            let child = &design[c];
+            if child.kind != InstanceKind::Interface {
+                continue;
+            }
+            let rel = relative_path(design, c);
+            for (k, s) in child.signals.iter().enumerate() {
+                let signed = s.ty.signed && s.ty.unpacked.is_empty();
+                let w = self.add_wire(ident(&format!("{rel}.{}", s.name)), total_width(s), signed);
+                self.foreign.insert(SignalId::new(c, k), w);
+            }
+        }
+        let Some(spec) = self.names.get(&self.id) else {
+            return;
+        };
+        for ip in self.ifaces.ports(spec) {
+            let Some(bound) = port_interface(inst, &ip.port) else {
+                continue;
+            };
+            let w = self.add_wire(ident(&ip.name), ip.width, false);
+            *index += 1;
+            let dir = if ip.output { "output" } else { "input" };
+            self.wires[w as usize].port = Some((dir, *index));
+            self.foreign.insert(SignalId::new(bound, ip.member), w);
+        }
+    }
+
+    /// The ports of an interface instantiated here drive its wires.
+    fn interface_connections(&mut self, child: InstanceId) {
+        let c = &self.design[child];
+        for conn in &c.connections {
+            let Some(e) = &conn.expr else { continue };
+            let k = c.signals.iter().position(|s| s.name == conn.port);
+            let wire = k.and_then(|k| self.foreign.get(&SignalId::new(child, k)).copied());
+            let input = c
+                .port(&conn.port)
+                .is_some_and(|p| p.direction == Direction::In);
+            match (wire, input) {
+                (Some(w), true) => {
+                    let width = self.wires[w as usize].width;
+                    let value = self.value(e, width);
+                    self.driven.extend((0..width).map(|i| (w, i)));
+                    self.connects.push((self.bits(w), value));
+                }
+                _ => self.unsupported(conn.span, "this interface port connection"),
+            }
+        }
     }
 
     /// Initial values of registers become init rules; a variable that nothing
@@ -954,7 +1048,7 @@ impl<'a> Module<'a> {
         if sig.instance() == self.id {
             return self.signal_wire.get(sig.index()).copied().flatten();
         }
-        if let Some(&w) = self.hier_wires.get(&sig) {
+        if let Some(&w) = self.hier_wires.get(&sig).or_else(|| self.foreign.get(&sig)) {
             return Some(w);
         }
         let hier = self.hier;
@@ -2106,6 +2200,9 @@ impl<'a> Module<'a> {
                         {
                             self.signal_wire.get(signal.index()).copied().flatten()
                         }
+                        ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } => {
+                            self.foreign.get(signal).copied()
+                        }
                         ExprKind::Local(name) => Some(self.local(name, root.width)),
                         ExprKind::LocalBits { name, lsb, .. } => {
                             Some(self.local(name, lsb.saturating_add(root.width)))
@@ -2255,7 +2352,7 @@ impl<'a> Module<'a> {
     fn instance(&mut self, child: InstanceId) {
         let c = &self.design[child];
         if c.kind == InstanceKind::Interface {
-            self.unsupported(c.span, &format!("interface instance '{}'", c.name));
+            self.interface_connections(child);
             return;
         }
         let ty = match c.kind {
@@ -2284,6 +2381,9 @@ impl<'a> Module<'a> {
         for conn in &c.connections {
             let Some(e) = &conn.expr else { continue };
             let port = c.ports.iter().find(|p| p.name == conn.port);
+            if port.is_some_and(|p| p.direction == Direction::Interface) {
+                continue;
+            }
             let width = c
                 .signals
                 .iter()
@@ -2328,6 +2428,21 @@ impl<'a> Module<'a> {
         }
         for (port, bits) in self.extra.get(name).into_iter().flatten() {
             let _ = writeln!(text, "    connect {} {}", ident(port), self.text(bits));
+        }
+        let ifaces = self.ifaces;
+        let ports = self.names.get(&child).map_or(&[][..], |n| ifaces.ports(n));
+        for ip in ports {
+            let bound = port_interface(c, &ip.port);
+            let wire = bound.and_then(|b| self.foreign.get(&SignalId::new(b, ip.member)).copied());
+            let Some(w) = wire else {
+                self.unsupported(c.span, &format!("interface port '{}'", ip.port));
+                continue;
+            };
+            let bits = self.bits(w);
+            if ip.output {
+                self.driven.extend((0..ip.width).map(|i| (w, i)));
+            }
+            let _ = writeln!(text, "    connect {} {}", ident(&ip.name), self.text(&bits));
         }
         text.push_str("  end\n");
         self.cells.push_str(&text);

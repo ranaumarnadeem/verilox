@@ -306,6 +306,9 @@ pub struct Instance {
     pub(crate) items: List<Item>,
     /// Values input ports have when they are not connected (LRM 23.2.2.4).
     pub(crate) port_defaults: List<(String, LogicVec)>,
+    /// The interface instance each interface port is bound to, and the
+    /// modport it is used through.
+    pub(crate) interface_ports: List<(String, InstanceId, Option<String>)>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// The functions the processes call, each lowered once.
@@ -342,6 +345,7 @@ impl Instance {
             modports: List::default(),
             items: List::default(),
             port_defaults: List::default(),
+            interface_ports: List::default(),
             processes: Vec::new(),
             functions: Vec::new(),
             connections: Vec::new(),
@@ -487,6 +491,22 @@ pub mod internal {
     /// The value an input port has when it is not connected.
     pub fn port_default<'a>(inst: &'a crate::Instance, port: &str) -> Option<&'a LogicVec> {
         inst.default_of(port)
+    }
+
+    /// The interface instance an interface port of `inst` is bound to.
+    pub fn port_interface(inst: &crate::Instance, port: &str) -> Option<InstanceId> {
+        inst.interface_ports
+            .iter()
+            .find(|(p, _, _)| p == port)
+            .map(|(_, i, _)| *i)
+    }
+
+    /// The modport an interface port of `inst` is used through.
+    pub fn port_modport<'a>(inst: &'a crate::Instance, port: &str) -> Option<&'a str> {
+        inst.interface_ports
+            .iter()
+            .find(|(p, _, _)| p == port)
+            .and_then(|(_, _, m)| m.as_deref())
     }
 
     /// Items of the body of `inst`, generate blocks unrolled.
