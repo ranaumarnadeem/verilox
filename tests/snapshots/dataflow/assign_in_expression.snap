@@ -1,5 +1,6 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
 description: "an assignment in an expression runs before the statement, which reads the value it leaves"
 input_file: tests/fixtures/dataflow/assign_in_expression.sv
 ---
@@ -18,7 +19,7 @@ top.q
 top.r
   comb always_comb @6:3 <- top.b
 top.y
-  comb always_comb @6:3 <- (((top.a + 1) > 8'd3) ? (top.a + 1) : 8'd0)
+  comb always_comb @6:3 <- (((top.a + 1)[7:0] > 8'd3) ? (top.a + 1)[7:0] : 8'd0)
 top.z
   comb always_comb @6:3 <- (((4'b1 + top.a[3:0]) == 4'b101) ? 8'd9 : (top.b + 8'd2))
 top.n

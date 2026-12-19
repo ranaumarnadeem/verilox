@@ -533,8 +533,9 @@ impl ProcessKind {
     }
 }
 
-/// A function an instance calls, lowered with the instance's parameters.
-/// The arguments and the result are locals of the body.
+/// A function or task an instance calls, lowered with the instance's
+/// parameters. The arguments and the result are locals of the body. A task
+/// is kept only where it calls itself, as `Stmt::Call` cannot expand it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Function {
@@ -542,8 +543,11 @@ pub struct Function {
     pub name: String,
     /// The local that holds the result: the declared name.
     pub result: String,
-    /// Input arguments, in declaration order.
+    /// Arguments, in declaration order.
     pub args: Vec<FunctionArg>,
+    /// A task, called by `Stmt::Call` with an argument for each of `args`;
+    /// it has no result.
+    pub task: bool,
     /// Width of the result.
     pub width: u32,
     /// Signedness of the result.
@@ -554,7 +558,7 @@ pub struct Function {
     pub span: Span,
 }
 
-/// An input argument of a [`Function`].
+/// An argument of a [`Function`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FunctionArg {
@@ -564,6 +568,8 @@ pub struct FunctionArg {
     pub width: u32,
     /// Signedness.
     pub signed: bool,
+    /// Direction: an output or inout argument is a target in the call.
+    pub direction: crate::Direction,
 }
 
 /// A continuous assignment or procedural block of an instance.

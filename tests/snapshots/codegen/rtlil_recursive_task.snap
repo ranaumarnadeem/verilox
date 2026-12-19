@@ -1,0 +1,278 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: "a recursive task is kept with its body and expanded until constant arguments end it, its outputs written back"
+input_file: tests/fixtures/codegen/rtlil_recursive_task.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 3 input 1 \a
+  wire width 8 input 2 \b
+  wire width 8 output 3 \y
+  wire width 4 output 4 \z
+  wire width 3 $local\acc.n
+  wire width 8 $local\acc.v
+  wire width 4 $local\acc.c
+  wire $eq$1_Y
+  wire width 8 $local\acc.s
+  wire width 4 $2$local\acc.c
+  wire width 8 $3$local\acc.s
+  wire width 3 $shr$4_Y
+  wire width 8 $add$5_Y
+  wire width 3 $fn6\n
+  wire width 8 $fn6\v
+  wire width 8 $fn6\s
+  wire width 4 $fn6\c
+  wire $fn6\acc
+  wire $fn6\$done
+  wire $eq$7_Y
+  wire width 3 $local\acc.n$8
+  wire width 8 $local\acc.v$9
+  wire width 4 $local\acc.c$10
+  wire width 8 $local\acc.s$11
+  wire width 8 $12$fn6\s
+  wire width 4 $13$fn6\c
+  wire width 3 $14$local\acc.n$8
+  wire width 8 $15$local\acc.v$9
+  wire width 4 $16$local\acc.c$10
+  wire width 8 $17$local\acc.s$11
+  wire width 8 $add$18_Y
+  wire $eq$19_Y
+  wire width 4 $20$local\acc.c$10
+  wire width 8 $21$local\acc.s$11
+  wire width 8 $add$22_Y
+  wire width 3 $fn23\n
+  wire width 8 $fn23\v
+  wire width 8 $fn23\s
+  wire width 4 $fn23\c
+  wire $fn23\acc
+  wire $fn23\$done
+  wire $eq$24_Y
+  wire width 3 $local\acc.n$25
+  wire width 8 $local\acc.v$26
+  wire width 4 $local\acc.c$27
+  wire width 8 $local\acc.s$28
+  wire width 8 $29$fn23\s
+  wire width 4 $30$fn23\c
+  wire width 3 $31$local\acc.n$25
+  wire width 8 $32$local\acc.v$26
+  wire width 4 $33$local\acc.c$27
+  wire width 8 $34$local\acc.s$28
+  wire width 8 $add$35_Y
+  wire $0$fn23\acc
+  wire width 8 $0$fn23\s
+  wire width 4 $0$fn23\c
+  wire width 32 $add$37_Y
+  wire width 32 $add$38_Y
+  wire $0$fn6\acc
+  wire width 8 $0$fn6\s
+  wire width 4 $0$fn6\c
+  wire width 32 $add$40_Y
+  wire width 8 $0\y
+  wire width 4 $0\z
+  cell $eq $eq$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 1'0
+    connect \Y $eq$1_Y
+  end
+  cell $shr $shr$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 3
+    connect \A \a
+    connect \B 32'00000000000000000000000000000001
+    connect \Y $shr$4_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \b
+    connect \B 8'00000011
+    connect \Y $add$5_Y
+  end
+  cell $eq $eq$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $shr$4_Y
+    connect \B 1'0
+    connect \Y $eq$7_Y
+  end
+  cell $add $add$18
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$5_Y
+    connect \B 8'00000011
+    connect \Y $add$18_Y
+  end
+  cell $eq $eq$19
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $shr$4_Y [2:1]
+    connect \B 1'0
+    connect \Y $eq$19_Y
+  end
+  cell $add $add$22
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$18_Y
+    connect \B 8'00000011
+    connect \Y $add$22_Y
+  end
+  cell $eq $eq$24
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $shr$4_Y [2]
+    connect \B 1'0
+    connect \Y $eq$24_Y
+  end
+  cell $add $add$35
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$22_Y
+    connect \B 8'00000011
+    connect \Y $add$35_Y
+  end
+  cell $add $add$37
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A { 28'0000000000000000000000000000 $fn23\c }
+    connect \B 32'00000000000000000000000000000001
+    connect \Y $add$37_Y
+  end
+  cell $add $add$38
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A { 28'0000000000000000000000000000 $20$local\acc.c$10 }
+    connect \B 32'00000000000000000000000000000001
+    connect \Y $add$38_Y
+  end
+  cell $add $add$40
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A { 28'0000000000000000000000000000 $fn6\c }
+    connect \B 32'00000000000000000000000000000001
+    connect \Y $add$40_Y
+  end
+  process $proc$36
+    assign $29$fn23\s 8'xxxxxxxx
+    assign $30$fn23\c 4'0001
+    assign $31$local\acc.n$25 $local\acc.n$25
+    assign $32$local\acc.v$26 $local\acc.v$26
+    assign $33$local\acc.c$27 $local\acc.c$27
+    assign $34$local\acc.s$28 $local\acc.s$28
+    assign $0$fn23\acc 1'x
+    assign $0$fn23\s $29$fn23\s
+    assign $0$fn23\c { 2'00 $30$fn23\c [1:0] }
+    switch $eq$24_Y
+      case 1'1
+        assign $29$fn23\s $add$22_Y
+      case 
+        assign $29$fn23\s $add$35_Y
+        assign $30$fn23\c [1:0] 2'10
+        assign $31$local\acc.n$25 3'000
+        assign $32$local\acc.v$26 $add$35_Y
+        assign $33$local\acc.c$27 4'0001
+        assign $34$local\acc.s$28 $add$35_Y
+    end
+    sync always
+      update $fn23\acc $0$fn23\acc
+      update $fn23\s $0$fn23\s
+      update $fn23\c $0$fn23\c
+  end
+  process $proc$39
+    assign $12$fn6\s 8'xxxxxxxx
+    assign $13$fn6\c 4'0001
+    assign $14$local\acc.n$8 $local\acc.n$8
+    assign $15$local\acc.v$9 $local\acc.v$9
+    assign $16$local\acc.c$10 $local\acc.c$10
+    assign $17$local\acc.s$11 $local\acc.s$11
+    assign $0$fn6\acc 1'x
+    assign $0$fn6\s $12$fn6\s
+    assign $0$fn6\c $13$fn6\c
+    switch $eq$7_Y
+      case 1'1
+        assign $12$fn6\s $add$5_Y
+      case 
+        assign $20$local\acc.c$10 4'0001
+        assign $21$local\acc.s$11 $local\acc.s$11
+        assign $12$fn6\s $21$local\acc.s$11
+        assign $13$fn6\c $add$38_Y [3:0]
+        assign $14$local\acc.n$8 { 1'0 $shr$4_Y [2:1] }
+        assign $15$local\acc.v$9 $add$18_Y
+        assign $16$local\acc.c$10 $20$local\acc.c$10
+        assign $17$local\acc.s$11 $21$local\acc.s$11
+        switch $eq$19_Y
+          case 1'1
+            assign $21$local\acc.s$11 $add$18_Y
+          case 
+            assign $20$local\acc.c$10 $add$37_Y [3:0]
+            assign $21$local\acc.s$11 $fn23\s
+        end
+    end
+    sync always
+      update $fn6\acc $0$fn6\acc
+      update $fn6\s $0$fn6\s
+      update $fn6\c $0$fn6\c
+  end
+  process $proc$41
+    assign $2$local\acc.c 4'0001
+    assign $3$local\acc.s $local\acc.s
+    assign $0\y $3$local\acc.s
+    assign $0\z $2$local\acc.c
+    switch $eq$1_Y
+      case 1'1
+        assign $3$local\acc.s \b
+      case 
+        assign $2$local\acc.c $add$40_Y [3:0]
+        assign $3$local\acc.s $fn6\s
+    end
+    sync always
+      update \y $0\y
+      update \z $0\z
+  end
+  connect $fn6\n $shr$4_Y
+  connect $fn6\v $add$5_Y
+  connect $fn23\n { 2'00 $shr$4_Y [2] }
+  connect $fn23\v $add$22_Y
+end

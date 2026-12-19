@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: a value read back from a narrower variable keeps the truncation of its assignment
+input_file: tests/fixtures/dataflow/blocking_truncation.sv
+---
+== diagnostics ==
+W-WIDTH-TRUNC 10:5 assignment truncates 8-bit value to 4 bits
+W-WIDTH-TRUNC 11:12 assignment truncates 8-bit value to 4 bits
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.w, top.t
+top.c
+  comb input
+  read by top.y, top.w, top.t
+top.y
+  comb always_comb @9:3 <- ((top.c ? (top.a - 1) : (top.a + 1))[3:0] > 3)
+top.w
+  comb always_comb @9:3 <- (top.c ? (top.a - 1) : (top.a + 1))[3:0]
+top.t
+  comb always_comb @9:3 <- (top.c ? (top.a - 1) : (top.a + 1))
+-- cones --
+fan-out of top.a: top.y, top.w
+fan-out of top.c: top.y, top.w
+fan-in of top.y: top.a, top.c
+fan-in of top.w: top.a, top.c

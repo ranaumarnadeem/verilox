@@ -1,5 +1,6 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
 description: "a task that calls itself is followed one level and its inner call is reported, as what it assigns has no driver"
 input_file: tests/fixtures/dataflow/call_not_followed.sv
 ---
@@ -11,7 +12,7 @@ top.a
   comb input
   read by top.y
 top.y
-  comb always_comb @14:3 <- ((top.a != 0) ? (8'd0 + 1) : 8'd0)
+  comb always_comb @14:3 <- ((top.a != 0) ? (8'd0 + 1) : 8'd0)[7:0]
 -- cones --
 fan-out of top.a: top.y
 fan-in of top.y: top.a

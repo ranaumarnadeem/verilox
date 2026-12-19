@@ -2479,7 +2479,7 @@ impl Elab<'_> {
     /// The name of a function lowered into instance `cur`, with the formals
     /// in `known` replaced by values: a loop whose bound is an argument
     /// unrolls only for a known one.
-    fn lowered_function(
+    pub(crate) fn lowered_function(
         &mut self,
         node: &SyntaxNode,
         frames: Vec<FrameId>,
@@ -2566,8 +2566,10 @@ impl Elab<'_> {
                     name: f.name.clone(),
                     width: total_width(&f.ty).max(1),
                     signed: f.ty.signed,
+                    direction: f.dir,
                 })
                 .collect(),
+            task: f.kind() == SyntaxKind::TaskDecl,
             width: total_width(&ret).max(1),
             signed: ret.signed,
             body,

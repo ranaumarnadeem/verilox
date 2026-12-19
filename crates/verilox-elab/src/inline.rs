@@ -508,6 +508,9 @@ impl Elab<'_> {
             if let Some((stmts, _)) = self.expand(env, call, &callee, span) {
                 return Stmt::Block(stmts);
             }
+            if let Some(s) = self.recursive_task_call(env, call, &callee, span) {
+                return s;
+            }
         }
         let name = match call.kind() {
             SyntaxKind::CallExpr => call.children().next(),
@@ -516,6 +519,52 @@ impl Elab<'_> {
         let args = self.sys_args(call);
         let args = args.iter().map(|x| self.lower_expr(env, x, span)).collect();
         Stmt::Call(name.map(|n| ast::text(&n)).unwrap_or_default(), args)
+    }
+
+    /// A task that calls itself, kept with its body in the instance's
+    /// functions and called with an argument for each formal.
+    fn recursive_task_call(
+        &mut self,
+        env: &Env,
+        call: &SyntaxNode,
+        callee: &Callee,
+        span: Span,
+    ) -> Option<Stmt> {
+        let node = &callee.node;
+        let recursive = self.inlining.open.iter().any(|o| o.node == *node);
+        if node.kind() != SyntaxKind::TaskDecl || !recursive || self.effects_of(callee).beyond_reach
+        {
+            return None;
+        }
+        let def_env = Env {
+            frames: callee.frames.clone(),
+            ..Env::default()
+        };
+        let formals = self.formals(&def_env, node);
+        let actuals = self.actuals(&formals, call);
+        let mut args = Vec::new();
+        for (f, a) in formals.iter().zip(&actuals) {
+            let (env, x) = match a {
+                Some(Actual::Given(x)) => (env, x),
+                Some(Actual::Default(x)) if f.dir == Direction::In => (&def_env, x),
+                _ => return None,
+            };
+            args.push(match f.dir {
+                Direction::In => self.lower_to(env, x, &f.ty, span),
+                Direction::Out | Direction::InOut => {
+                    let mut targets = self.output(env, x, span);
+                    if targets.len() != 1 {
+                        return None;
+                    }
+                    targets.pop()?
+                }
+                _ => return None,
+            });
+        }
+        let name = ast::name_of(node)?;
+        let cur = self.current()?;
+        let key = self.lowered_function(node, callee.frames.clone(), Vec::new(), &name, cur)?;
+        Some(Stmt::Call(key, args))
     }
 
     /// A call in an expression of a function that also assigns: its body runs

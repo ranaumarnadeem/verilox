@@ -547,6 +547,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-86 | `dataflow/let_expression` | VLX-DATAFLOW, 11.12 | 3 | a let stands for its expression with the actuals in place of the formals, at the width of the context |
 | DF-87 | `dataflow/hier_later_sibling` | VLX-DATAFLOW, 23.6, 23.8 | 3 | a hierarchical name reaches an instance declared after the reader, from beside it and from below |
 | DF-88 | `dataflow/loop_variable_bound` | VLX-DATAFLOW, 12.7.1 | 3 | a loop bounded by a signal runs once for each value the bound can have, each iteration guarded by the condition |
+| DF-89 | `dataflow/blocking_truncation` | VLX-DATAFLOW, 10.4, 11.6.1 | 3 | a value read back from a narrower variable keeps the truncation of its assignment, also through a branch |
 
 ### 8.6 Codegen
 
@@ -602,3 +603,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-48 | `codegen/rtlil_wide_variable_write` | VLX-RTLIL, 11.5.1 | 3 | a write at a run-time position in a very wide signal moves a mask and the value to that position |
 | CG-49 | `codegen/rtlil_child_input_port` | VLX-RTLIL, 23.6 | 3 | reading an input port of an instance below reads the signal connected to it |
 | CG-50 | `codegen/rtlil_readmem` | VLX-RTLIL, 21.4 | 3 | $readmemh and $readmemb set the starting contents from files next to the source, with addresses, comments and a descending range |
+| CG-51 | `codegen/rtlil_child_input_expression` | VLX-RTLIL, 23.6, 23.3.2 | 3 | reading an input port of a child connected to an expression reads that expression at the width of the port |
+| CG-52 | `codegen/rtlil_recursive_task` | VLX-RTLIL, 13.3, 13.4.2 | 3 | a recursive task is kept with its body and expanded until constant arguments end it, its output and inout arguments written back |

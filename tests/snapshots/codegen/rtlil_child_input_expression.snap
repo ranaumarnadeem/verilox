@@ -1,0 +1,84 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: "reading an input port of a child connected to an expression reads that expression at the port's width"
+input_file: tests/fixtures/codegen/rtlil_child_input_expression.sv
+---
+== diagnostics ==
+W-PORT-WIDTH 13:22 port 's' of 'u' is 6 bits wide but is connected to 3 bits
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 4 input 2 \c
+  wire width 3 input 3 signed \k
+  wire width 4 output 4 \y
+  wire width 4 output 5 \z
+  wire width 6 output 6 \w
+  wire width 4 $add$1_Y
+  wire width 4 $xor$2_Y
+  wire width 4 $add$3_Y
+  cell $add $add$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B \c
+    connect \Y $add$1_Y
+  end
+  cell $xor $xor$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$1_Y
+    connect \B { \c [1:0] \c [3:2] }
+    connect \Y $xor$2_Y
+  end
+  cell $add $add$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B \c
+    connect \Y $add$3_Y
+  end
+  cell \leaf \u
+    connect \a $add$3_Y
+    connect \s { \k [2] \k [2] \k [2] \k }
+    connect \y \y
+  end
+  connect \z $xor$2_Y
+  connect \w { \k [2] \k [2] \k [2] \k }
+end
+module \leaf
+  wire width 4 input 1 \a
+  wire width 6 input 2 signed \s
+  wire width 4 output 3 \y
+  wire width 4 $not$1_Y
+  wire width 4 $xor$2_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  cell $xor $xor$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $not$1_Y
+    connect \B \s [3:0]
+    connect \Y $xor$2_Y
+  end
+  connect \y $xor$2_Y
+end

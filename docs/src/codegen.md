@@ -66,7 +66,7 @@ the signal. A signal referenced up or across the hierarchy becomes a port
 named by its path, such as `\top.k`, on each module between the reader
 and the closest instance above both, an output where it is written. A loop
 bounded by a signal unrolls until the widths of its operands decide the
-condition, and a recursive function is expanded until constant arguments
+condition, and a recursive function or task is expanded until constant arguments
 end it. `$readmemh` and `$readmemb` set the starting contents, reading a
 relative file name from the folder of the source file that calls them.
 Loops that do not unroll and calls that cannot be expanded have no RTLIL

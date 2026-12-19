@@ -148,6 +148,8 @@ struct Piece {
     lsb: u32,
     width: u32,
     val: V,
+    /// Width of `val`, wider than `width` when an assignment truncated it.
+    src: u32,
 }
 
 type State = BTreeMap<Key, Vec<Piece>>;
@@ -431,10 +433,24 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
         let Key::Sig(sig) = key else { continue };
         let mut state = State::new();
         for s in ex.blk.get(&key).into_iter().flatten() {
-            write(&mut state, key.clone(), s.lsb, s.width, Rc::clone(&s.val));
+            write_src(
+                &mut state,
+                key.clone(),
+                s.lsb,
+                s.width,
+                Rc::clone(&s.val),
+                s.src,
+            );
         }
         for s in ex.nba.get(&key).into_iter().flatten() {
-            write(&mut state, key.clone(), s.lsb, s.width, Rc::clone(&s.val));
+            write_src(
+                &mut state,
+                key.clone(),
+                s.lsb,
+                s.width,
+                Rc::clone(&s.val),
+                s.src,
+            );
         }
         for s in state.remove(&key).unwrap_or_default() {
             let v = match ex.clocked {
@@ -594,6 +610,11 @@ fn unknown_over(vals: &[&V]) -> V {
 }
 
 fn write(state: &mut State, key: Key, lsb: u32, width: u32, v: V) {
+    write_src(state, key, lsb, width, v, width);
+}
+
+/// `write` of a value of `src` bits, which reads of the bits truncate.
+fn write_src(state: &mut State, key: Key, lsb: u32, width: u32, v: V, src: u32) {
     let v = cap(v);
     let segs = state.entry(key).or_default();
     let hi = lsb.saturating_add(width);
@@ -608,18 +629,25 @@ fn write(state: &mut State, key: Key, lsb: u32, width: u32, v: V) {
             out.push(Piece {
                 lsb: s.lsb,
                 width: lsb - s.lsb,
-                val: cut(Rc::clone(&s.val), 0, lsb - s.lsb, s.width),
+                val: cut(Rc::clone(&s.val), 0, lsb - s.lsb, s.src),
+                src: lsb - s.lsb,
             });
         }
         if s_hi > hi {
             out.push(Piece {
                 lsb: hi,
                 width: s_hi - hi,
-                val: cut(s.val, hi - s.lsb, s_hi - hi, s.width),
+                val: cut(s.val, hi - s.lsb, s_hi - hi, s.src),
+                src: s_hi - hi,
             });
         }
     }
-    out.push(Piece { lsb, width, val: v });
+    out.push(Piece {
+        lsb,
+        width,
+        val: v,
+        src: src.max(width),
+    });
     out.sort_by_key(|s| s.lsb);
     *segs = out;
 }
@@ -633,12 +661,14 @@ fn covering(segs: &[Piece], lo: u32, hi: u32) -> Option<(usize, bool)> {
     Some((i, lo == segs[i].lsb && hi - lo >= segs[i].width))
 }
 
-fn bits(segs: &[Piece], lo: u32, hi: u32) -> Option<V> {
+/// Bits `lo..hi` and the width of their value: an untruncated value for a
+/// whole segment.
+fn bits(segs: &[Piece], lo: u32, hi: u32) -> Option<(V, u32)> {
     let (i, whole) = covering(segs, lo, hi)?;
     let s = &segs[i];
     Some(match whole {
-        true => Rc::clone(&s.val),
-        false => cut(Rc::clone(&s.val), lo - s.lsb, hi - lo, s.width),
+        true => (Rc::clone(&s.val), s.src),
+        false => (cut(Rc::clone(&s.val), lo - s.lsb, hi - lo, s.src), hi - lo),
     })
 }
 
@@ -658,7 +688,7 @@ fn pieces(segs: Option<&Vec<Piece>>, lsb: u32, width: u32, missing: &dyn Fn(u32,
         if o_hi < pos {
             out.push(missing(o_hi, pos - o_hi));
         }
-        out.push(cut(Rc::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.width));
+        out.push(cut(Rc::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.src));
         pos = o_lo;
     }
     if pos > lsb {
@@ -979,6 +1009,11 @@ fn merge(cond: &V, pre: &State, mut a: State, mut b: State, parallel: bool) -> S
                 .as_deref()
                 .and_then(|s| bits(s, lo, hi))
                 .or_else(|| before(lo, hi));
+            let src = [&na, &nb]
+                .into_iter()
+                .flatten()
+                .fold(hi - lo, |w, (_, n)| w.max(*n));
+            let (na, nb) = (na.map(|(v, _)| v), nb.map(|(v, _)| v));
             let v = match (na, nb) {
                 (None, None) => continue,
                 (Some(x), Some(y)) if x == y => x,
@@ -991,6 +1026,7 @@ fn merge(cond: &V, pre: &State, mut a: State, mut b: State, parallel: bool) -> S
                 lsb: lo,
                 width: hi - lo,
                 val: v,
+                src,
             });
         }
         out.insert(key, segs);
@@ -1495,10 +1531,10 @@ impl Exec<'_> {
             let w = t.width;
             let lo = top.saturating_sub(w);
             top = lo;
-            let part = if lhs.len() == 1 {
-                Rc::clone(&v)
+            let (part, src) = if lhs.len() == 1 {
+                (Rc::clone(&v), rhs.width.max(w))
             } else {
-                cut(Rc::clone(&v), lo, w, total)
+                (cut(Rc::clone(&v), lo, w, total), w)
             };
             let state = if blocking {
                 &mut self.blk
@@ -1508,10 +1544,10 @@ impl Exec<'_> {
             match &t.kind {
                 ExprKind::Signal {
                     signal: sig, lsb, ..
-                } => write(state, Key::Sig(*sig), *lsb, w, part),
-                ExprKind::Local(n) => write(state, Key::Local(n.clone()), 0, w, part),
+                } => write_src(state, Key::Sig(*sig), *lsb, w, part, src),
+                ExprKind::Local(n) => write_src(state, Key::Local(n.clone()), 0, w, part, src),
                 ExprKind::LocalBits { name, lsb, .. } => {
-                    write(state, Key::Local(name.clone()), *lsb, w, part)
+                    write_src(state, Key::Local(name.clone()), *lsb, w, part, src)
                 }
                 ExprKind::Dynamic { .. } | ExprKind::Select { .. } | ExprKind::Slice { .. } => {
                     if let Some(p) = self.place(t) {
