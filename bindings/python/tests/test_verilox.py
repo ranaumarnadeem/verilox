@@ -295,7 +295,7 @@ class Emit(unittest.TestCase):
             self.assertEqual(d.signal("top.u.y").width, 8)
 
     def test_rtlil_reports_what_it_cannot_write(self):
-        src = [fixture("codegen/rtlil_error_upward_reference.sv")]
+        src = [fixture("codegen/rtlil_error_loop.sv")]
         d = verilox.compile(src, top=["top"])
         self.assertFalse(d.has_errors)
         (x,) = d.emit_rtlil().diagnostics

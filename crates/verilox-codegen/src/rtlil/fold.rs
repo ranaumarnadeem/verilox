@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Cells with constant inputs, computed instead of written, so a recursive
 //! function stops where its arguments become constant.
 
