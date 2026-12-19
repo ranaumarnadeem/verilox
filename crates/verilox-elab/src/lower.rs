@@ -882,6 +882,18 @@ impl Elab<'_> {
     /// `'x` and `'z` are left for `settle`.
     fn lower_operand(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Expr {
         use SyntaxKind::*;
+        if let Some((x, at, ty)) = self.let_expansion(env, e) {
+            let span = self.span_or(e, dflt);
+            return match ty {
+                // A typed formal casts its actual (LRM 11.12).
+                Some(t) => {
+                    let w = t.width().max(1);
+                    let v = self.lower_sized(&at, &x, span, w);
+                    isolate(with_sign(resize_expr(v, w), t.signed))
+                }
+                None => self.lower_operand(&at, &x, span),
+            };
+        }
         let span = self.span_or(e, dflt);
         // Only operands whose value does not depend on the width of the
         // context are folded here (LRM 11.6.1); assignments fold whole

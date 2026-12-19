@@ -568,6 +568,9 @@ syntax_kinds! {
         IncDecExpr,
         AssignExpr,
         MinTypMaxExpr,
+        LetDecl,
+        LetPortList,
+        LetPort,
     }
 }
 

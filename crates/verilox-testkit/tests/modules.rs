@@ -277,8 +277,8 @@ module top (output y); leaf u (y); wire v = u.none; endmodule",
     assert_eq!(
         messages,
         [
-            "undeclared identifier 'nowhere'",
-            "'none' is not declared in 'top.u'"
+            "'none' is not declared in 'top.u'",
+            "undeclared identifier 'nowhere'"
         ]
     );
 }

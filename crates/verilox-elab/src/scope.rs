@@ -69,6 +69,19 @@ pub(crate) struct Env {
     pub type_prefix: String,
     /// Prefix of the locals of an expanded function or task, or empty.
     pub prefix: String,
+    /// Arguments of the `let` being expanded, innermost last.
+    pub lets: Rc<Vec<LetArg>>,
+}
+
+/// A formal of a `let`: it stands for the actual expression, read where the
+/// call is (LRM 11.12).
+#[derive(Clone, Debug)]
+pub(crate) struct LetArg {
+    pub name: String,
+    pub actual: SyntaxNode,
+    pub env: Env,
+    /// The type of a typed formal, which the actual is cast to.
+    pub ty: Option<crate::ty::Ty>,
 }
 
 impl Env {

@@ -62,10 +62,11 @@ An interface's signals are wires of the module that instantiates it, named
 by instance, such as `\bus.data`, and its logic is written there; a module
 it is passed to gets a port for each member of the modport, or each signal
 without one, such as `\b.data`, an output where it or a module below drives
-the signal. Interface functions and tasks, references up or across the
-hierarchy, loops that do not unroll and calls that cannot be expanded have
-no RTLIL form yet: each is reported
-as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
+the signal. A signal referenced up or across the hierarchy becomes a port
+named by its path, such as `\top.k`, on each module between the reader
+and the closest instance above both, an output where it is written. Loops
+that do not unroll and calls that cannot be expanded have no RTLIL form:
+each is reported as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
 proves the output equivalent to Yosys's own reading of a source it can
 parse. `scripts/equiv_hier.py` proves a whole design equivalent to
 yosys-slang's reading, one instance at a time, which scales to processor

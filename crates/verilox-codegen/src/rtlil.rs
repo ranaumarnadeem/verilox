@@ -72,6 +72,59 @@ struct Hier {
     /// For a reading instance: per signal, the wire name and the child and
     /// child port that drive it.
     reads: HashMap<InstanceId, HashMap<SignalId, HierRead>>,
+    /// Signals read up or across the hierarchy: input ports, by
+    /// specialization, on the way down from the closest common ancestor.
+    ups: HashMap<String, Vec<UpPort>>,
+}
+
+/// A signal of an instance above or beside, as an input port named by its
+/// path, such as `\top.k`.
+#[derive(Clone)]
+struct UpPort {
+    name: String,
+    width: u32,
+    signal: SignalId,
+    /// Written below rather than read.
+    output: bool,
+}
+
+fn target_signal(e: &Expr) -> Option<SignalId> {
+    match &e.kind {
+        ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } => Some(*signal),
+        ExprKind::Slice { base, .. } | ExprKind::Select { base, .. } => target_signal(base),
+        _ => None,
+    }
+}
+
+fn stmt_targets(s: &Stmt, f: &mut impl FnMut(SignalId)) {
+    match s {
+        Stmt::Assign { lhs, .. } => lhs.iter().filter_map(target_signal).for_each(f),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            stmt_targets(then_branch, f);
+            if let Some(e) = else_branch {
+                stmt_targets(e, f);
+            }
+        }
+        Stmt::Case { items, default, .. } => {
+            for i in items {
+                stmt_targets(&i.body, f);
+            }
+            if let Some(d) = default {
+                stmt_targets(d, f);
+            }
+        }
+        Stmt::Block(v) => {
+            for s in v {
+                stmt_targets(s, f);
+            }
+        }
+        Stmt::Loop { body, .. } => stmt_targets(body, f),
+        _ => {}
+    }
 }
 
 struct HierPort {
@@ -123,6 +176,24 @@ impl Hier {
                 }
             }
             for sig in refs {
+                hier.add_read(design, names, reader, sig);
+            }
+        }
+        hier.collect_ups(design, names);
+        hier
+    }
+
+    /// Ports that carry `sig` up from its instance to `reader`, above it.
+    fn add_read(
+        &mut self,
+        design: &Design,
+        names: &HashMap<InstanceId, String>,
+        reader: InstanceId,
+        sig: SignalId,
+    ) {
+        let hier = self;
+        {
+            {
                 let mut chain = Vec::new();
                 let mut cur = sig.instance();
                 while cur != reader {
@@ -133,12 +204,12 @@ impl Hier {
                     }
                 }
                 if cur != reader || chain.is_empty() {
-                    continue;
+                    return;
                 }
                 chain.reverse();
                 let leaf = &design[sig.instance()];
                 let Some(s) = leaf.signals.get(sig.index()) else {
-                    continue;
+                    return;
                 };
                 let width = total_width(s);
                 // The port of chain[k] that carries the signal: its path below
@@ -180,7 +251,76 @@ impl Hier {
                 );
             }
         }
-        hier
+    }
+
+    /// Reads of signals that are neither in the reader nor below it: the
+    /// closest common ancestor reads the signal, and each module on the way
+    /// down to the reader gets it as an input port.
+    fn collect_ups(&mut self, design: &Design, names: &HashMap<InstanceId, String>) {
+        for (reader, inst) in design.instances() {
+            if inst.kind == InstanceKind::Interface {
+                continue;
+            }
+            let mut refs = BTreeSet::new();
+            let mut note = |e: &Expr| {
+                for s in e.signals() {
+                    if s.instance() != reader
+                        && design[s.instance()].kind != InstanceKind::Interface
+                    {
+                        refs.insert(s);
+                    }
+                }
+            };
+            for p in &inst.processes {
+                for ev in &p.events {
+                    note(&ev.expr);
+                }
+                stmt_exprs(&p.body, &mut note);
+            }
+            for f in &inst.functions {
+                stmt_exprs(&f.body, &mut note);
+            }
+            let mut written = BTreeSet::new();
+            for p in &inst.processes {
+                stmt_targets(&p.body, &mut |s| {
+                    written.insert(s);
+                });
+            }
+            let above: Vec<InstanceId> =
+                std::iter::successors(Some(reader), |&i| design[i].parent).collect();
+            for sig in refs {
+                let Some(common) =
+                    std::iter::successors(Some(sig.instance()), |&i| design[i].parent)
+                        .find(|i| above.contains(i))
+                else {
+                    continue;
+                };
+                if common == reader {
+                    continue;
+                }
+                let Some(s) = design[sig.instance()].signals.get(sig.index()) else {
+                    continue;
+                };
+                let output = written.contains(&sig);
+                if sig.instance() != common {
+                    self.add_read(design, names, common, sig);
+                }
+                let name = format!("{}.{}", design[sig.instance()].path, s.name);
+                for &i in above.iter().take_while(|&&i| i != common) {
+                    let Some(spec) = names.get(&i) else { continue };
+                    let ports = self.ups.entry(spec.clone()).or_default();
+                    match ports.iter_mut().find(|p| p.name == name) {
+                        Some(p) => p.output |= output,
+                        None => ports.push(UpPort {
+                            name: name.clone(),
+                            width: total_width(s),
+                            signal: sig,
+                            output,
+                        }),
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -712,6 +852,18 @@ impl<'a> Module<'a> {
             }
         }
         self.interface_wires(&mut index);
+        let ups = self
+            .names
+            .get(&self.id)
+            .and_then(|n| hier.ups.get(n))
+            .map_or(&[][..], Vec::as_slice);
+        for up in ups {
+            let w = self.add_wire(ident(&up.name), up.width, false);
+            index += 1;
+            let dir = if up.output { "output" } else { "input" };
+            self.wires[w as usize].port = Some((dir, index));
+            self.foreign.insert(up.signal, w);
+        }
         let initial = |p: &&Process| p.kind == ProcessKind::Initial;
         for p in inst.processes.iter().filter(|p| !initial(p)) {
             self.process(p);
@@ -2454,6 +2606,19 @@ impl<'a> Module<'a> {
         }
         for (port, bits) in self.extra.get(name).into_iter().flatten() {
             let _ = writeln!(text, "    connect {} {}", ident(port), self.text(bits));
+        }
+        let hier = self.hier;
+        let ups = self
+            .names
+            .get(&child)
+            .and_then(|n| hier.ups.get(n))
+            .map_or(&[][..], Vec::as_slice);
+        for up in ups {
+            let Some(w) = self.signal_wire(up.signal, c.span) else {
+                continue;
+            };
+            let bits = self.bits(w);
+            let _ = writeln!(text, "    connect {} {}", ident(&up.name), self.text(&bits));
         }
         let ifaces = self.ifaces;
         let ports = self.names.get(&child).map_or(&[][..], |n| ifaces.ports(n));

@@ -1,0 +1,70 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "let declarations with typed, untyped and default formals, and without formals"
+input_file: tests/fixtures/parse/let_declaration.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [7:0] a, b, output logic [7:0] y)`
+      AnsiPort `input logic [7:0] a`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output logic [7:0] y`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y`
+    LetDecl `let add(x, y) = x + y;`
+      Name `add`
+      LetPortList `(x, y)`
+        LetPort `x`
+          Name `x`
+        LetPort `y`
+          Name `y`
+      BinaryExpr `x + y`
+        NameExpr `x`
+        NameExpr `y`
+    LetDecl `let pick(logic [7:0] x, untyped z = 8'h0f) = x & z;`
+      Name `pick`
+      LetPortList `(logic [7:0] x, untyped z = 8'h0f)`
+        LetPort `logic [7:0] x`
+          DataType `logic [7:0]`
+            PackedDim `[7:0]`
+              LiteralExpr `7`
+              LiteralExpr `0`
+          Name `x`
+        LetPort `untyped z = 8'h0f`
+          Name `z`
+          LiteralExpr `8'h0f`
+      BinaryExpr `x & z`
+        NameExpr `x`
+        NameExpr `z`
+    LetDecl `let both = a & b;`
+      Name `both`
+      BinaryExpr `a & b`
+        NameExpr `a`
+        NameExpr `b`
+    ContinuousAssign `assign y = add(pick(a), both);`
+      AssignItem `y = add(pick(a), both)`
+        NameExpr `y`
+        CallExpr `add(pick(a), both)`
+          NameExpr `add`
+          ArgList `(pick(a), both)`
+            OrderedArg `pick(a)`
+              CallExpr `pick(a)`
+                NameExpr `pick`
+                ArgList `(a)`
+                  OrderedArg `a`
+                    NameExpr `a`
+            OrderedArg `both`
+              NameExpr `both`

@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: "a hierarchical name may reach an instance declared later, beside or above the reader"
+input_file: tests/fixtures/dataflow/hier_later_sibling.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u2.a
+top.k
+  comb input
+  read by top.u1.y, top.m.r.y
+top.y
+  comb connection @19:14 <- top.u1.y
+top.z
+  comb connection @20:10 <- top.m.y
+top.m.y
+  comb connection @15:13 <- top.m.r.y
+  read by top.z
+top.m.r.y
+  comb assign @6:10 <- (top.u2.v + top.k)
+  read by top.m.y
+top.u1.y
+  comb assign @6:10 <- (top.u2.v + top.k)
+  read by top.y
+top.u2.a
+  comb connection @21:14 <- top.a
+  read by top.u2.v
+top.u2.v
+  comb assign @11:10 <- ~top.u2.a
+  read by top.u1.y, top.m.r.y
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-out of top.k: top.y, top.z
+fan-in of top.y: top.a, top.k
+fan-in of top.z: top.a, top.k

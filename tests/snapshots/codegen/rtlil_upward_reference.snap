@@ -1,0 +1,82 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: "references up and across the hierarchy become ports named by the signal's path"
+input_file: tests/fixtures/codegen/rtlil_upward_reference.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 4 input 2 \k
+  wire width 4 output 3 \y
+  wire output 4 \w
+  wire width 4 \u2.v
+  wire \u2.d
+  cell \reader \u1
+    connect \a \a
+    connect \y \y
+    connect \top.k \k
+    connect \top.w \w
+    connect \top.u2.v \u2.v
+    connect \top.u2.d \u2.d
+  end
+  cell \holder \u2
+    connect \a \k
+    connect \v \u2.v
+    connect \d \u2.d
+  end
+end
+module \reader
+  wire width 4 input 1 \a
+  wire width 4 output 2 \y
+  wire width 4 input 3 \top.k
+  wire output 4 \top.w
+  wire width 4 input 5 \top.u2.v
+  wire output 6 \top.u2.d
+  wire width 4 $xor$1_Y
+  wire width 4 $xor$2_Y
+  cell $xor $xor$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B \top.k
+    connect \Y $xor$1_Y
+  end
+  cell $xor $xor$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$1_Y
+    connect \B \top.u2.v
+    connect \Y $xor$2_Y
+  end
+  connect \top.w \a [0]
+  connect \y $xor$2_Y
+  connect \top.u2.d \a [1]
+end
+module \holder
+  wire width 4 input 1 \a
+  wire width 4 output 2 \v
+  wire output 3 \d
+  wire width 4 $add$1_Y
+  cell $add $add$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B { 3'000 \d }
+    connect \Y $add$1_Y
+  end
+  connect \v $add$1_Y
+end

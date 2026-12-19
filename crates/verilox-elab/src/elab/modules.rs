@@ -15,7 +15,7 @@ use super::{
     flatten_regions, Elab, IfaceBindings, Inherited, InstState, Override, Spawn, MAX_DEPTH,
 };
 use crate::check::Res;
-use crate::scope::Frame;
+use crate::scope::{Frame, Sym};
 use crate::{Instance, InstanceId, InstanceKind, Param, SignalId};
 
 /// A module elaborated on its own.
@@ -347,6 +347,40 @@ impl Elab<'_> {
             inst.name == name || inst.definition == name
         });
         inside.or_else(|| self.look_above(name))
+    }
+
+    /// The open modules and instances, outermost first.
+    pub(crate) fn scope_chain(&self) -> Vec<InstanceId> {
+        let mut chain: Vec<InstanceId> = self.open.iter().map(|o| o.id).collect();
+        for st in &self.stack {
+            if !chain.contains(&st.id) {
+                chain.push(st.id);
+            }
+        }
+        chain
+    }
+
+    pub(crate) fn is_open(&self, id: InstanceId) -> bool {
+        self.open.iter().any(|o| o.id == id)
+    }
+
+    /// An instance named `name` declared in an open module above (LRM 23.8).
+    /// Each module that depends on the answer notes one no reuse matches.
+    pub(crate) fn instance_above(&mut self, name: &str) -> Option<InstanceId> {
+        let mut found = None;
+        for k in (0..self.open.len()).rev() {
+            let id = self.open[k].id;
+            let frame = self.inst_frame(id)?;
+            if let Some(Sym::Instance(child)) = self.frames[frame].names.get(name).cloned() {
+                found = Some((k, child));
+                break;
+            }
+        }
+        let (k, child) = found?;
+        for o in &mut self.open[k + 1..] {
+            o.above.insert(name.to_string(), Above::Module(Some(child)));
+        }
+        Some(child)
     }
 
     /// Finds the innermost open module that `name` names, and notes the

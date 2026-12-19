@@ -192,6 +192,15 @@ impl Elab<'_> {
     /// Self-determined shape of an integral expression (LRM 11.6.1).
     pub(crate) fn shape(&mut self, env: &Env, e: &SyntaxNode) -> Shape {
         use SyntaxKind::*;
+        if let Some((x, at, ty)) = self.let_expansion(env, e) {
+            return match ty {
+                Some(t) => Shape {
+                    width: t.width().max(1),
+                    signed: t.signed,
+                },
+                None => self.shape(&at, &x),
+            };
+        }
         let sub = ast::exprs(e);
         match e.kind() {
             LiteralExpr => {
@@ -400,6 +409,12 @@ impl Elab<'_> {
     }
 
     fn eval_nonintegral(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        if let Some((x, at, ty)) = self.let_expansion(env, e) {
+            return match ty {
+                Some(_) => None,
+                None => self.eval_nonintegral(&at, &x),
+            };
+        }
         use SyntaxKind::*;
         match e.kind() {
             LiteralExpr => {
@@ -498,6 +513,15 @@ impl Elab<'_> {
     /// Evaluates an integral expression at `shape`: the context width and
     /// the expression's signedness.
     pub(crate) fn eval_at(&mut self, env: &Env, e: &SyntaxNode, shape: Shape) -> LogicVec {
+        if let Some((x, at, ty)) = self.let_expansion(env, e) {
+            return match ty {
+                Some(t) => match self.eval_to(&at, &x, &t) {
+                    Value::Logic(v) => v.with_signed(t.signed).resize(shape.width),
+                    _ => LogicVec::xs(shape.width.max(1)),
+                },
+                None => self.eval_at(&at, &x, shape),
+            };
+        }
         use SyntaxKind::*;
         let sub = ast::exprs(e);
         let x = || LogicVec::xs(shape.width.max(1));
@@ -1150,6 +1174,9 @@ impl Elab<'_> {
     /// Type of an expression that names a declared object, member or
     /// element.
     pub(crate) fn expr_ty(&mut self, env: &Env, e: &SyntaxNode) -> Option<Ty> {
+        if let Some((x, at, ty)) = self.let_expansion(env, e) {
+            return ty.or_else(|| self.expr_ty(&at, &x));
+        }
         match e.kind() {
             SyntaxKind::NameExpr => match self.lookup_expr(env, e) {
                 Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),

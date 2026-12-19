@@ -85,7 +85,14 @@ impl Elab<'_> {
                 match segs.as_slice() {
                     [n] => match self.lookup(env, n) {
                         Some(s) => Some(res_of(s)),
-                        None => self.upward(n),
+                        None => {
+                            // LRM 23.8: the first name of a hierarchical name.
+                            let dotted = e.parent().is_some_and(|p| {
+                                matches!(p.kind(), SyntaxKind::MemberExpr | SyntaxKind::SelectExpr)
+                                    && p.children().next().as_ref() == Some(e)
+                            });
+                            self.upward(n, dotted)
+                        }
                     },
                     [pkg, n] => {
                         if self.package_frame(pkg).is_none() {
@@ -157,9 +164,18 @@ impl Elab<'_> {
 
     /// An instance above the current one named `n`, by instance or
     /// definition name (LRM 23.8).
-    fn upward(&mut self, n: &str) -> Option<Res> {
-        if !self.expands() {
-            return self.upward_module(n).map(|id| Res::Instance(id, None));
+    fn upward(&mut self, n: &str, dotted: bool) -> Option<Res> {
+        if !self.expands() && !self.finalizing {
+            if let Some(id) = self.upward_module(n) {
+                return Some(Res::Instance(id, None));
+            }
+            if dotted {
+                if let Some(id) = self.instance_above(n) {
+                    return Some(Res::Instance(id, None));
+                }
+                self.later = true;
+            }
+            return None;
         }
         for k in (0..self.stack.len()).rev() {
             let id = self.stack[k].id;
@@ -172,8 +188,21 @@ impl Elab<'_> {
                 self.unique_below(k);
                 return Some(Res::Instance(id, None));
             }
+            // LRM 23.8: an instance declared in a scope above.
+            let child = self
+                .inst_frame(id)
+                .and_then(|f| self.frames[f].names.get(n).cloned())
+                .filter(|s| dotted && matches!(s, Sym::Instance(_) | Sym::InstArray(_)));
+            if let Some(s) = child {
+                self.unique_below(k);
+                return Some(res_of(s));
+            }
         }
         self.not_above(n);
+        // A sibling or an instance further on may not be elaborated yet.
+        if dotted {
+            self.later = true;
+        }
         None
     }
 
@@ -210,6 +239,9 @@ impl Elab<'_> {
                     Some(s) => self.seen_through(via, res_of(s)),
                     None if self.is_unknown_module(id) => Res::Opaque,
                     None => {
+                        if self.stack.iter().any(|st| st.id == id) || self.is_open(id) {
+                            self.later = true;
+                        }
                         // The message names the full path.
                         self.unique_below(0);
                         Res::Missing(format!(
@@ -365,6 +397,9 @@ impl Elab<'_> {
     }
 
     pub(crate) fn is_const(&mut self, env: &Env, e: &SyntaxNode) -> bool {
+        if let Some((x, at, _)) = self.let_expansion(env, e) {
+            return self.is_const(&at, &x);
+        }
         match e.kind() {
             SyntaxKind::LiteralExpr => true,
             SyntaxKind::NameExpr => matches!(

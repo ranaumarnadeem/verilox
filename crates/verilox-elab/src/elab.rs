@@ -81,6 +81,31 @@ pub(crate) struct InstState {
     signal_index: HashMap<String, usize>,
 }
 
+impl InstState {
+    /// The state of an instance whose elaboration is done, for lowering an
+    /// item of it again.
+    fn bare(id: InstanceId, nettype_none: bool) -> InstState {
+        InstState {
+            id,
+            nettype_none,
+            key: String::new(),
+            context: Context::default(),
+            overrides: Vec::new(),
+            used: Vec::new(),
+            positional: 0,
+            has_port_list: false,
+            pending: Vec::new(),
+            checks: Vec::new(),
+            defparams: Vec::new(),
+            inherited: Vec::new(),
+            port_order: Vec::new(),
+            port_dirs: HashMap::new(),
+            blackboxes: Vec::new(),
+            signal_index: HashMap::new(),
+        }
+    }
+}
+
 /// The names given to the elaborations of one module.
 #[derive(Default)]
 struct ModuleNames {
@@ -140,6 +165,14 @@ pub(crate) struct Elab<'a> {
     parts: HashMap<(InstanceId, InstanceId), InstanceId>,
     pub stack: Vec<InstState>,
     blackboxed: HashSet<String>,
+    /// Whether any `let` is declared, so expressions may stand for one.
+    pub(crate) has_lets: bool,
+    /// Items that name a member of an instance still being elaborated, such
+    /// as a sibling declared later, lowered again once the design is done.
+    deferred: Vec<(Vec<InstanceId>, bool, Env, SyntaxNode)>,
+    /// Set when a name is missing from an instance still being elaborated.
+    pub(crate) later: bool,
+    pub(crate) finalizing: bool,
     loop_blocks: usize,
     instance_limit_reported: bool,
     fallback: Option<Span>,
@@ -189,6 +222,10 @@ impl<'a> Elab<'a> {
             parts: HashMap::new(),
             stack: Vec::new(),
             blackboxed: HashSet::new(),
+            has_lets: false,
+            deferred: Vec::new(),
+            later: false,
+            finalizing: false,
             loop_blocks: 0,
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
@@ -231,6 +268,16 @@ impl<'a> Elab<'a> {
                 inherited: Vec::new(),
             });
             tops.push(id);
+        }
+        self.finalizing = true;
+        for (chain, nettype_none, env, node) in std::mem::take(&mut self.deferred) {
+            let last = chain.len() - 1;
+            for (k, &i) in chain.iter().enumerate() {
+                self.stack
+                    .push(InstState::bare(i, k == last && nettype_none));
+            }
+            self.check_item(&env, &node);
+            self.stack.truncate(self.stack.len() - chain.len());
         }
         let mut seen = HashSet::new();
         let diagnostics = self
@@ -549,7 +596,19 @@ impl<'a> Elab<'a> {
             .map(|st| std::mem::take(&mut st.checks))
             .unwrap_or_default();
         for (env, node) in checks {
+            let diags = self.diags.len();
+            let procs = self.instances[id].processes.len();
+            self.later = false;
             self.check_item(&env, &node);
+            if self.later && !self.finalizing {
+                self.diags.truncate(diags);
+                self.instances[id].processes.truncate(procs);
+                let none = self.stack.last().is_some_and(|st| st.nettype_none);
+                // Upward names resolve through the same scopes later.
+                let chain = self.scope_chain();
+                self.deferred.push((chain, none, env, node));
+                self.this_unique();
+            }
         }
         let blackboxes = self
             .stack
@@ -628,6 +687,16 @@ impl<'a> Elab<'a> {
                 SyntaxKind::TypedefDecl => self.typedef(env, item),
                 SyntaxKind::FunctionDecl => {
                     if let Some(n) = ast::name_of(item) {
+                        let sym = Sym::Func {
+                            node: item.clone(),
+                            frames: env.frames.clone(),
+                        };
+                        self.define(env, n, sym);
+                    }
+                }
+                SyntaxKind::LetDecl => {
+                    if let Some(n) = ast::name_of(item) {
+                        self.has_lets = true;
                         let sym = Sym::Func {
                             node: item.clone(),
                             frames: env.frames.clone(),
@@ -2036,9 +2105,10 @@ fn declared_names(nodes: &[SyntaxNode]) -> HashSet<String> {
                 .extend(ast::children(n, SyntaxKind::ParamAssign).filter_map(|a| ast::name_of(&a))),
             SyntaxKind::DataDecl | SyntaxKind::NetDecl | SyntaxKind::PortDecl => out
                 .extend(ast::children(n, SyntaxKind::Declarator).filter_map(|d| ast::name_of(&d))),
-            SyntaxKind::TypedefDecl | SyntaxKind::FunctionDecl | SyntaxKind::TaskDecl => {
-                out.extend(ast::name_of(n))
-            }
+            SyntaxKind::TypedefDecl
+            | SyntaxKind::FunctionDecl
+            | SyntaxKind::TaskDecl
+            | SyntaxKind::LetDecl => out.extend(ast::name_of(n)),
             SyntaxKind::Instantiation => out.extend(
                 ast::children(n, SyntaxKind::HierInstance).filter_map(|h| ast::name_of(&h)),
             ),

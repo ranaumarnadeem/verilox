@@ -9,10 +9,13 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 use crate::elab::Elab;
 use crate::ir::{Expr, ExprKind, SignalId, Stmt};
 use crate::lower::{total_width, unset};
-use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::scope::{Env, Frame, FrameId, LetArg, Sym};
 use crate::ty::{Ty, Value};
 use crate::unroll::{changed, roots, set_flag};
 use crate::Direction;
+
+/// Most `let` arguments in scope at once; a `let` that uses itself stops here.
+const MAX_LET_DEPTH: usize = 64;
 
 /// Most calls inside calls that are expanded. Each takes some 50 KB of stack
 /// in a debug build.
@@ -141,6 +144,104 @@ impl Elab<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The expression `e` stands for and where to read it, when `e` is a
+    /// formal of the `let` being expanded or a use of a `let` (LRM 11.12).
+    pub(crate) fn let_expansion(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+    ) -> Option<(SyntaxNode, Env, Option<Ty>)> {
+        if !self.has_lets {
+            return None;
+        }
+        let callee = match e.kind() {
+            SyntaxKind::NameExpr => {
+                if let [name] = ast::path_segments(e).as_slice() {
+                    if let Some(a) = env.lets.iter().rev().find(|a| &a.name == name) {
+                        return Some((a.actual.clone(), a.env.clone(), a.ty.clone()));
+                    }
+                }
+                e.clone()
+            }
+            SyntaxKind::CallExpr => ast::child(e, SyntaxKind::NameExpr)?,
+            _ => return None,
+        };
+        let Some(Sym::Func { node, frames }) = self.lookup_subroutine(env, &callee) else {
+            return None;
+        };
+        if node.kind() != SyntaxKind::LetDecl || env.lets.len() > MAX_LET_DEPTH {
+            return None;
+        }
+        let call = (e.kind() == SyntaxKind::CallExpr).then_some(e);
+        let (body, at) = self.bind_let(env, &node, frames, call)?;
+        Some((body, at, None))
+    }
+
+    fn bind_let(
+        &mut self,
+        env: &Env,
+        decl: &SyntaxNode,
+        frames: Vec<FrameId>,
+        call: Option<&SyntaxNode>,
+    ) -> Option<(SyntaxNode, Env)> {
+        let body = ast::exprs(decl).into_iter().last()?;
+        let decl_env = Env {
+            frames: frames.clone(),
+            ..Env::default()
+        };
+        let mut ordered = Vec::new();
+        let mut named = HashMap::new();
+        if let Some(list) = call.and_then(|c| ast::child(c, SyntaxKind::ArgList)) {
+            for a in list.children() {
+                let value = ast::exprs(&a).into_iter().next();
+                match (a.kind(), value) {
+                    (SyntaxKind::NamedArg, Some(v)) => {
+                        if let Some(n) = ast::name_of(&a) {
+                            named.insert(n, v);
+                        }
+                    }
+                    (SyntaxKind::OrderedArg, v) => ordered.push(v),
+                    _ => {}
+                }
+            }
+        }
+        let mut lets = Vec::new();
+        let ports = ast::child(decl, SyntaxKind::LetPortList);
+        for (k, port) in ports
+            .iter()
+            .flat_map(|l| ast::children(l, SyntaxKind::LetPort))
+            .enumerate()
+        {
+            let name = ast::name_of(&port)?;
+            let ty = ast::child(&port, SyntaxKind::DataType)
+                .map(|dt| self.resolve_type(&decl_env, &dt))
+                .filter(|t| t.is_integral() && t.unpacked.is_empty());
+            let given = named
+                .remove(&name)
+                .or_else(|| ordered.get(k).cloned().flatten());
+            let (actual, at) = match given {
+                Some(x) => (x, env.clone()),
+                None => (ast::exprs(&port).into_iter().next()?, decl_env.clone()),
+            };
+            lets.push(LetArg {
+                name,
+                actual,
+                env: at,
+                ty,
+            });
+        }
+        let mut all = env.lets.as_ref().clone();
+        all.extend(lets);
+        Some((
+            body,
+            Env {
+                frames,
+                lets: Rc::new(all),
+                ..Env::default()
+            },
+        ))
     }
 
     /// A function or task of an interface, called through an interface port

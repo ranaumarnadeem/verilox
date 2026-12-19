@@ -130,6 +130,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 11.3 | Operators and precedence | 1 |
 | 11.4 | Operator descriptions | 1 |
 | 11.5 | Operands and selects | 1 |
+| 11.12 | Let construct | 1 |
 | 12.4 | Conditional if | 1 |
 | 12.5 | Case statements | 1 |
 | 12.7 | Loop statements | 1 |
@@ -152,6 +153,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 23.2 | Module definitions and ports | 1 |
 | 23.3 | Module instances and connections | 1 |
 | 23.6 | Hierarchical names | 1 |
+| 23.8 | Upward name referencing | 1 |
 | 23.10 | Overriding module parameters | 1 |
 | 25.3 | Interface syntax | 1 |
 | 25.5 | Modports | 1 |
@@ -363,6 +365,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-127 | `parse/error_nesting_depth` | VLX-RECOVERY, 11.3 | 1 | nesting past the parser limit; E-NESTING-DEPTH |
 | PA-128 | `parse/default_disable` | VLX-VERIF-SKIP | 1 | default disable iff is skipped with a warning |
 | PA-129 | `parse/param_named_type_dims` | 6.20.1, 7.4.1 | 1 | a parameter of a named type with packed dimensions, next to one with unpacked dimensions |
+| PA-130 | `parse/let_declaration` | 11.12 | 1 | let declarations with typed, untyped and default formals, and without formals |
 
 ### 8.4 Elaboration
 
@@ -539,6 +542,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-83 | `dataflow/select_call_index` | VLX-DATAFLOW, 11.5.1, 13.4 | 3 | a select whose index is a call on a signal stays a run-time select, though the call has a value when the signal is unknown |
 | DF-84 | `dataflow/translate_off` | VLX-DATAFLOW, VLX-TRANSLATE | 3 | an instance and an assignment between translate_off and translate_on comments are not part of the design |
 | DF-85 | `dataflow/assign_in_expression` | VLX-DATAFLOW, 11.3.6 | 3 | an assignment in an expression runs before the statement, which reads the value it leaves |
+| DF-86 | `dataflow/let_expression` | VLX-DATAFLOW, 11.12 | 3 | a let stands for its expression with the actuals in place of the formals, at the width of the context |
+| DF-87 | `dataflow/hier_later_sibling` | VLX-DATAFLOW, 23.6, 23.8 | 3 | a hierarchical name reaches an instance declared after the reader, from beside it and from below |
 
 ### 8.6 Codegen
 
@@ -564,7 +569,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-18 | `codegen/rtlil_hierarchy` | VLX-RTLIL, 23.3.2, 23.10 | 3 | specializations as modules, instances as cells |
 | CG-19 | `codegen/rtlil_hierarchical_read` | VLX-RTLIL, 23.6 | 3 | downward reference through output ports |
 | CG-20 | `codegen/rtlil_function` | VLX-RTLIL, 13.4, 13.4.1 | 3 | function calls inlined; return guards later statements |
-| CG-21 | `codegen/rtlil_error_upward_reference` | VLX-RTLIL, 23.6 | 3 | reference up the hierarchy; E-RTLIL-UNSUPPORTED |
+| CG-21 | `codegen/rtlil_upward_reference` | VLX-RTLIL, 23.6, 23.8 | 3 | signals read or written up and across the hierarchy become ports named by their path, on each module below the common ancestor |
 | CG-22 | `codegen/rtlil_select_after_index` | VLX-RTLIL, 7.4.5, 11.5.1 | 3 | member and bit selects after a run-time index, read and written |
 | CG-23 | `codegen/rtlil_memory_write_mask` | VLX-RTLIL, 7.4.6, 10.4.2 | 3 | a memory with two ports, one writing part of a word |
 | CG-24 | `codegen/rtlil_generate_instances` | VLX-RTLIL, 27.4, 23.6 | 3 | instances of a generate loop become cells with different names |
@@ -588,3 +593,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-42 | `codegen/rtlil_interface_array` | VLX-RTLIL, 25.3 | 3 | each element of an interface array has its own wires, and an interface port without a modport carries every signal |
 | CG-43 | `codegen/rtlil_streaming` | VLX-RTLIL, 11.4.14 | 3 | a streaming concatenation as a value: slices from the right for <<, left-aligned in a wider target |
 | CG-44 | `codegen/rtlil_interface_function` | VLX-RTLIL, 25.3, 25.5, 13.4 | 3 | functions and tasks of an interface are inlined where they are called, and read its signals through the modport |
+| CG-45 | `codegen/rtlil_let` | VLX-RTLIL, 11.12 | 3 | a typed let formal casts its actual, and the let's value takes the width of its context |

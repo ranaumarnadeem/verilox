@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a let stands for its expression with the actuals in place of the formals, at the width of the context"
+input_file: tests/fixtures/dataflow/let_expression.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.s, top.m, top.t, top.d, top.n, top.u
+top.b
+  comb input
+  read by top.s, top.t, top.d, top.n
+top.c
+  comb input
+  read by top.n
+top.s
+  comb assign @14:10 <- (top.a + top.b)
+top.m
+  comb assign @15:10 <- (top.a & 8'd15)
+top.t
+  comb assign @16:10 <- (top.a & top.b)
+top.d
+  comb assign @17:10 <- (top.a & top.b)
+top.n
+  comb assign @18:10 <- ((top.a + top.b) + top.c)
+top.u
+  comb assign @19:10 <- ((top.a + top.a) + 7)
+-- cones --
+fan-out of top.a: top.s, top.m, top.t, top.d, top.n, top.u
+fan-out of top.b: top.s, top.t, top.d, top.n
+fan-out of top.c: top.n
+fan-in of top.s: top.a, top.b
+fan-in of top.m: top.a
+fan-in of top.t: top.a, top.b
+fan-in of top.d: top.a, top.b
+fan-in of top.n: top.a, top.b, top.c
+fan-in of top.u: top.a

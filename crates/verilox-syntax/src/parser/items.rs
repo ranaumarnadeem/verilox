@@ -278,7 +278,8 @@ pub(crate) fn module_item(p: &mut Parser) {
             }
         }
         KwDefault if p.nth(1) == KwDisable => skip_statement(p, "default disable"),
-        KwBind | KwLet => skip_statement(p, "verification statement"),
+        KwBind => skip_statement(p, "verification statement"),
+        KwLet => let_decl(p),
         _ if is_assertion(k) => skip_assertion(p),
         _ if at_name(p) && p.nth(1) == Colon && is_assertion(p.nth(2)) => skip_assertion(p),
         // LRM 20.11: elaboration system tasks are module items.
@@ -422,6 +423,38 @@ fn typedef(p: &mut Parser) {
 
 /// `parameter`, `localparam` or `specparam` declaration. In a parameter
 /// port list `terminated` is false and the declaration ends at `,` or `)`.
+/// LRM 11.12: `let name(ports) = expression;`.
+pub(crate) fn let_decl(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    name(p);
+    if p.at(LParen) {
+        let l = p.start();
+        p.bump();
+        while !p.at_any(&[RParen, Eof, Semi]) {
+            let port = p.start();
+            if !p.eat(KwUntyped) {
+                param_type(p);
+            }
+            name(p);
+            unpacked_dims(p);
+            if p.eat(Eq) {
+                crate::parser::expr::expect_expr(p);
+            }
+            port.complete(p, LetPort);
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+        p.expect(RParen);
+        l.complete(p, LetPortList);
+    }
+    p.expect(Eq);
+    crate::parser::expr::expect_expr(p);
+    p.expect(Semi);
+    m.complete(p, LetDecl);
+}
+
 pub(crate) fn param_decl(p: &mut Parser, terminated: bool) {
     let m = p.start();
     p.bump();
