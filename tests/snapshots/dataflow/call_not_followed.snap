@@ -1,17 +1,17 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: "a call whose body is out of reach is reported, as what it assigns has no driver"
+description: "a task that calls itself is followed one level and its inner call is reported, as what it assigns has no driver"
 input_file: tests/fixtures/dataflow/call_not_followed.sv
 ---
 == diagnostics ==
-W-UNFOLLOWED 20:13 call of 'bus.put' is not followed, what it assigns has no driver
+W-UNFOLLOWED 11:13 call of 'count' is not followed, what it assigns has no driver
 == output ==
 -- signals --
 top.a
   comb input
   read by top.y
 top.y
-  comb always_comb @18:3 <- top.a
+  comb always_comb @14:3 <- ((top.a != 0) ? (8'd0 + 1) : 8'd0)
 -- cones --
 fan-out of top.a: top.y
 fan-in of top.y: top.a

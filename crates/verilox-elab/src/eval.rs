@@ -1365,6 +1365,9 @@ impl Elab<'_> {
         env: &Env,
         e: &SyntaxNode,
     ) -> Option<(SyntaxNode, Vec<FrameId>)> {
+        if let Some(Sym::Func { node, frames }) = self.member_subroutine(env, e) {
+            return Some((node, frames));
+        }
         let callee = ast::child(e, SyntaxKind::NameExpr)?;
         match self.lookup_subroutine(env, &callee)? {
             Sym::Func { node, frames } => Some((node, frames)),

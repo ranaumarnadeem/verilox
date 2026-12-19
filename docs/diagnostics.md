@@ -963,27 +963,27 @@ W-LOOP-UNROLL 30:5 loop cannot be unrolled, the values it assigns are unknown
 
 Call or assignment whose effect the dataflow does not have, warning.
 
-Example, `tests/fixtures/dataflow/call_interface_function.sv`:
+Example, `tests/fixtures/dataflow/call_not_followed.sv`:
 
 ```systemverilog
-interface bus_if;
-  logic [7:0] key;
-  function automatic logic [7:0] mix(input logic [7:0] x);
-    return x ^ key;
-  endfunction
-endinterface
-module top (input logic [7:0] a, b, output logic [7:0] y);
-  bus_if bus ();
-  assign bus.key = b;
-  wire [7:0] mixed = bus.mix(a);
-  assign y = mixed;
+module top (input logic [3:0] a, output logic [7:0] y);
+  task automatic count(input logic [3:0] n, inout logic [7:0] acc);
+    if (n != 0) begin
+      acc = acc + 1;
+      count(n - 1, acc);
+    end
+  endtask
+  always_comb begin
+    y = 0;
+    count(a, y);
+  end
 endmodule
 ```
 
 Reports:
 
 ```text
-W-UNFOLLOWED 16:22 call of 'bus.mix' is not followed, what it reads is missing
+W-UNFOLLOWED 11:13 call of 'count' is not followed, what it assigns has no driver
 ```
 
 ## `W-UNDRIVEN`

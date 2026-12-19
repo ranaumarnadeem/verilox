@@ -19,7 +19,7 @@ use crate::ir::{
 use crate::range::Range;
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{dim_size, Base, Ty, Value};
-use crate::unroll::{guarded, join, set_flag, Jumps};
+use crate::unroll::{effects, guarded, join, set_flag, Jumps};
 use crate::InstanceId;
 
 /// Width of a type including its unpacked dimensions.
@@ -925,12 +925,22 @@ impl Elab<'_> {
             span,
         };
         match e.kind() {
+            StreamingExpr => match self.lower_stream(env, e, dflt) {
+                Some(v) => v,
+                None => self.opaque(env, e, dflt),
+            },
             IncDecExpr if is_prefix(e) => match sub.first() {
                 Some(x) => {
                     let x = self.lower_expr(env, x, dflt);
                     isolate(stepped(x, e, span))
                 }
                 None => mk(ExprKind::Opaque(Vec::new()), 1, false),
+            },
+            // LRM 11.3.6: the value assigned, of the target's type. The
+            // assignment runs before the statement, so this reads it.
+            AssignExpr => match sub.first() {
+                Some(target) => self.lower_operand(env, target, dflt),
+                None => self.opaque(env, e, dflt),
             },
             ParenExpr | IncDecExpr => match sub.first() {
                 Some(x) => self.lower_operand(env, x, dflt),
@@ -1694,6 +1704,31 @@ impl Elab<'_> {
                 };
             }
         }
+        if r.kind() == SyntaxKind::StreamingExpr && l.kind() != SyntaxKind::StreamingExpr {
+            if let Some(v) = self.lower_stream(env, r, dflt) {
+                // LRM 11.4.14.1: a wider target takes the stream from its
+                // left and zeros on the right.
+                return match width.checked_sub(v.width) {
+                    Some(0) | None => {
+                        slice_expr(&v, v.width.saturating_sub(width), width.min(v.width))
+                    }
+                    Some(pad) => Expr {
+                        span: v.span,
+                        width,
+                        signed: false,
+                        kind: ExprKind::Concat(vec![
+                            v,
+                            Expr {
+                                kind: ExprKind::Const(LogicVec::zeros(pad)),
+                                width: pad,
+                                signed: false,
+                                span: self.span_or(r, dflt),
+                            },
+                        ]),
+                    },
+                };
+            }
+        }
         let value = self.lower_sized(env, r, dflt, width);
         if l.kind() == SyntaxKind::StreamingExpr && value.width > width && width > 0 {
             // LRM 11.4.14.3: the stream takes the leftmost bits.
@@ -2010,6 +2045,64 @@ impl Elab<'_> {
             }
         }
         Some(out)
+    }
+
+    /// LRM 11.4.14: the value of a streaming concatenation, its operands
+    /// packed left to right; `<<` takes slices from the right end first,
+    /// each slice keeping its bit order. `None` when an operand is not
+    /// integral or the slice size is not a constant.
+    fn lower_stream(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Option<Expr> {
+        let braces = e
+            .children_with_tokens()
+            .filter(|t| t.kind() == SyntaxKind::LBrace);
+        let start = braces.last()?.text_range().start();
+        let (items, size): (Vec<_>, Vec<_>) =
+            e.children().partition(|c| c.text_range().start() > start);
+        let mut parts = Vec::new();
+        for x in &items {
+            if !ast::is_expr(x.kind()) || !self.expr_ty(env, x).is_none_or(|t| t.is_integral()) {
+                return None;
+            }
+            parts.push(self.lower_expr(env, x, dflt));
+        }
+        let total = parts.iter().map(|p| p.width).fold(0, u32::saturating_add);
+        if total == 0 || total > verilox_const::MAX_WIDTH {
+            return None;
+        }
+        let span = self.span_or(e, dflt);
+        let all = Expr {
+            kind: ExprKind::Concat(parts),
+            width: total,
+            signed: false,
+            span,
+        };
+        if ast::has_token(e, SyntaxKind::Shr) {
+            return Some(all);
+        }
+        let size = match size.first() {
+            None => 1,
+            Some(s) => match self.lookup_expr(env, s) {
+                Some(Sym::Type(t)) => t.width(),
+                _ if s.kind() == SyntaxKind::DataType => self.resolve_type(env, s).width(),
+                _ if self.is_const(env, s) => {
+                    u32::try_from(self.eval_self(env, s).as_i64()?).ok()?
+                }
+                _ => return None,
+            },
+        };
+        if size == 0 {
+            return None;
+        }
+        let slices = (0..total)
+            .step_by(size as usize)
+            .map(|lsb| slice_expr(&all, lsb, size.min(total - lsb)))
+            .collect();
+        Some(Expr {
+            kind: ExprKind::Concat(slices),
+            width: total,
+            signed: false,
+            span,
+        })
     }
 
     /// Lowers a continuous assignment, net declaration assignment, gate or
@@ -2486,9 +2579,20 @@ impl Elab<'_> {
         let span = self.span_or(s, dflt);
         match s.kind() {
             AssignStmt | ExprStmt => {
+                // An assignment in the statement runs first, so the
+                // statement reads the value it leaves.
+                let mut out: Vec<Stmt> = effects(s)
+                    .into_iter()
+                    .filter(|(x, always)| *always && x.kind() == AssignExpr)
+                    .map(|(x, _)| self.lower_expr_stmt(env, &x, span))
+                    .collect();
                 let stmt = self.lower_statement(env, s, span);
-                let after = self.lower_effects(env, s, true, span);
-                join(stmt, after)
+                let after = self.statement_effects(env, s, true, false, span);
+                if out.is_empty() {
+                    return join(stmt, after);
+                }
+                out.push(join(stmt, after));
+                Stmt::Block(out)
             }
             IfStmt | CaseStmt => {
                 let mut out = Vec::new();
@@ -2689,16 +2793,35 @@ impl Elab<'_> {
     }
 
     fn lower_assign(&mut self, env: &mut Env, x: &SyntaxNode, span: Span) -> Stmt {
-        use SyntaxKind::*;
         if let Some(counted) = self.assign_counter(env, x, span) {
             return counted;
         }
+        match self.assignment_parts(env, x, span) {
+            Some((lhs, rhs, blocking)) => Stmt::Assign {
+                lhs,
+                rhs,
+                blocking,
+                span,
+            },
+            None => Stmt::Null,
+        }
+    }
+
+    /// The targets of an assignment, the value they take, and whether it is
+    /// blocking.
+    fn assignment_parts(
+        &mut self,
+        env: &Env,
+        x: &SyntaxNode,
+        span: Span,
+    ) -> Option<(Vec<Expr>, Expr, bool)> {
+        use SyntaxKind::*;
         let ex = ast::exprs(x);
         let (Some(l), Some(r)) = (ex.first(), ex.last()) else {
-            return Stmt::Null;
+            return None;
         };
         if ex.len() < 2 {
-            return Stmt::Null;
+            return None;
         }
         let op = ast::tokens(x)
             .map(|t| t.kind())
@@ -2727,12 +2850,7 @@ impl Elab<'_> {
                 kind: ExprKind::Binary(bop, Box::new(cur), Box::new(value)),
             };
         }
-        Stmt::Assign {
-            lhs,
-            rhs,
-            blocking: op != Le,
-            span,
-        }
+        Some((lhs, rhs, op != Le))
     }
 
     pub(crate) fn lower_expr_stmt(&mut self, env: &mut Env, x: &SyntaxNode, span: Span) -> Stmt {

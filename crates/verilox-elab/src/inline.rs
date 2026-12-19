@@ -123,6 +123,14 @@ fn direction(node: &SyntaxNode) -> Option<Direction> {
 
 impl Elab<'_> {
     pub(crate) fn callee(&mut self, env: &Env, call: &SyntaxNode) -> Option<Callee> {
+        if let Some(sym) = self.member_subroutine(env, call) {
+            return match sym {
+                Sym::Func { node, frames } | Sym::Task { node, frames } => {
+                    Some(Callee { node, frames })
+                }
+                _ => None,
+            };
+        }
         let name = match call.kind() {
             SyntaxKind::NameExpr => call.clone(),
             _ => ast::child(call, SyntaxKind::NameExpr)?,
@@ -131,6 +139,25 @@ impl Elab<'_> {
             Sym::Func { node, frames } | Sym::Task { node, frames } => {
                 Some(Callee { node, frames })
             }
+            _ => None,
+        }
+    }
+
+    /// A function or task of an interface, called through an interface port
+    /// or an interface instance: `b.mix(a)`.
+    pub(crate) fn member_subroutine(&mut self, env: &Env, call: &SyntaxNode) -> Option<Sym> {
+        let member = call
+            .children()
+            .next()
+            .filter(|n| n.kind() == SyntaxKind::MemberExpr)?;
+        let base = ast::exprs(&member).into_iter().next()?;
+        let name = ast::name_of(&member)?;
+        let Some(crate::check::Res::Instance(id, _)) = self.resolve(env, &base) else {
+            return None;
+        };
+        let frame = self.inst_frame(id)?;
+        match self.frames[frame].names.get(&name).cloned()? {
+            s @ (Sym::Func { .. } | Sym::Task { .. }) => Some(s),
             _ => None,
         }
     }

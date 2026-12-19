@@ -300,7 +300,7 @@ pub(crate) fn effects(e: &SyntaxNode) -> Vec<(SyntaxNode, bool)> {
         .filter(|n| n.parent().is_none_or(|p| p.kind() != ExprStmt))
         .map(|n| {
             let inside = n.ancestors().skip(1).take_while(|a| ast::is_expr(a.kind()));
-            let always = n.kind() == IncDecExpr && !inside.into_iter().any(|a| optional(&a));
+            let always = !inside.into_iter().any(|a| optional(&a));
             (n, always)
         })
         .collect()
@@ -512,9 +512,27 @@ impl Elab<'_> {
         known: bool,
         span: Span,
     ) -> Vec<Stmt> {
+        self.statement_effects(env, e, known, true, span)
+    }
+
+    /// The effects of `e`; assignments in it only with `assigns`, as they
+    /// may run before the statement while the rest runs after it.
+    pub(crate) fn statement_effects(
+        &mut self,
+        env: &mut Env,
+        e: &SyntaxNode,
+        known: bool,
+        assigns: bool,
+        span: Span,
+    ) -> Vec<Stmt> {
         let mut out = Vec::new();
         for (x, always) in effects(e) {
-            if known && always {
+            if !assigns && x.kind() == SyntaxKind::AssignExpr {
+                continue;
+            }
+            // An assignment's value does not depend on when it happens, so
+            // it is exact before a condition too.
+            if (known || x.kind() == SyntaxKind::AssignExpr) && always {
                 out.push(self.lower_expr_stmt(env, &x, span));
                 continue;
             }

@@ -781,6 +781,22 @@ impl<'a> Module<'a> {
         }
     }
 
+    /// The interface and function a call such as `b.mix` names, through an
+    /// interface port or an interface instantiated here.
+    fn interface_function(&self, name: &str) -> Option<(&'a Instance, &'a Function)> {
+        let (port, func) = name.rsplit_once('.')?;
+        let design = self.design;
+        let inst = self.inst;
+        let bound = port_interface(inst, port).or_else(|| {
+            inst.children.iter().copied().find(|&c| {
+                design[c].kind == InstanceKind::Interface && relative_path(design, c) == port
+            })
+        })?;
+        let owner = &design[bound];
+        let f = owner.functions.iter().find(|f| f.name == func)?;
+        Some((owner, f))
+    }
+
     /// The ports of an interface instantiated here drive its wires.
     fn interface_connections(&mut self, child: InstanceId) {
         let c = &self.design[child];
@@ -1396,8 +1412,18 @@ impl<'a> Module<'a> {
             }
             ExprKind::Call(name, args) => {
                 let inst = self.inst;
-                match inst.functions.iter().find(|f| f.name == *name) {
-                    Some(f) => self.call(f, args, e.span),
+                let local = inst.functions.iter().find(|f| f.name == *name);
+                let found = match local {
+                    Some(f) => Some((inst, f)),
+                    None => self.interface_function(name),
+                };
+                match found {
+                    Some((owner, f)) => {
+                        self.inst = owner;
+                        let v = self.call(f, args, e.span);
+                        self.inst = inst;
+                        v
+                    }
                     None => {
                         self.unsupported(e.span, &format!("call of '{name}'"));
                         vec![X; e.width as usize]
@@ -1785,7 +1811,7 @@ impl<'a> Module<'a> {
             seen.extend(now);
         }
         let key = FunctionCall {
-            name: f.name.clone(),
+            name: format!("{}.{}", self.inst.path, f.name),
             args: values.clone(),
             seen: seen.clone(),
         };
@@ -1842,7 +1868,8 @@ impl<'a> Module<'a> {
     /// The signals that a function reads by name, also through the functions
     /// it calls.
     fn read_by(&mut self, f: &Function) -> Rc<Vec<SignalId>> {
-        if let Some(found) = self.function_reads.get(&f.name) {
+        let key = format!("{}.{}", self.inst.path, f.name);
+        if let Some(found) = self.function_reads.get(&key) {
             return Rc::clone(found);
         }
         let mut called = vec![f.name.clone()];
@@ -1862,8 +1889,7 @@ impl<'a> Module<'a> {
             });
         }
         let found: Rc<Vec<SignalId>> = Rc::new(found.into_iter().collect());
-        self.function_reads
-            .insert(f.name.clone(), Rc::clone(&found));
+        self.function_reads.insert(key, Rc::clone(&found));
         found
     }
 

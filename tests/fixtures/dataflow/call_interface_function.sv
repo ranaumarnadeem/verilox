@@ -1,9 +1,7 @@
 // @test: dataflow
-// @desc: a call of a function of an interface keeps its name and is reported, as what it reads is missing
+// @desc: a call of a function of an interface is followed and reads the signals of the interface
 // @lrm: VLX-DATAFLOW, 13.4, 25.3
 // @top: top
-// @expect: warning
-// @diag: W-UNFOLLOWED
 interface bus_if;
   logic [7:0] key;
   function automatic logic [7:0] mix(input logic [7:0] x);

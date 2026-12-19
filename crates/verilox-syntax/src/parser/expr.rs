@@ -50,6 +50,13 @@ pub(crate) fn expr(p: &mut Parser) -> Option<CompletedMarker> {
 
 /// Expression, or reports a missing one and leaves an empty error node in
 /// its place, so operand positions stay fixed.
+/// Operators of an assignment inside an expression; `<=` there is a
+/// comparison.
+const EXPR_ASSIGN_OPS: &[SyntaxKind] = &[
+    Eq, PlusEq, MinusEq, StarEq, SlashEq, PercentEq, AmpEq, PipeEq, CaretEq, ShlEq, ShrEq, AShlEq,
+    AShrEq,
+];
+
 pub(crate) fn expect_expr(p: &mut Parser) {
     if expr(p).is_none() {
         missing_expr(p);
@@ -285,7 +292,17 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
         LParen => {
             let m = p.start();
             p.bump();
-            expect_expr(p);
+            let inner = expr(p);
+            if inner.is_none() {
+                missing_expr(p);
+            }
+            // LRM 11.3.6: an assignment in an expression, in parentheses.
+            if let (Some(lhs), true) = (inner, p.at_any(EXPR_ASSIGN_OPS)) {
+                let a = lhs.precede(p);
+                p.bump();
+                expect_expr(p);
+                a.complete(p, AssignExpr);
+            }
             if p.at(Colon) {
                 p.bump();
                 expect_expr(p);

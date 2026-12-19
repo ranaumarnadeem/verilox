@@ -1,11 +1,10 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: "a call of a function of an interface keeps its name and is reported, as what it reads is missing"
+description: a call of a function of an interface is followed and reads the signals of the interface
 input_file: tests/fixtures/dataflow/call_interface_function.sv
 ---
 == diagnostics ==
-N-UNUSED 8:15 'top.bus.key' is driven but never read
-W-UNFOLLOWED 16:22 call of 'bus.mix' is not followed, what it reads is missing
+(none)
 == output ==
 -- signals --
 top.a
@@ -15,13 +14,14 @@ top.b
   comb input
   read by top.bus.key
 top.y
-  comb assign @17:10 <- top.mixed
+  comb assign @15:10 <- top.mixed
 top.mixed
-  comb assign @16:14 <- bus.mix(top.a)
+  comb assign @14:14 <- bus.mix(top.a, top.bus.key)
   read by top.y
 top.bus.key
-  comb assign @15:10 <- top.b
+  comb assign @13:10 <- top.b
+  read by top.mixed
 -- cones --
 fan-out of top.a: top.y
-fan-out of top.b: (none)
-fan-in of top.y: top.a
+fan-out of top.b: top.y
+fan-in of top.y: top.a, top.b

@@ -525,7 +525,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-69 | `dataflow/task_return` | VLX-DATAFLOW, 12.8, 9.6.2, 13.3 | 3 | return and disable leave a task early without inferring a latch |
 | DF-70 | `dataflow/function_output` | VLX-DATAFLOW, 13.4.1, 13.5 | 3 | output arguments of void functions and of calls in expressions, conditions and declarations |
 | DF-71 | `dataflow/streaming_target` | VLX-DATAFLOW, 11.4.14.2, 11.4.14.3 | 3 | a streaming concatenation as an assignment target drives its operands |
-| DF-72 | `dataflow/call_not_followed` | VLX-DATAFLOW, 13.3, 25.3 | 3 | a call whose body is out of reach is reported; W-UNFOLLOWED |
+| DF-72 | `dataflow/call_not_followed` | VLX-DATAFLOW, 13.3, 13.4.2 | 3 | a task that calls itself is followed one level and its inner call is reported, as what it assigns has no driver; W-UNFOLLOWED |
 | DF-73 | `dataflow/port_default` | VLX-DATAFLOW, 23.2.2.4 | 3 | an input port left out of the connections has its default |
 | DF-74 | `dataflow/supply_net` | VLX-DATAFLOW, 6.7 | 3 | supply0 and supply1 nets are constants |
 | DF-75 | `dataflow/struct_unpacked` | VLX-DATAFLOW, 7.2, 10.9.2 | 3 | the elements of an array member of an unpacked struct do not overlap, also through a port and a pattern |
@@ -533,11 +533,12 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-77 | `dataflow/increment_prefix` | VLX-DATAFLOW, 11.4.2 | 3 | ++i inside an expression gives the value after it |
 | DF-78 | `dataflow/tristate_gate` | VLX-DATAFLOW, 28.3 | 3 | bufif and notif gates drive their input while enabled and z otherwise |
 | DF-79 | `dataflow/inside_common_width` | VLX-DATAFLOW, 11.4.13, 12.5, 12.5.4 | 3 | inside and case compare every item at the widest operand, signed only when all are |
-| DF-80 | `dataflow/call_interface_function` | VLX-DATAFLOW, 13.4, 25.3 | 3 | a call of a function of an interface keeps its name and is reported, as what it reads is missing; W-UNFOLLOWED |
+| DF-80 | `dataflow/call_interface_function` | VLX-DATAFLOW, 13.4, 25.3 | 3 | a call of a function of an interface is followed and reads the signals of the interface |
 | DF-81 | `dataflow/variable_initializer` | VLX-DATAFLOW, 6.8 | 3 | a variable declared with a value gets it once, at the start; one nothing else drives keeps it |
 | DF-82 | `dataflow/pattern_default_nested` | VLX-DATAFLOW, 10.9.1, 10.9.2 | 3 | a default item fills every element of a two-dimensional array and each member of its structs, in a reset and from a signal |
 | DF-83 | `dataflow/select_call_index` | VLX-DATAFLOW, 11.5.1, 13.4 | 3 | a select whose index is a call on a signal stays a run-time select, though the call has a value when the signal is unknown |
 | DF-84 | `dataflow/translate_off` | VLX-DATAFLOW, VLX-TRANSLATE | 3 | an instance and an assignment between translate_off and translate_on comments are not part of the design |
+| DF-85 | `dataflow/assign_in_expression` | VLX-DATAFLOW, 11.3.6 | 3 | an assignment in an expression runs before the statement, which reads the value it leaves |
 
 ### 8.6 Codegen
 
@@ -585,3 +586,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-40 | `codegen/rtlil_initial_condition` | VLX-RTLIL, 6.8, 11.6.1 | 3 | an initial block under a constant comparison of parameters is folded, so its value stays a constant |
 | CG-41 | `codegen/rtlil_interface` | VLX-RTLIL, 25.3, 25.5 | 3 | an interface becomes wires and logic in the module that instantiates it, and one port per modport member in the modules it is passed to |
 | CG-42 | `codegen/rtlil_interface_array` | VLX-RTLIL, 25.3 | 3 | each element of an interface array has its own wires, and an interface port without a modport carries every signal |
+| CG-43 | `codegen/rtlil_streaming` | VLX-RTLIL, 11.4.14 | 3 | a streaming concatenation as a value: slices from the right for <<, left-aligned in a wider target |
+| CG-44 | `codegen/rtlil_interface_function` | VLX-RTLIL, 25.3, 25.5, 13.4 | 3 | functions and tasks of an interface are inlined where they are called, and read its signals through the modport |

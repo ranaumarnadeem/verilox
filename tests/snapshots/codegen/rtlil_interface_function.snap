@@ -1,0 +1,122 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "functions and tasks of an interface are inlined where they are called, and read its signals through the modport"
+input_file: tests/fixtures/codegen/rtlil_interface_function.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 8 input 1 \a
+  wire width 8 input 2 \k
+  wire width 8 output 3 \y
+  wire width 8 output 4 \z
+  wire width 8 output 5 \w
+  wire width 8 \bus.key
+  wire width 8 $not$1_Y
+  wire width 8 $fn2\x
+  wire width 8 $fn2\mix
+  wire $fn2\$done
+  wire width 8 $fn3\x
+  wire width 8 $fn3\rot
+  wire $fn3\$done
+  wire width 8 $0$fn3\rot
+  wire width 8 $xor$5_Y
+  wire width 8 $0$fn2\mix
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  cell $xor $xor$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $fn3\rot
+    connect \B \bus.key
+    connect \Y $xor$5_Y
+  end
+  cell \use_if \u
+    connect \a \a
+    connect \y \y
+    connect \z \z
+    connect \b.key \bus.key
+  end
+  process $proc$4
+    assign $0$fn3\rot { $fn3\x [6:0] $fn3\x [7] }
+    sync always
+      update $fn3\rot $0$fn3\rot
+  end
+  process $proc$6
+    assign $0$fn2\mix $xor$5_Y
+    sync always
+      update $fn2\mix $0$fn2\mix
+  end
+  connect \bus.key \k
+  connect $fn2\x $not$1_Y
+  connect $fn3\x $fn2\x
+  connect \w $fn2\mix
+end
+module \use_if
+  wire width 8 input 2 \a
+  wire width 8 output 3 \y
+  wire width 8 output 4 \z
+  wire width 8 input 5 \b.key
+  wire width 8 $fn1\x
+  wire width 8 $fn1\mix
+  wire $fn1\$done
+  wire width 8 $fn2\x
+  wire width 8 $fn2\rot
+  wire $fn2\$done
+  wire width 8 $0$fn2\rot
+  wire width 8 $xor$4_Y
+  wire width 8 $0$fn1\mix
+  wire width 8 $local\put.x
+  wire width 8 $local\put.o
+  wire width 8 $and$6_Y
+  wire width 8 $0\z
+  cell $xor $xor$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $fn2\rot
+    connect \B \b.key
+    connect \Y $xor$4_Y
+  end
+  cell $and $and$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B \b.key
+    connect \Y $and$6_Y
+  end
+  process $proc$3
+    assign $0$fn2\rot { $fn2\x [6:0] $fn2\x [7] }
+    sync always
+      update $fn2\rot $0$fn2\rot
+  end
+  process $proc$5
+    assign $0$fn1\mix $xor$4_Y
+    sync always
+      update $fn1\mix $0$fn1\mix
+  end
+  process $proc$7
+    assign $0\z $and$6_Y
+    sync always
+      update \z $0\z
+  end
+  connect $fn1\x \a
+  connect $fn2\x $fn1\x
+  connect \y $fn1\mix
+end

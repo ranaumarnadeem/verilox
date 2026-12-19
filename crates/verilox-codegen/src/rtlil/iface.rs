@@ -132,6 +132,23 @@ impl Ifaces {
                 });
             }
         }
+        // A call of an interface function reads what the function reads.
+        let mut calls = Vec::new();
+        for p in &inst.processes {
+            stmt_exprs(&p.body, &mut |e| {
+                if let ExprKind::Call(name, _) = &e.kind {
+                    calls.push(name.clone());
+                }
+            });
+        }
+        for name in calls {
+            let Some((port, func)) = name.rsplit_once('.') else {
+                continue;
+            };
+            if let Some(bound) = port_interface(inst, port) {
+                function_reads(design, bound, func, &mut uses);
+            }
+        }
         for (sig, write) in uses {
             note(sig, write, &mut found);
         }
@@ -169,6 +186,27 @@ impl Ifaces {
             .collect();
         self.ports.insert(spec.to_string(), ports.clone());
         ports
+    }
+}
+
+/// Signals of interface `iface` that its function `func` reads, with the
+/// functions it calls.
+fn function_reads(design: &Design, iface: InstanceId, func: &str, out: &mut Vec<(SignalId, bool)>) {
+    let owner = &design[iface];
+    let mut todo = vec![func.to_string()];
+    let mut seen = Vec::new();
+    while let Some(name) = todo.pop() {
+        if seen.contains(&name) {
+            continue;
+        }
+        let Some(f) = owner.functions.iter().find(|f| f.name == name) else {
+            continue;
+        };
+        stmt_exprs(&f.body, &mut |e| match &e.kind {
+            ExprKind::Call(n, _) => todo.push(n.clone()),
+            _ => reads(e, out),
+        });
+        seen.push(name);
     }
 }
 
