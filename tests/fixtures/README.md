@@ -152,6 +152,7 @@ becomes the source of truth and this table is generated from it.
 | `W-COMB-LOOP` | dataflow | Combinational loop |
 | `W-LOOP-UNROLL` | dataflow | Loop whose iterations are not known |
 | `W-UNFOLLOWED` | dataflow | Call or assignment whose effect the dataflow does not have |
+| `W-READMEM` | elab | Memory contents file that cannot be read, or text in it that is not an address or a word |
 | `W-UNDRIVEN` | dataflow | Signal read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
 | `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |

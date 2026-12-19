@@ -166,6 +166,11 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
     elab_options.tops.clone_from(&sources.tops);
     elab_options.blackbox_unknown = sources.blackbox_unknown;
     elab_options.expand = sources.expand;
+    for &(id, _) in &files {
+        if let Some(path) = db.file(id).path() {
+            elab_options.files.insert(id, path.to_path_buf());
+        }
+    }
     let design = elab::elaborate(&library, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()

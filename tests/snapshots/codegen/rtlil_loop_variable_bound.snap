@@ -1,0 +1,350 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: a loop bounded by a signal unrolls until the widths of the operands decide the condition
+input_file: tests/fixtures/codegen/rtlil_loop_variable_bound.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 8 input 1 \a
+  wire width 2 input 2 \n
+  wire input 3 \m
+  wire width 8 output 4 \y
+  wire width 8 output 5 \z
+  wire $le$1_Y
+  wire width 8 $2\y
+  wire width 8 $add$3_Y
+  wire $le$4_Y
+  wire width 8 $5\y
+  wire width 8 $add$6_Y
+  wire $le$7_Y
+  wire width 8 $8\y
+  wire width 8 $add$9_Y
+  wire $le$10_Y
+  wire width 8 $11\y
+  wire width 8 $add$12_Y
+  wire $lt$13_Y
+  wire width 8 $14\z
+  wire $lt$15_Y
+  wire width 8 $16\z
+  wire width 32 $add$17_Y
+  wire width 8 $shr$18_Y
+  wire width 8 $xor$19_Y
+  wire $lt$20_Y
+  wire width 8 $21\z
+  wire $lt$22_Y
+  wire width 8 $23\z
+  wire width 32 $add$24_Y
+  wire width 8 $shr$25_Y
+  wire width 8 $xor$26_Y
+  wire $lt$27_Y
+  wire width 8 $28\z
+  wire $lt$29_Y
+  wire width 8 $30\z
+  wire width 32 $add$31_Y
+  wire width 8 $shr$32_Y
+  wire width 8 $xor$33_Y
+  wire width 8 $0\y
+  wire width 8 $0\z
+  cell $le $le$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \n
+    connect \Y $le$1_Y
+  end
+  cell $add $add$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A 8'00000000
+    connect \B { 7'0000000 \a [0] }
+    connect \Y $add$3_Y
+  end
+  cell $le $le$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 1'1
+    connect \B \n
+    connect \Y $le$4_Y
+  end
+  cell $add $add$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$3_Y
+    connect \B { 7'0000000 \a [1] }
+    connect \Y $add$6_Y
+  end
+  cell $le $le$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 2'10
+    connect \B \n
+    connect \Y $le$7_Y
+  end
+  cell $add $add$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$6_Y
+    connect \B { 7'0000000 \a [2] }
+    connect \Y $add$9_Y
+  end
+  cell $le $le$10
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 2'11
+    connect \B \n
+    connect \Y $le$10_Y
+  end
+  cell $add $add$12
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$9_Y
+    connect \B { 7'0000000 \a [3] }
+    connect \Y $add$12_Y
+  end
+  cell $lt $lt$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \n
+    connect \Y $lt$13_Y
+  end
+  cell $lt $lt$15
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \m
+    connect \Y $lt$15_Y
+  end
+  cell $add $add$17
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A 32'00000000000000000000000000000000
+    connect \B 32'00000000000000000000000000000000
+    connect \Y $add$17_Y
+  end
+  cell $shr $shr$18
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B $add$17_Y
+    connect \Y $shr$18_Y
+  end
+  cell $xor $xor$19
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A 8'00000000
+    connect \B $shr$18_Y
+    connect \Y $xor$19_Y
+  end
+  cell $lt $lt$20
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 1'1
+    connect \B \n
+    connect \Y $lt$20_Y
+  end
+  cell $lt $lt$22
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \m
+    connect \Y $lt$22_Y
+  end
+  cell $add $add$24
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A 32'00000000000000000000000000000001
+    connect \B 32'00000000000000000000000000000000
+    connect \Y $add$24_Y
+  end
+  cell $shr $shr$25
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B $add$24_Y
+    connect \Y $shr$25_Y
+  end
+  cell $xor $xor$26
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $16\z
+    connect \B $shr$25_Y
+    connect \Y $xor$26_Y
+  end
+  cell $lt $lt$27
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A 2'10
+    connect \B \n
+    connect \Y $lt$27_Y
+  end
+  cell $lt $lt$29
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A 1'0
+    connect \B \m
+    connect \Y $lt$29_Y
+  end
+  cell $add $add$31
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A 32'00000000000000000000000000000010
+    connect \B 32'00000000000000000000000000000000
+    connect \Y $add$31_Y
+  end
+  cell $shr $shr$32
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B $add$31_Y
+    connect \Y $shr$32_Y
+  end
+  cell $xor $xor$33
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $23\z
+    connect \B $shr$32_Y
+    connect \Y $xor$33_Y
+  end
+  process $proc$34
+    assign $2\y 8'00000000
+    assign $14\z 8'00000000
+    assign $0\y $2\y
+    assign $0\z $14\z
+    switch $le$1_Y
+      case 1'1
+        assign $5\y $add$3_Y
+        assign $2\y $5\y
+        switch $le$4_Y
+          case 1'1
+            assign $8\y $add$6_Y
+            assign $5\y $8\y
+            switch $le$7_Y
+              case 1'1
+                assign $11\y $add$9_Y
+                assign $8\y $11\y
+                switch $le$10_Y
+                  case 1'1
+                    assign $11\y $add$12_Y
+                  case 
+                end
+              case 
+            end
+          case 
+        end
+      case 
+    end
+    switch $lt$13_Y
+      case 1'1
+        assign $16\z 8'00000000
+        assign $21\z $16\z
+        assign $14\z $21\z
+        switch $lt$15_Y
+          case 1'1
+            assign $16\z $xor$19_Y
+          case 
+        end
+        switch $lt$20_Y
+          case 1'1
+            assign $23\z $16\z
+            assign $28\z $23\z
+            assign $21\z $28\z
+            switch $lt$22_Y
+              case 1'1
+                assign $23\z $xor$26_Y
+              case 
+            end
+            switch $lt$27_Y
+              case 1'1
+                assign $30\z $23\z
+                assign $28\z $30\z
+                switch $lt$29_Y
+                  case 1'1
+                    assign $30\z $xor$33_Y
+                  case 
+                end
+              case 
+            end
+          case 
+        end
+      case 
+    end
+    sync always
+      update \y $0\y
+      update \z $0\z
+  end
+end

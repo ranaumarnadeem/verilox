@@ -143,7 +143,7 @@ pub(crate) enum DeclFrom {
 
 pub(crate) struct Elab<'a> {
     pub lib: &'a Library,
-    opts: &'a Options,
+    pub(crate) opts: &'a Options,
     pub diags: Vec<Diagnostic>,
     pub instances: Instances,
     pub frames: Vec<Frame>,

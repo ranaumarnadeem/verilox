@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: reading an input port of an instance below reads the signal connected to it
+input_file: tests/fixtures/codegen/rtlil_child_input_port.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 4 input 2 \c
+  wire width 4 output 3 \y
+  wire width 4 output 4 \z
+  wire width 4 output 5 \w
+  wire width 4 $xor$1_Y
+  cell $xor $xor$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \c
+    connect \B \a
+    connect \Y $xor$1_Y
+  end
+  cell \mid \m
+    connect \b \c
+    connect \y \y
+  end
+  cell \leaf \u
+    connect \a \a
+  end
+  connect \z $xor$1_Y
+  connect \w \c
+end
+module \mid
+  wire width 4 input 1 \b
+  wire width 4 output 2 \y
+  cell \leaf \l
+    connect \a \b
+    connect \y \y
+  end
+end
+module \leaf
+  wire width 4 input 1 \a
+  wire width 4 output 2 \y
+  wire width 4 $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  connect \y $not$1_Y
+end

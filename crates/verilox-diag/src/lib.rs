@@ -101,6 +101,7 @@ codes! {
     CombLoop => "W-COMB-LOOP", "Combinational loop";
     LoopUnroll => "W-LOOP-UNROLL", "Loop whose iterations are not known";
     Unfollowed => "W-UNFOLLOWED", "Call or assignment whose effect the dataflow does not have";
+    ReadMem => "W-READMEM", "Memory contents file that cannot be read, or text in it that is not an address or a word";
     Undriven => "W-UNDRIVEN", "Signal read but never driven";
     Unused => "N-UNUSED", "Signal driven but never read";
     RtlilUnsupported => "E-RTLIL-UNSUPPORTED", "Construct the RTLIL output cannot represent";

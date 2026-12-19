@@ -3,6 +3,7 @@
 //! `read_rtlil`. Operators become cells at their context width (LRM 11.6),
 //! procedures become RTLIL processes for Yosys's `proc` passes.
 
+mod fold;
 mod iface;
 mod memory;
 
@@ -24,6 +25,9 @@ use verilox_span::Span;
 use crate::elab_emit::specializations;
 use iface::Ifaces;
 use memory::Memory;
+
+/// Deepest a recursive function is expanded (LRM 13.4.2).
+const MAX_RECURSION: usize = 64;
 
 /// Most bits the branches of one write at a run-time position may copy.
 const MAX_WRITE_BITS: u64 = 1 << 26;
@@ -75,6 +79,37 @@ struct Hier {
     /// Signals read up or across the hierarchy: input ports, by
     /// specialization, on the way down from the closest common ancestor.
     ups: HashMap<String, Vec<UpPort>>,
+    /// For a reading instance: input ports of instances below it, and the
+    /// signals they are connected to.
+    sources: HashMap<(InstanceId, SignalId), SignalId>,
+}
+
+/// The signal that an input port of an instance below `reader` is connected
+/// to, through ports connected to whole signals.
+fn input_source(design: &Design, reader: InstanceId, sig: SignalId) -> Option<SignalId> {
+    let mut cur = sig;
+    while cur.instance() != reader {
+        let inst = &design[cur.instance()];
+        let s = inst.signals.get(cur.index())?;
+        let input = inst
+            .ports
+            .iter()
+            .any(|p| p.name == s.name && p.direction == Direction::In);
+        if !input {
+            break;
+        }
+        let conn = inst.connections.iter().find(|c| c.port == s.name)?;
+        let e = conn.expr.as_ref()?;
+        let ExprKind::Signal { signal, lsb: 0, .. } = e.kind else {
+            return None;
+        };
+        let from = design[signal.instance()].signals.get(signal.index())?;
+        if total_width(from) != e.width || total_width(s) != e.width {
+            return None;
+        }
+        cur = signal;
+    }
+    (cur != sig).then_some(cur)
 }
 
 /// A signal of an instance above or beside, as an input port named by its
@@ -176,7 +211,16 @@ impl Hier {
                 }
             }
             for sig in refs {
-                hier.add_read(design, names, reader, sig);
+                let read = match input_source(design, reader, sig) {
+                    Some(src) => {
+                        hier.sources.insert((reader, sig), src);
+                        src
+                    }
+                    None => sig,
+                };
+                if read.instance() != reader {
+                    hier.add_read(design, names, reader, read);
+                }
             }
         }
         hier.collect_ups(design, names);
@@ -506,6 +550,14 @@ struct Part {
     from: u32,
 }
 
+/// A write of `width` bits into `wire` at the run-time bit position that
+/// `-amount` gives, for a wire too wide to list each position.
+struct Shifted {
+    wire: u32,
+    amount: Sig,
+    width: u32,
+}
+
 /// A write to `width` bits of a memory word, at what `steps` select.
 struct Word {
     memory: Memory,
@@ -530,6 +582,7 @@ enum Shift {
 enum Target {
     Bits(Place),
     Dynamic(Dyn),
+    Shifted(Shifted),
     Word(Word),
     None(u32),
 }
@@ -677,6 +730,8 @@ struct Module<'a> {
     span: Span,
     func: Option<Func>,
     inlining: Vec<String>,
+    /// Inside a recursive function: cells with constant inputs are computed.
+    folding: usize,
     calls: HashMap<FunctionCall, Sig>,
     /// Bits that something other than an initial value drives.
     driven: HashSet<(u32, u32)>,
@@ -727,6 +782,7 @@ impl<'a> Module<'a> {
             span: design[id].span,
             func: None,
             inlining: Vec::new(),
+            folding: 0,
             calls: HashMap::new(),
             driven: HashSet::new(),
             initial: BTreeMap::new(),
@@ -1138,6 +1194,11 @@ impl<'a> Module<'a> {
     }
 
     fn cell(&mut self, ty: &str, params: &[(&str, u32)], ports: &[(&str, &Sig)], y: u32) -> Sig {
+        if self.folding > 0 {
+            if let Some(v) = fold::fold(ty, params, ports, y) {
+                return v;
+            }
+        }
         let n = self.fresh();
         let name = format!("{ty}${n}");
         let out = self.temp(&format!("{name}_Y"), y);
@@ -1213,6 +1274,9 @@ impl<'a> Module<'a> {
     }
 
     fn signal_wire(&mut self, sig: SignalId, span: Span) -> Option<u32> {
+        if let Some(&src) = self.hier.sources.get(&(self.id, sig)) {
+            return self.signal_wire(src, span);
+        }
         if sig.instance() == self.id {
             return self.signal_wire.get(sig.index()).copied().flatten();
         }
@@ -1687,6 +1751,19 @@ impl<'a> Module<'a> {
         };
         let limit = usize::try_from(MAX_WRITE_BITS / u64::from(total.max(1))).unwrap_or(0);
         let Some(windows) = windows(start, &steps, limit) else {
+            if let [Step {
+                index: Some((index, stride)),
+                bias,
+                width,
+            }] = steps.as_slice()
+            {
+                let amount = self.position(index, *stride, lo + bias, true);
+                return Target::Shifted(Shifted {
+                    wire,
+                    amount,
+                    width: *width,
+                });
+            }
             let what = "a write at a variable position in a signal this wide";
             self.unsupported(e.span, what);
             return Target::None(e.width);
@@ -1744,6 +1821,7 @@ impl<'a> Module<'a> {
         match t {
             Target::Bits(p) => p.width,
             Target::Dynamic(Dyn { width, .. })
+            | Target::Shifted(Shifted { width, .. })
             | Target::Word(Word { width, .. })
             | Target::None(width) => *width,
         }
@@ -1941,10 +2019,12 @@ impl<'a> Module<'a> {
     /// A user function call, inlined as a combinational process that drives
     /// a fresh result wire. Calls with the same arguments share it.
     fn call(&mut self, f: &Function, args: &[Expr], span: Span) -> Sig {
-        if args.len() != f.args.len() || self.inlining.contains(&f.name) {
+        let depth = self.inlining.iter().filter(|n| **n == f.name).count();
+        if args.len() != f.args.len() || depth >= MAX_RECURSION {
             self.unsupported(span, &format!("call of '{}'", f.name));
             return vec![X; f.width as usize];
         }
+        let recursive = self.is_recursive(f);
         let values: Vec<Sig> = f
             .args
             .iter()
@@ -1981,8 +2061,12 @@ impl<'a> Module<'a> {
         let n = self.fresh();
         for (a, v) in f.args.iter().zip(values) {
             let w = self.add_wire(format!("$fn{n}\\{}", a.name), a.width, a.signed);
-            self.connects.push((self.bits(w), v));
+            self.connects.push((self.bits(w), v.clone()));
             self.locals.insert(a.name.clone(), w);
+            if recursive {
+                // The argument's own bits, so constant ones decide branches.
+                self.blk.insert(w, v);
+            }
         }
         let result = self.add_wire(format!("$fn{n}\\{}", f.result), f.width, f.signed);
         let done = self.add_wire(format!("$fn{n}\\$done"), 1, false);
@@ -1996,8 +2080,10 @@ impl<'a> Module<'a> {
         });
         self.span = f.span;
         self.inlining.push(f.name.clone());
+        self.folding += usize::from(recursive);
         let mut root = Case::default();
         self.stmt(&f.body, &mut root);
+        self.folding -= usize::from(recursive);
         self.inlining.pop();
         let value = self.current(result, false);
         let tmp = self.temp(&format!("$0$fn{n}\\{}", f.result), f.width);
@@ -2019,6 +2105,37 @@ impl<'a> Module<'a> {
 
     /// The signals that a function reads by name, also through the functions
     /// it calls.
+    /// Whether `f` calls itself, directly or through other functions.
+    fn is_recursive(&self, f: &Function) -> bool {
+        let mut called: Vec<&str> = Vec::new();
+        let mut next = 0;
+        let mut body = Some(&f.body);
+        while let Some(b) = body {
+            let mut names = Vec::new();
+            stmt_exprs(b, &mut |e| {
+                if let ExprKind::Call(name, _) = &e.kind {
+                    names.push(name.clone());
+                }
+            });
+            for name in names {
+                if name == f.name {
+                    return true;
+                }
+                if let Some(g) = self.inst.functions.iter().find(|g| g.name == name) {
+                    if !called.contains(&g.name.as_str()) {
+                        called.push(&g.name);
+                    }
+                }
+            }
+            body = called.get(next).and_then(|n| {
+                let g = self.inst.functions.iter().find(|g| g.name == *n)?;
+                Some(&g.body)
+            });
+            next += 1;
+        }
+        false
+    }
+
     fn read_by(&mut self, f: &Function) -> Rc<Vec<SignalId>> {
         let key = format!("{}.{}", self.inst.path, f.name);
         if let Some(found) = self.function_reads.get(&key) {
@@ -2083,7 +2200,7 @@ impl<'a> Module<'a> {
                                 .extend((p.lsb..p.lsb + p.width).map(|i| (p.wire, i)));
                             self.connects.push((dst, part));
                         }
-                        Target::Dynamic(_) | Target::Word(_) => {
+                        Target::Dynamic(_) | Target::Shifted(_) | Target::Word(_) => {
                             self.unsupported(span, "a continuous assignment to a variable select")
                         }
                         Target::None(_) => {}
@@ -2199,6 +2316,7 @@ impl<'a> Module<'a> {
                     match t {
                         Target::Bits(p) => self.put(p, part, *blocking),
                         Target::Dynamic(d) => self.dynamic_write(d, part, *blocking, case),
+                        Target::Shifted(t) => self.shifted_write(t, part, *blocking),
                         Target::Word(w) => self.memory_write(w, part, case),
                         Target::None(_) => {}
                     }
@@ -2339,6 +2457,59 @@ impl<'a> Module<'a> {
 
     /// A write at a run-time position: one case per position the indexes can
     /// select, each writing its slice.
+    /// `stride * index + bias` as a signed value, negated with `negate`.
+    fn position(&mut self, index: &Expr, stride: i64, bias: i64, negate: bool) -> Sig {
+        let w = index.width.saturating_add(66);
+        let mut idx = self.expr(index, index.width, index.signed);
+        let fill = match idx.last() {
+            Some(&top) if index.signed => top,
+            _ => ZERO,
+        };
+        idx.resize(w as usize, fill);
+        let (stride, bias) = if negate {
+            (-stride, -bias)
+        } else {
+            (stride, bias)
+        };
+        let scaled = match stride {
+            1 => idx,
+            _ => self.binary("$mul", &idx, &int_sig(stride, w), (true, true), w),
+        };
+        self.binary("$add", &scaled, &int_sig(bias, w), (true, true), w)
+    }
+
+    /// The whole wire with `value` put in at the run-time position: the
+    /// other bits keep their value, as a mask moved to that position says.
+    fn shifted_write(&mut self, t: Shifted, value: Sig, blocking: bool) {
+        let total = self.wires[t.wire as usize].width;
+        let shift = |me: &mut Self, a: &Sig| {
+            let params = [
+                ("A_SIGNED", 0),
+                ("B_SIGNED", 1),
+                ("A_WIDTH", total),
+                ("B_WIDTH", t.amount.len() as u32),
+                ("Y_WIDTH", total),
+            ];
+            me.cell("$shift", &params, &[("A", a), ("B", &t.amount)], total)
+        };
+        let mut data = value;
+        data.resize(total as usize, ZERO);
+        let mut mask = vec![ONE; (t.width.min(total)) as usize];
+        mask.resize(total as usize, ZERO);
+        let data = shift(self, &data);
+        let mask = shift(self, &mask);
+        let keep = self.unary("$not", &mask, false, total);
+        let cur = self.current(t.wire, !blocking);
+        let kept = self.binary("$and", &cur, &keep, (false, false), total);
+        let new = self.binary("$or", &kept, &data, (false, false), total);
+        let place = Place {
+            wire: t.wire,
+            lsb: 0,
+            width: total,
+        };
+        self.put(place, new, blocking);
+    }
+
     fn dynamic_write(&mut self, d: Dyn, value: Sig, blocking: bool, case: &mut Case) {
         let mut branches = Vec::new();
         for p in d.parts {

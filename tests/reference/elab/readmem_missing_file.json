@@ -1,0 +1,52 @@
+{
+  "fixture": "elab/readmem_missing_file",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "ad"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "ad",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "m",
+          "signed": false,
+          "type": "logic[7:0]$[0:3]",
+          "unpacked": [
+            4
+          ],
+          "width": 8
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "logic[7:0]",
+          "width": 8
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

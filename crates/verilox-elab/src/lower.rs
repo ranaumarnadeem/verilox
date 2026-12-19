@@ -2884,9 +2884,12 @@ impl Elab<'_> {
                 }
             }
             SyntaxKind::AssignExpr => self.lower_assign(env, x, span),
-            SyntaxKind::SystemCallExpr => match self.lower_expr(env, x, span).kind {
-                ExprKind::Call(name, args) => Stmt::Call(name, args),
-                _ => Stmt::Null,
+            SyntaxKind::SystemCallExpr => match self.lower_readmem(env, x, span) {
+                Some(s) => s,
+                None => match self.lower_expr(env, x, span).kind {
+                    ExprKind::Call(name, args) => Stmt::Call(name, args),
+                    _ => Stmt::Null,
+                },
             },
             SyntaxKind::CallExpr | SyntaxKind::NameExpr | SyntaxKind::MemberExpr => {
                 self.lower_call_stmt(env, x, span)

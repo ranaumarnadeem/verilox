@@ -285,6 +285,11 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
     elab_options.tops = tops;
     elab_options.blackbox_unknown = fx.directives.blackbox;
     elab_options.expand = !fx.directives.unexpanded;
+    for &(id, _) in &files {
+        if let Some(path) = db.file(id).path() {
+            elab_options.files.insert(id, path.to_path_buf());
+        }
+    }
     let design = verilox_elab::elaborate(&lib, &elab_options);
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()

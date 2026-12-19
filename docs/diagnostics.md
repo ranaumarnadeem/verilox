@@ -986,6 +986,26 @@ Reports:
 W-UNFOLLOWED 11:13 call of 'count' is not followed, what it assigns has no driver
 ```
 
+## `W-READMEM`
+
+Memory contents file that cannot be read, or text in it that is not an address or a word, warning.
+
+Example, `tests/fixtures/elab/readmem_missing_file.sv`:
+
+```systemverilog
+module top (input logic [1:0] ad, output logic [7:0] q);
+  logic [7:0] m [4];
+  initial $readmemh("data/no_such_file.hex", m);
+  assign q = m[ad];
+endmodule
+```
+
+Reports:
+
+```text
+W-READMEM 9:11 cannot read memory file 'data/no_such_file.hex'
+```
+
 ## `W-UNDRIVEN`
 
 Signal read but never driven, warning.

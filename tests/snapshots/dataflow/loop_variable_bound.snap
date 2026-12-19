@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: "a loop bounded by a signal runs once per value the bound can have, each step guarded"
+input_file: tests/fixtures/dataflow/loop_variable_bound.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.n
+  comb input
+  read by top.y
+top.y
+  comb always_comb @6:3 <- ((0 < top.n) ? ((1 < top.n) ? ((2 < top.n) ? (((4'b0 ^ (top.a << 0)) ^ (top.a << 1)) ^ (top.a << 2)) : ((4'b0 ^ (top.a << 0)) ^ (top.a << 1))) : (4'b0 ^ (top.a << 0))) : 4'b0)
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.n: top.y
+fan-in of top.y: top.a, top.n

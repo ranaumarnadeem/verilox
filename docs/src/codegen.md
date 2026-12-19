@@ -64,9 +64,13 @@ it is passed to gets a port for each member of the modport, or each signal
 without one, such as `\b.data`, an output where it or a module below drives
 the signal. A signal referenced up or across the hierarchy becomes a port
 named by its path, such as `\top.k`, on each module between the reader
-and the closest instance above both, an output where it is written. Loops
-that do not unroll and calls that cannot be expanded have no RTLIL form:
-each is reported as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
+and the closest instance above both, an output where it is written. A loop
+bounded by a signal unrolls until the widths of its operands decide the
+condition, and a recursive function is expanded until constant arguments
+end it. `$readmemh` and `$readmemb` set the starting contents, reading a
+relative file name from the folder of the source file that calls them.
+Loops that do not unroll and calls that cannot be expanded have no RTLIL
+form: each is reported as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
 proves the output equivalent to Yosys's own reading of a source it can
 parse. `scripts/equiv_hier.py` proves a whole design equivalent to
 yosys-slang's reading, one instance at a time, which scales to processor

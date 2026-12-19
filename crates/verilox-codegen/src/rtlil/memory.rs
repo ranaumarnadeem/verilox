@@ -177,7 +177,17 @@ impl Uses {
     /// Takes the contents of a whole array from a constant; whether `s` is
     /// such an assignment.
     fn initialize(&mut self, s: &Stmt) -> bool {
-        let Stmt::Assign { lhs, rhs, .. } = s else {
+        let one = match s {
+            Stmt::Block(v) => match v.as_slice() {
+                [one] => one,
+                _ => {
+                    let all = v.iter().all(|s| self.initializes(s));
+                    return all && v.iter().all(|s| self.initialize(s));
+                }
+            },
+            s => s,
+        };
+        let Stmt::Assign { lhs, rhs, .. } = one else {
             return false;
         };
         let ([target], ExprKind::Const(value)) = (lhs.as_slice(), &rhs.kind) else {
@@ -195,6 +205,23 @@ impl Uses {
         }
         memory.init = Some(value.clone());
         true
+    }
+
+    /// Whether [`Uses::initialize`] takes `s`, without taking it.
+    fn initializes(&self, s: &Stmt) -> bool {
+        let Stmt::Assign { lhs, rhs, .. } = s else {
+            return false;
+        };
+        let ([target], ExprKind::Const(value)) = (lhs.as_slice(), &rhs.kind) else {
+            return false;
+        };
+        let ExprKind::Signal { signal, lsb: 0, .. } = &target.kind else {
+            return false;
+        };
+        self.found.get(signal).is_some_and(|m| {
+            let whole = u64::from(m.word) * u64::from(m.size);
+            u64::from(target.width) == whole && u64::from(value.width()) == whole
+        })
     }
 
     fn reject(&mut self, e: &Expr) {

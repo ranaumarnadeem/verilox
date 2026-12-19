@@ -1,0 +1,135 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: $readmemh and $readmemb set the starting contents from a file next to the source
+input_file: tests/fixtures/codegen/rtlil_readmem.sv
+---
+== diagnostics ==
+N-NONSYNTH 9:3 initial block is kept but ignored by analysis
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire width 3 input 2 \ad
+  wire width 8 output 3 \q
+  wire width 8 output 4 \r
+  wire width 4 output 5 \t
+  wire width 64 \m1
+  wire width 64 \m2
+  wire width 32 \m4
+  wire width 64 $mul$1_Y
+  wire width 64 $add$2_Y
+  wire width 8 $shiftx$3_Y
+  wire width 64 $mul$4_Y
+  wire width 64 $add$5_Y
+  wire width 8 $shiftx$6_Y
+  wire width 64 $mul$7_Y
+  wire width 64 $add$8_Y
+  wire width 4 $shiftx$9_Y
+  wire width 8 $0\q
+  wire width 8 $0\r
+  wire width 4 $0\t
+  cell $mul $mul$1
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 61'0000000000000000000000000000000000000000000000000000000000000 \ad }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111000
+    connect \Y $mul$1_Y
+  end
+  cell $add $add$2
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$1_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000111000
+    connect \Y $add$2_Y
+  end
+  cell $shiftx $shiftx$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 8
+    connect \A \m1
+    connect \B $add$2_Y
+    connect \Y $shiftx$3_Y
+  end
+  cell $mul $mul$4
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 61'0000000000000000000000000000000000000000000000000000000000001 \ad }
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000001000
+    connect \Y $mul$4_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$4_Y
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111000000
+    connect \Y $add$5_Y
+  end
+  cell $shiftx $shiftx$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 8
+    connect \A \m2
+    connect \B $add$5_Y
+    connect \Y $shiftx$6_Y
+  end
+  cell $mul $mul$7
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A { 61'0000000000000000000000000000000000000000000000000000000000000 \ad }
+    connect \B 64'1111111111111111111111111111111111111111111111111111111111111100
+    connect \Y $mul$7_Y
+  end
+  cell $add $add$8
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 64
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 64
+    connect \A $mul$7_Y
+    connect \B 64'0000000000000000000000000000000000000000000000000000000000011100
+    connect \Y $add$8_Y
+  end
+  cell $shiftx $shiftx$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 64
+    parameter \Y_WIDTH 4
+    connect \A \m4
+    connect \B $add$8_Y
+    connect \Y $shiftx$9_Y
+  end
+  process $proc$10
+    assign $0\q $shiftx$3_Y
+    assign $0\r $shiftx$6_Y
+    assign $0\t $shiftx$9_Y
+    sync posedge \clk
+      update \q $0\q
+      update \r $0\r
+      update \t $0\t
+  end
+  connect \m1 64'0001111100101110001111010100xxxxxxxxxxxxxxxxxxxx01011100xxxxxxxx
+  connect \m2 64'xxxxxxxxxxxxxxxxxxxxxxxx10101010101110111100110011011101xxxxxxxx
+  connect \m4 32'10100110xxxxxxxxxxxxxxxx1z01xxxx
+end

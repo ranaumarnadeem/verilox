@@ -11,18 +11,21 @@ pub mod ir;
 mod list;
 mod lower;
 mod range;
+mod readmem;
 mod scope;
 mod ty;
 mod unroll;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::{Index, IndexMut};
+use std::path::PathBuf;
 
 use la_arena::{Arena, Idx, RawIdx};
 use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
-use verilox_span::Span;
+use verilox_span::{FileId, Span};
 use verilox_syntax::SyntaxNode;
 
 pub use dump::{to_json, to_text};
@@ -108,6 +111,9 @@ pub struct Options {
     /// meaning of the names that reach an instance above it, and its
     /// instances refer to it with [`Instance::module`].
     pub expand: bool,
+    /// Paths of the source files. `$readmemh` and `$readmemb` look for a
+    /// relative file name in the folder of the file that calls them.
+    pub files: HashMap<FileId, PathBuf>,
 }
 
 impl Default for Options {
@@ -117,6 +123,7 @@ impl Default for Options {
             blackbox_unknown: false,
             max_instances: None,
             expand: true,
+            files: HashMap::new(),
         }
     }
 }

@@ -1,5 +1,4 @@
 # Testing verilox
-
 This file is the test plan **and** the machine-checked test-case catalogue.
 `cargo test -p verilox-testkit --test coverage` parses the tables below and
 fails if they disagree with `tests/fixtures/`.
@@ -150,7 +149,9 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 22.12 | `line | 1 |
 | 22.13 | `__FILE__ and `__LINE__ | 1 |
 | 22.14 | `begin_keywords | 1 |
+| 21.4 | Loading memory array data from a file | 2 |
 | 23.2 | Module definitions and ports | 1 |
+
 | 23.3 | Module instances and connections | 1 |
 | 23.6 | Hierarchical names | 1 |
 | 23.8 | Upward name referencing | 1 |
@@ -454,6 +455,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-094 | `elab/width_truncation_concat` | VLX-LINT, 11.6, 11.4.12 | 2 | an assignment to a concatenation narrower than its value truncates; W-WIDTH-TRUNC |
 | EL-095 | `elab/param_string_literal` | 6.20, 5.9 | 2 | a parameter without a type set from a string literal is a packed value of 8 bits a character |
 | EL-096 | `elab/pattern_default_nested` | 10.9.1, 10.9.2 | 2 | a default item applies to every element of every unpacked dimension and to each struct member, unless its type matches the element |
+| EL-097 | `elab/readmem_missing_file` | 21.4 | 2 | a memory file that cannot be read leaves the contents unknown; W-READMEM |
 
 ### 8.5 Dataflow
 
@@ -544,6 +546,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-85 | `dataflow/assign_in_expression` | VLX-DATAFLOW, 11.3.6 | 3 | an assignment in an expression runs before the statement, which reads the value it leaves |
 | DF-86 | `dataflow/let_expression` | VLX-DATAFLOW, 11.12 | 3 | a let stands for its expression with the actuals in place of the formals, at the width of the context |
 | DF-87 | `dataflow/hier_later_sibling` | VLX-DATAFLOW, 23.6, 23.8 | 3 | a hierarchical name reaches an instance declared after the reader, from beside it and from below |
+| DF-88 | `dataflow/loop_variable_bound` | VLX-DATAFLOW, 12.7.1 | 3 | a loop bounded by a signal runs once for each value the bound can have, each iteration guarded by the condition |
 
 ### 8.6 Codegen
 
@@ -594,3 +597,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-43 | `codegen/rtlil_streaming` | VLX-RTLIL, 11.4.14 | 3 | a streaming concatenation as a value: slices from the right for <<, left-aligned in a wider target |
 | CG-44 | `codegen/rtlil_interface_function` | VLX-RTLIL, 25.3, 25.5, 13.4 | 3 | functions and tasks of an interface are inlined where they are called, and read its signals through the modport |
 | CG-45 | `codegen/rtlil_let` | VLX-RTLIL, 11.12 | 3 | a typed let formal casts its actual, and the let's value takes the width of its context |
+| CG-46 | `codegen/rtlil_loop_variable_bound` | VLX-RTLIL, 12.7.1 | 3 | a loop bounded by a signal unrolls until the widths of the operands decide the condition |
+| CG-47 | `codegen/rtlil_recursive_function` | VLX-RTLIL, 13.4.2 | 3 | a recursive function is expanded until constant arguments decide where it ends |
+| CG-48 | `codegen/rtlil_wide_variable_write` | VLX-RTLIL, 11.5.1 | 3 | a write at a run-time position in a very wide signal moves a mask and the value to that position |
+| CG-49 | `codegen/rtlil_child_input_port` | VLX-RTLIL, 23.6 | 3 | reading an input port of an instance below reads the signal connected to it |
+| CG-50 | `codegen/rtlil_readmem` | VLX-RTLIL, 21.4 | 3 | $readmemh and $readmemb set the starting contents from files next to the source, with addresses, comments and a descending range |

@@ -425,16 +425,22 @@ impl Elab<'_> {
         self.known_truth(env, cond)
     }
 
-    /// The value of a condition when its constant operands decide it.
     fn known_truth(&mut self, env: &Env, e: &SyntaxNode) -> Option<bool> {
+        self.truth_of(env, e, true)
+    }
+
+    /// The value of a condition when its constant operands decide it. With
+    /// `ranges`, a comparison is also false when no values of the widths of
+    /// its operands make it true; an x operand makes it false as well.
+    fn truth_of(&mut self, env: &Env, e: &SyntaxNode, ranges: bool) -> Option<bool> {
         use SyntaxKind::*;
         let sub = ast::exprs(e);
         match (e.kind(), ast::operator(e)) {
-            (ParenExpr, _) => self.known_truth(env, sub.first()?),
-            (UnaryExpr, Some(Bang)) => Some(!self.known_truth(env, sub.first()?)?),
+            (ParenExpr, _) => self.truth_of(env, sub.first()?, ranges),
+            (UnaryExpr, Some(Bang)) => Some(!self.truth_of(env, sub.first()?, false)?),
             (BinaryExpr, Some(op @ (AmpAmp | PipePipe))) => {
-                let a = self.known_truth(env, sub.first()?);
-                let b = self.known_truth(env, sub.get(1)?);
+                let a = self.truth_of(env, sub.first()?, ranges);
+                let b = self.truth_of(env, sub.get(1)?, ranges);
                 let decides = op == PipePipe;
                 match (a, b) {
                     (Some(x), _) | (_, Some(x)) if x == decides => Some(x),
@@ -442,8 +448,74 @@ impl Elab<'_> {
                     _ => None,
                 }
             }
-            _ => truth(&self.try_const(env, e)?),
+            _ => match self.try_const(env, e) {
+                Some(v) => truth(&v),
+                None if ranges => self.never_holds(env, e).then_some(false),
+                None => None,
+            },
         }
+    }
+
+    /// Whether a relation between two operands holds for no values they
+    /// can have (LRM 11.4.4, 11.4.5).
+    fn never_holds(&mut self, env: &Env, e: &SyntaxNode) -> bool {
+        use SyntaxKind::*;
+        let sub = ast::exprs(e);
+        let (Some(op), [a, b]) = (ast::operator(e), sub.as_slice()) else {
+            return false;
+        };
+        if e.kind() != BinaryExpr || !matches!(op, Lt | Le | Gt | Ge | EqEq | BangEq) {
+            return false;
+        }
+        let signed = self.shape(env, a).signed && self.shape(env, b).signed;
+        let (Some((alo, ahi)), Some((blo, bhi))) =
+            (self.range(env, a, signed), self.range(env, b, signed))
+        else {
+            return false;
+        };
+        match op {
+            Lt => alo >= bhi,
+            Le => alo > bhi,
+            Gt => ahi <= blo,
+            Ge => ahi < blo,
+            EqEq => ahi < blo || bhi < alo,
+            _ => alo == ahi && blo == bhi && alo == blo,
+        }
+    }
+
+    /// The least and greatest value of an operand of a comparison, read as
+    /// signed or not.
+    fn range(&mut self, env: &Env, e: &SyntaxNode, signed: bool) -> Option<(i128, i128)> {
+        use SyntaxKind::*;
+        let shape = self.shape(env, e);
+        if shape.width == 0 || shape.width > 64 {
+            return None;
+        }
+        if let Some(Value::Logic(v)) = self.try_const(env, e) {
+            let v = v.with_signed(signed && shape.signed);
+            let n = match v.to_i64() {
+                Some(n) => i128::from(n),
+                None => i128::from(v.to_u64()?),
+            };
+            return Some((n, n));
+        }
+        let sub = ast::exprs(e);
+        match (e.kind(), ast::operator(e)) {
+            (ParenExpr, _) => return self.range(env, sub.first()?, signed),
+            (BinaryExpr, Some(Shr)) if !shape.signed => {
+                let k = self.try_const(env, sub.get(1)?)?.as_i64()?;
+                let k = u32::try_from(k).ok()?.min(127);
+                let (lo, hi) = self.range(env, sub.first()?, false)?;
+                return Some((lo >> k, hi >> k));
+            }
+            _ => {}
+        }
+        let w = shape.width;
+        Some(if signed && shape.signed {
+            (-(1i128 << (w - 1)), (1i128 << (w - 1)) - 1)
+        } else {
+            (0, (1i128 << w) - 1)
+        })
     }
 
     /// The target of the loop being unrolled that has `name` as a variable.

@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: a memory file that cannot be read leaves the contents unknown with a warning
+input_file: tests/fixtures/elab/readmem_missing_file.sv
+---
+== diagnostics ==
+N-NONSYNTH 9:3 initial block is kept but ignored by analysis
+W-READMEM 9:11 cannot read memory file 'data/no_such_file.hex'
+== output ==
+top (module top)
+  port input ad: logic[1:0]
+  port output q: logic[7:0]
+  net ad: logic[1:0] width 2
+  var q: logic[7:0] width 8
+  var m: logic[7:0]$[0:3] width 8 unpacked [4]
+-- specializations --
+top: 1

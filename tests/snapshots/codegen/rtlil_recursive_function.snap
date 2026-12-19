@@ -1,0 +1,234 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: a recursive function is expanded until its arguments are constant and decide where it ends
+input_file: tests/fixtures/codegen/rtlil_recursive_function.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 8 output 2 \y
+  wire width 4 $fn1\v
+  wire width 8 $fn1\ones
+  wire $fn1\$done
+  wire $eq$2_Y
+  wire width 8 $3$fn1\ones
+  wire $4$fn1\$done
+  wire width 8 $5$fn1\ones
+  wire $6$fn1\$done
+  wire width 4 $fn7\v
+  wire width 8 $fn7\ones
+  wire $fn7\$done
+  wire $eq$8_Y
+  wire width 8 $9$fn7\ones
+  wire $10$fn7\$done
+  wire width 8 $11$fn7\ones
+  wire $12$fn7\$done
+  wire width 4 $fn13\v
+  wire width 8 $fn13\ones
+  wire $fn13\$done
+  wire $eq$14_Y
+  wire width 8 $15$fn13\ones
+  wire $16$fn13\$done
+  wire width 8 $17$fn13\ones
+  wire $18$fn13\$done
+  wire width 4 $fn19\v
+  wire width 8 $fn19\ones
+  wire $fn19\$done
+  wire $eq$20_Y
+  wire width 8 $21$fn19\ones
+  wire $22$fn19\$done
+  wire width 8 $23$fn19\ones
+  wire $24$fn19\$done
+  wire width 4 $fn25\v
+  wire width 8 $fn25\ones
+  wire $fn25\$done
+  wire width 8 $0$fn25\ones
+  wire width 8 $add$27_Y
+  wire width 8 $0$fn19\ones
+  wire width 8 $add$29_Y
+  wire width 8 $0$fn13\ones
+  wire width 8 $add$31_Y
+  wire width 8 $0$fn7\ones
+  wire width 8 $add$33_Y
+  wire width 8 $0$fn1\ones
+  cell $eq $eq$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 1'0
+    connect \Y $eq$2_Y
+  end
+  cell $eq $eq$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a [3:1]
+    connect \B 1'0
+    connect \Y $eq$8_Y
+  end
+  cell $eq $eq$14
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a [3:2]
+    connect \B 1'0
+    connect \Y $eq$14_Y
+  end
+  cell $eq $eq$20
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a [3]
+    connect \B 1'0
+    connect \Y $eq$20_Y
+  end
+  cell $add $add$27
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 7'0000000 \a [3] }
+    connect \B $fn25\ones
+    connect \Y $add$27_Y
+  end
+  cell $add $add$29
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 7'0000000 \a [2] }
+    connect \B $fn19\ones
+    connect \Y $add$29_Y
+  end
+  cell $add $add$31
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 7'0000000 \a [1] }
+    connect \B $fn13\ones
+    connect \Y $add$31_Y
+  end
+  cell $add $add$33
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 7'0000000 \a [0] }
+    connect \B $fn7\ones
+    connect \Y $add$33_Y
+  end
+  process $proc$26
+    assign $0$fn25\ones 8'00000000
+    sync always
+      update $fn25\ones $0$fn25\ones
+  end
+  process $proc$28
+    assign $21$fn19\ones 8'xxxxxxxx
+    assign $22$fn19\$done 1'0
+    assign $23$fn19\ones $21$fn19\ones
+    assign $24$fn19\$done $22$fn19\$done
+    assign $0$fn19\ones $23$fn19\ones
+    switch $eq$20_Y
+      case 1'1
+        assign $21$fn19\ones 8'00000000
+        assign $22$fn19\$done 1'1
+      case 
+    end
+    switch $22$fn19\$done
+      case 1'0
+        assign $23$fn19\ones $add$27_Y
+        assign $24$fn19\$done 1'1
+      case 
+    end
+    sync always
+      update $fn19\ones $0$fn19\ones
+  end
+  process $proc$30
+    assign $15$fn13\ones 8'xxxxxxxx
+    assign $16$fn13\$done 1'0
+    assign $17$fn13\ones $15$fn13\ones
+    assign $18$fn13\$done $16$fn13\$done
+    assign $0$fn13\ones $17$fn13\ones
+    switch $eq$14_Y
+      case 1'1
+        assign $15$fn13\ones 8'00000000
+        assign $16$fn13\$done 1'1
+      case 
+    end
+    switch $16$fn13\$done
+      case 1'0
+        assign $17$fn13\ones $add$29_Y
+        assign $18$fn13\$done 1'1
+      case 
+    end
+    sync always
+      update $fn13\ones $0$fn13\ones
+  end
+  process $proc$32
+    assign $9$fn7\ones 8'xxxxxxxx
+    assign $10$fn7\$done 1'0
+    assign $11$fn7\ones $9$fn7\ones
+    assign $12$fn7\$done $10$fn7\$done
+    assign $0$fn7\ones $11$fn7\ones
+    switch $eq$8_Y
+      case 1'1
+        assign $9$fn7\ones 8'00000000
+        assign $10$fn7\$done 1'1
+      case 
+    end
+    switch $10$fn7\$done
+      case 1'0
+        assign $11$fn7\ones $add$31_Y
+        assign $12$fn7\$done 1'1
+      case 
+    end
+    sync always
+      update $fn7\ones $0$fn7\ones
+  end
+  process $proc$34
+    assign $3$fn1\ones 8'xxxxxxxx
+    assign $4$fn1\$done 1'0
+    assign $5$fn1\ones $3$fn1\ones
+    assign $6$fn1\$done $4$fn1\$done
+    assign $0$fn1\ones $5$fn1\ones
+    switch $eq$2_Y
+      case 1'1
+        assign $3$fn1\ones 8'00000000
+        assign $4$fn1\$done 1'1
+      case 
+    end
+    switch $4$fn1\$done
+      case 1'0
+        assign $5$fn1\ones $add$33_Y
+        assign $6$fn1\$done 1'1
+      case 
+    end
+    sync always
+      update $fn1\ones $0$fn1\ones
+  end
+  connect $fn1\v \a
+  connect $fn7\v { 1'0 \a [3:1] }
+  connect $fn13\v { 2'00 \a [3:2] }
+  connect $fn19\v { 3'000 \a [3] }
+  connect $fn25\v 4'0000
+  connect \y $fn1\ones
+end
