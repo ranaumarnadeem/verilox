@@ -1,0 +1,136 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: continuous drivers that are z under a condition become $tribuf cells sharing the net
+input_file: tests/fixtures/codegen/rtlil_tristate.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 input 1 \sel
+  wire input 2 \a
+  wire input 3 \b
+  wire input 4 \en
+  wire width 4 input 5 \d
+  wire width 4 input 6 \e
+  wire width 4 output 7 \y
+  wire width 2 output 8 \n
+  wire output 9 \t
+  wire $eq$1_Y
+  wire width 4 $mux$2_Y
+  wire $eq$4_Y
+  wire width 4 $mux$5_Y
+  wire $eq$7_Y
+  wire width 4 $not$8_Y
+  wire width 4 $mux$9_Y
+  wire $not$10_Y
+  wire width 2 $not$12_Y
+  wire width 2 $mux$13_Y
+  wire width 2 $mux$14_Y
+  wire width 2 $mux$15_Y
+  wire $mux$16_Y
+  wire $mux$18_Y
+  cell $eq $eq$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \sel
+    connect \B 1'0
+    connect \Y $eq$1_Y
+  end
+  cell $tribuf $tribuf$3
+    parameter \WIDTH 4
+    connect \A \d
+    connect \EN $eq$1_Y
+    connect \Y \y
+  end
+  cell $eq $eq$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \sel
+    connect \B 1'1
+    connect \Y $eq$4_Y
+  end
+  cell $tribuf $tribuf$6
+    parameter \WIDTH 4
+    connect \A \e
+    connect \EN $eq$4_Y
+    connect \Y \y
+  end
+  cell $eq $eq$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \sel
+    connect \B 2'10
+    connect \Y $eq$7_Y
+  end
+  cell $not $not$8
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \d
+    connect \Y $not$8_Y
+  end
+  cell $not $not$10
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eq$7_Y
+    connect \Y $not$10_Y
+  end
+  cell $tribuf $tribuf$11
+    parameter \WIDTH 4
+    connect \A $not$8_Y
+    connect \EN $not$10_Y
+    connect \Y \y
+  end
+  cell $not $not$12
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A \d [1:0]
+    connect \Y $not$12_Y
+  end
+  cell $mux $mux$15
+    parameter \WIDTH 2
+    connect \A $not$12_Y
+    connect \B \d [1:0]
+    connect \S \a
+    connect \Y $mux$15_Y
+  end
+  cell $mux $mux$16
+    parameter \WIDTH 1
+    connect \A \b
+    connect \B 1'1
+    connect \S \a
+    connect \Y $mux$16_Y
+  end
+  cell $tribuf $tribuf$17
+    parameter \WIDTH 2
+    connect \A $mux$15_Y
+    connect \EN $mux$16_Y
+    connect \Y \n
+  end
+  cell $tribuf $tribuf$19
+    parameter \WIDTH 1
+    connect \A \d [3]
+    connect \EN \en
+    connect \Y \t
+  end
+  connect $mux$2_Y \y
+  connect $mux$5_Y \y
+  connect $mux$9_Y \y
+  connect $mux$14_Y \n
+  connect $mux$18_Y \t
+end

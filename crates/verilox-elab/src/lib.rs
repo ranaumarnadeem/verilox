@@ -316,6 +316,8 @@ pub struct Instance {
     /// The interface instance each interface port is bound to, and the
     /// modport it is used through.
     pub(crate) interface_ports: List<(String, InstanceId, Option<String>)>,
+    /// Nets whose drivers combine: `wor`/`trior` (true) and `wand`/`triand`.
+    pub(crate) wired: List<(String, bool)>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// The functions the processes call, each lowered once.
@@ -353,6 +355,7 @@ impl Instance {
             items: List::default(),
             port_defaults: List::default(),
             interface_ports: List::default(),
+            wired: List::default(),
             processes: Vec::new(),
             functions: Vec::new(),
             connections: Vec::new(),
@@ -498,6 +501,15 @@ pub mod internal {
     /// The value an input port has when it is not connected.
     pub fn port_default<'a>(inst: &'a crate::Instance, port: &str) -> Option<&'a LogicVec> {
         inst.default_of(port)
+    }
+
+    /// Whether the net `name` of `inst` is wired-or (true) or wired-and
+    /// (false), as `wor` and `wand` declare (LRM 6.6.3).
+    pub fn wired(inst: &crate::Instance, name: &str) -> Option<bool> {
+        inst.wired
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, or)| *or)
     }
 
     /// The interface instance an interface port of `inst` is bound to.

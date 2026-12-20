@@ -265,6 +265,7 @@ def main():
         prep = f"""read_rtlil {d}/pair.il
 proc
 flatten
+opt_clean; tribuf -formal
 opt_clean; opt -noff -keepdc; opt_clean; memory_collect; opt -noff -keepdc -fast
 memory_map; opt; async2sync; opt_clean
 equiv_make gold gate equiv
@@ -279,7 +280,7 @@ equiv_struct
             f.write(prep + "equiv_simple -seq 2\nequiv_induct -seq 3\nequiv_status -assert\n")
         with open(os.path.join(d, "bmc.ys"), "w") as f:
             f.write(f"""read_rtlil {d}/pair.il
-proc; flatten; memory_map; setundef -init -zero; setundef -undriven -zero; opt; async2sync; opt_clean
+proc; flatten; opt_clean; tribuf -formal; memory_map; setundef -init -zero; setundef -undriven -zero; opt; async2sync; opt_clean
 miter -equiv -flatten -make_outputs -ignore_gold_x gold gate miter
 hierarchy -top miter
 sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq 8 -set-init-zero miter

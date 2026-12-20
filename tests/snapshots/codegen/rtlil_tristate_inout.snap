@@ -1,0 +1,58 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+assertion_line: 566
+description: modules that drive and read an inout pad share the net through their $tribuf cells
+input_file: tests/fixtures/codegen/rtlil_tristate_inout.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 inout 1 \bus
+  wire input 2 \oe1
+  wire input 3 \oe2
+  wire width 2 input 4 \d1
+  wire width 2 input 5 \d2
+  wire width 2 output 6 \q1
+  wire width 2 output 7 \q2
+  cell \pad \a
+    connect \p \bus
+    connect \oe \oe1
+    connect \d \d1
+    connect \q \q1
+  end
+  cell \pad \b
+    connect \p \bus
+    connect \oe \oe2
+    connect \d \d2
+    connect \q \q2
+  end
+end
+module \pad
+  wire width 2 inout 1 \p
+  wire input 2 \oe
+  wire width 2 input 3 \d
+  wire width 2 output 4 \q
+  wire width 2 $mux$1_Y
+  wire width 2 $xor$3_Y
+  cell $tribuf $tribuf$2
+    parameter \WIDTH 2
+    connect \A \d
+    connect \EN \oe
+    connect \Y \p
+  end
+  cell $xor $xor$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A \p
+    connect \B 2'01
+    connect \Y $xor$3_Y
+  end
+  connect $mux$1_Y \p
+  connect \q $xor$3_Y
+end

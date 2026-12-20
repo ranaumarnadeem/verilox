@@ -1116,6 +1116,7 @@ impl<'a> Elab<'a> {
             let t = self.with_unpacked(env, &d, ty.clone());
             let span = self.lib.span(&d);
             self.declare_signal(env, &name, SignalKind::Net, t, span, DeclFrom::Net);
+            self.note_wired(env, &name, wired_of(node));
             if !ast::exprs(&d).is_empty() || supply(&d).is_some() {
                 self.record(env, &d, true);
             }
@@ -1143,9 +1144,21 @@ impl<'a> Elab<'a> {
                 st.port_dirs.insert(name.clone(), dir);
             }
             self.declare_signal(env, &name, kind, t, span, DeclFrom::Port);
+            self.note_wired(env, &name, wired_of(node));
             if !ast::exprs(&d).is_empty() {
                 self.record(env, &d, true);
             }
+        }
+    }
+
+    fn note_wired(&mut self, env: &Env, name: &str, wired: Option<bool>) {
+        let (Some(or), Some(id)) = (wired, self.current()) else {
+            return;
+        };
+        let rel = env.qualify(name);
+        let inst = &mut self.instances[id];
+        if !inst.wired.iter().any(|(n, _)| *n == rel) {
+            inst.wired.push((rel, or));
         }
     }
 
@@ -1219,6 +1232,7 @@ impl<'a> Elab<'a> {
 
     fn ansi_ports(&mut self, env: &Env, list: &SyntaxNode, ifaces: &IfaceBindings) {
         let mut prev: Option<(Direction, SignalKind, Ty)> = None;
+        let mut last_wired = None;
         for p in ast::children(list, SyntaxKind::AnsiPort) {
             let Some(name) = ast::name_of(&p) else {
                 continue;
@@ -1250,7 +1264,11 @@ impl<'a> Elab<'a> {
             let net = has_net_type(&p);
             let var = ast::has_token(&p, SyntaxKind::KwVar);
             let dt = ast::child(&p, SyntaxKind::DataType);
-            let (dir, kind, ty) = match (&prev, dir.is_none() && !net && !var && dt.is_none()) {
+            let inherits = dir.is_none() && !net && !var && dt.is_none();
+            if !inherits {
+                last_wired = wired_of(&p);
+            }
+            let (dir, kind, ty) = match (&prev, inherits) {
                 (Some(prev), true) => prev.clone(),
                 _ => {
                     let dir = dir
@@ -1270,6 +1288,7 @@ impl<'a> Elab<'a> {
             prev = Some((dir, kind, ty.clone()));
             let ty = self.with_unpacked(env, &p, ty);
             self.declare_signal(env, &name, kind, ty.clone(), span, DeclFrom::Port);
+            self.note_wired(env, &name, last_wired);
             let default = ast::exprs(&p).into_iter().last();
             if default.is_some() && dir != Direction::In {
                 self.record(env, &p, true);
@@ -2135,6 +2154,16 @@ pub(crate) fn direction_of(node: &SyntaxNode) -> Option<Direction> {
         SyntaxKind::KwOutput => Some(Direction::Out),
         SyntaxKind::KwInout => Some(Direction::InOut),
         SyntaxKind::KwRef => Some(Direction::Ref),
+        _ => None,
+    })
+}
+
+/// LRM 6.6.3: `wor` and `trior` (true), `wand` and `triand` (false).
+fn wired_of(node: &SyntaxNode) -> Option<bool> {
+    use SyntaxKind::*;
+    ast::tokens(node).find_map(|t| match t.kind() {
+        KwWor | KwTrior => Some(true),
+        KwWand | KwTriand => Some(false),
         _ => None,
     })
 }

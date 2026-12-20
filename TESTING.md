@@ -108,6 +108,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 5.8 | Time literals | 1 |
 | 5.9 | String literals | 1 |
 | 5.12 | Attributes | 1 |
+| 6.6 | Net types | 1 |
 | 6.7 | Net declarations | 1 |
 | 6.8 | Variable declarations | 1 |
 | 6.11 | Integer data types | 1 |
@@ -605,3 +606,6 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-50 | `codegen/rtlil_readmem` | VLX-RTLIL, 21.4 | 3 | $readmemh and $readmemb set the starting contents from files next to the source, with addresses, comments and a descending range |
 | CG-51 | `codegen/rtlil_child_input_expression` | VLX-RTLIL, 23.6, 23.3.2 | 3 | reading an input port of a child connected to an expression reads that expression at the width of the port |
 | CG-52 | `codegen/rtlil_recursive_task` | VLX-RTLIL, 13.3, 13.4.2 | 3 | a recursive task is kept with its body and expanded until constant arguments end it, its output and inout arguments written back |
+| CG-53 | `codegen/rtlil_tristate` | VLX-RTLIL, 6.6.1, 28.3 | 3 | continuous drivers that are z under a condition, nested `?:` and bufif gates become $tribuf cells sharing the net |
+| CG-54 | `codegen/rtlil_tristate_inout` | VLX-RTLIL, 6.6.1, 23.2.2 | 3 | two instances drive and read an inout bus through their $tribuf cells |
+| CG-55 | `codegen/rtlil_wired_net` | VLX-RTLIL, 6.6.3 | 3 | the drivers of wor and wand nets are combined with or and and, bit by bit where they drive parts |

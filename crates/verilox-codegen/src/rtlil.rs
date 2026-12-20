@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::{Code, Diagnostic};
-use verilox_elab::internal::{port_interface, Range};
+use verilox_elab::internal::{port_interface, wired, Range};
 use verilox_elab::ir::{
     BinaryOp, CaseKind, Edge, Expr, ExprKind, Function, Process, ProcessKind, Stmt, UnaryOp,
 };
@@ -705,6 +705,21 @@ struct FunctionCall {
     seen: Vec<(u32, Sig)>,
 }
 
+/// `sel ? then : els` with an arm that is all z: a `$tribuf` where it drives
+/// a net, a `$mux` elsewhere.
+struct ZMux {
+    y: Sig,
+    sel: Sig,
+    then: Sig,
+    els: Sig,
+    driver: bool,
+}
+
+const Z: B = B::C(b'z');
+
+/// A `wor` (or) or `wand` net and its drivers, each a target and a value.
+type Wired = (bool, Vec<(Sig, Sig)>);
+
 /// A `memwr` of the current process.
 struct MemoryWrite {
     memory: String,
@@ -739,6 +754,9 @@ struct Module<'a> {
     signal_wire: Vec<Option<u32>>,
     memories: HashMap<SignalId, Memory>,
     memory_writes: Vec<MemoryWrite>,
+    zmuxes: Vec<ZMux>,
+    /// Wires of `wor` (true) and `wand` nets, and the drivers of each.
+    wired: HashMap<u32, Wired>,
     locals: HashMap<String, u32>,
     cells: String,
     procs: String,
@@ -791,6 +809,8 @@ impl<'a> Module<'a> {
             signal_wire: Vec::new(),
             memories: HashMap::new(),
             memory_writes: Vec::new(),
+            zmuxes: Vec::new(),
+            wired: HashMap::new(),
             locals: HashMap::new(),
             cells: String::new(),
             procs: String::new(),
@@ -883,6 +903,9 @@ impl<'a> Module<'a> {
                 s.ty.signed && s.ty.unpacked.is_empty(),
             );
             self.signal_wire.push(Some(w));
+            if let Some(or) = wired(inst, &s.name) {
+                self.wired.insert(w, (or, Vec::new()));
+            }
         }
         for (k, p) in inst.ports.iter().enumerate() {
             let dir = match p.direction {
@@ -975,6 +998,8 @@ impl<'a> Module<'a> {
         self.inst = inst;
         self.initial_values();
         self.memory_contents();
+        self.write_wired();
+        self.write_held_muxes();
     }
 
     /// Wires for the signals of interfaces instantiated here, and ports for
@@ -1256,12 +1281,159 @@ impl<'a> Module<'a> {
 
     fn mux(&mut self, sel: &Sig, then: &Sig, els: &Sig) -> Sig {
         let w = then.len() as u32;
+        let all_z = |s: &Sig| !s.is_empty() && s.iter().all(|&b| b == Z);
+        let tri = |s: &Sig| all_z(s) || self.zmuxes.iter().any(|z| z.y == *s);
+        if (tri(then) || tri(els)) && then.len() == els.len() && sel.len() == 1 {
+            match sel[0] {
+                ONE => return then.clone(),
+                ZERO => return els.clone(),
+                _ => {}
+            }
+            let n = self.fresh();
+            let y = self.temp(&format!("$mux${n}_Y"), w);
+            self.zmuxes.push(ZMux {
+                y: y.clone(),
+                sel: sel.clone(),
+                then: then.clone(),
+                els: els.clone(),
+                driver: false,
+            });
+            return y;
+        }
         self.cell(
             "$mux",
             &[("WIDTH", w)],
             &[("A", els), ("B", then), ("S", sel)],
             w,
         )
+    }
+
+    /// The data and the one-bit enable of a value that is z where a held
+    /// `?:` says; `None` for a value with z bits elsewhere.
+    fn tristate(&mut self, v: &Sig) -> Option<(Sig, Sig)> {
+        if !v.is_empty() && v.iter().all(|&b| b == Z) {
+            return Some((vec![X; v.len()], vec![ZERO]));
+        }
+        let Some(k) = self.zmuxes.iter().position(|z| z.y == *v) else {
+            return (!v.contains(&Z)).then(|| (v.clone(), vec![ONE]));
+        };
+        self.zmuxes[k].driver = true;
+        let (sel, then, els) = {
+            let z = &self.zmuxes[k];
+            (z.sel.clone(), z.then.clone(), z.els.clone())
+        };
+        let (dt, et) = self.tristate(&then)?;
+        let (de, ee) = self.tristate(&els)?;
+        let data = match (et.as_slice(), ee.as_slice()) {
+            ([ZERO], _) => de,
+            (_, [ZERO]) => dt,
+            _ => self.mux(&sel, &dt, &de),
+        };
+        let enable = match (et.as_slice(), ee.as_slice()) {
+            ([ONE], [ZERO]) => sel,
+            ([ZERO], [ONE]) => self.unary("$not", &sel, false, 1),
+            _ => self.mux(&sel, &et, &ee),
+        };
+        Some((data, enable))
+    }
+
+    /// Drives `dst` from a continuous assignment: a `$tribuf` for a value
+    /// with an enable, so that several drivers may share the net.
+    fn drive(&mut self, dst: Sig, value: Sig) {
+        let wire = match dst.first() {
+            Some(&B::W(w, _)) if dst.iter().all(|b| matches!(b, B::W(x, _) if *x == w)) => Some(w),
+            _ => None,
+        };
+        if let Some((_, drivers)) = wire.and_then(|w| self.wired.get_mut(&w)) {
+            drivers.push((dst, value));
+            return;
+        }
+        let held = self.zmuxes.iter().any(|z| z.y == value);
+        let found = if held || value.contains(&Z) {
+            self.tristate(&value)
+        } else {
+            None
+        };
+        match found {
+            Some((data, enable)) if enable != [ONE] => {
+                let n = self.fresh();
+                let text = format!(
+                    "  cell $tribuf $tribuf${n}\n    parameter \\WIDTH {}\n    connect \\A {}\n    connect \\EN {}\n    connect \\Y {}\n  end\n",
+                    dst.len(),
+                    self.text(&data),
+                    self.text(&enable),
+                    self.text(&dst),
+                );
+                self.cells.push_str(&text);
+                if held {
+                    // What else reads the value reads the net.
+                    self.connects.push((value, dst));
+                }
+            }
+            Some((data, _)) => self.connects.push((dst, data)),
+            None => self.connects.push((dst, value)),
+        }
+    }
+
+    /// Combines the drivers of each `wor` and `wand` net, bit by bit
+    /// (LRM 6.6.3).
+    fn write_wired(&mut self) {
+        let mut nets: Vec<(u32, Wired)> = std::mem::take(&mut self.wired).into_iter().collect();
+        nets.sort_by_key(|(w, _)| *w);
+        for (wire, (or, drivers)) in nets {
+            let width = self.wires[wire as usize].width as usize;
+            let mut bits: Vec<Vec<B>> = vec![Vec::new(); width];
+            for (dst, value) in &drivers {
+                for (d, v) in dst.iter().zip(value) {
+                    if let B::W(_, i) = d {
+                        if let Some(slot) = bits.get_mut(*i as usize) {
+                            slot.push(*v);
+                        }
+                    }
+                }
+            }
+            let whole = drivers.len() > 1 && drivers.iter().all(|(d, _)| d.len() == width);
+            if whole {
+                let mut acc = drivers[0].1.clone();
+                for (_, v) in &drivers[1..] {
+                    let ty = if or { "$or" } else { "$and" };
+                    acc = self.binary(ty, &acc, v, (false, false), width as u32);
+                }
+                self.connects.push((self.bits(wire), acc));
+                continue;
+            }
+            for (i, from) in bits.into_iter().enumerate() {
+                let dst = vec![B::W(wire, i as u32)];
+                match from.len() {
+                    0 => {}
+                    1 => self.connects.push((dst, from)),
+                    _ => {
+                        let ty = if or { "$reduce_or" } else { "$reduce_and" };
+                        let v = self.unary(ty, &from, false, 1);
+                        self.connects.push((dst, v));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Writes the held `?:` that drive no net as `$mux` cells.
+    fn write_held_muxes(&mut self) {
+        for z in std::mem::take(&mut self.zmuxes) {
+            if z.driver {
+                continue;
+            }
+            let n = self.fresh();
+            let text = format!(
+                "  cell $mux $mux${n}\n    parameter \\WIDTH {}\n    connect \\A {}\n    connect \\B {}\n    connect \\S {}\n    connect \\Y {}\n  end\n",
+                z.y.len(),
+                self.text(&z.els),
+                self.text(&z.then),
+                self.text(&z.sel),
+                self.text(&z.y),
+            );
+            self.cells.push_str(&text);
+        }
     }
 
     fn truth(&mut self, e: &Expr) -> Sig {
@@ -2276,7 +2448,7 @@ impl<'a> Module<'a> {
                                 (p.lsb..p.lsb + p.width).map(|i| B::W(p.wire, i)).collect();
                             self.driven
                                 .extend((p.lsb..p.lsb + p.width).map(|i| (p.wire, i)));
-                            self.connects.push((dst, part));
+                            self.drive(dst, part);
                         }
                         Target::Dynamic(_) | Target::Shifted(_) | Target::Word(_) => {
                             self.unsupported(span, "a continuous assignment to a variable select")
