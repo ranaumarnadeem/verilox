@@ -1,0 +1,100 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "array methods named by keywords, methods without parentheses and with clauses"
+input_file: tests/fixtures/parse/array_method_keywords.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `top`
+    PortList `(input logic [3:0] a [4], output logic [3:0] x, o, n, s, f)`
+      AnsiPort `input logic [3:0] a [4]`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `a`
+        UnpackedDim `[4]`
+          LiteralExpr `4`
+      AnsiPort `output logic [3:0] x`
+        DataType `logic [3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `x`
+      AnsiPort `o`
+        Name `o`
+      AnsiPort `n`
+        Name `n`
+      AnsiPort `s`
+        Name `s`
+      AnsiPort `f`
+        Name `f`
+    DataDecl `logic [3:0] q [$];`
+      DataType `logic [3:0]`
+        PackedDim `[3:0]`
+          LiteralExpr `3`
+          LiteralExpr `0`
+      Declarator `q [$]`
+        Name `q`
+        UnpackedDim `[$]`
+          LiteralExpr `$`
+    ContinuousAssign `assign x = a.xor();`
+      AssignItem `x = a.xor()`
+        NameExpr `x`
+        CallExpr `a.xor()`
+          MemberExpr `a.xor`
+            NameExpr `a`
+            Name `xor`
+          ArgList `()`
+    ContinuousAssign `assign o = a.or;`
+      AssignItem `o = a.or`
+        NameExpr `o`
+        MemberExpr `a.or`
+          NameExpr `a`
+          Name `or`
+    ContinuousAssign `assign n = a.and();`
+      AssignItem `n = a.and()`
+        NameExpr `n`
+        CallExpr `a.and()`
+          MemberExpr `a.and`
+            NameExpr `a`
+            Name `and`
+          ArgList `()`
+    AlwaysConstruct
+      SeqBlock
+        AssignStmt `s = a.sum() with (item + 1);`
+          NameExpr `s`
+          CallExpr `a.sum() with (item + 1)`
+            MemberExpr `a.sum`
+              NameExpr `a`
+              Name `sum`
+            ArgList `()`
+            WithClause `with (item + 1)`
+              BinaryExpr `item + 1`
+                NameExpr `item`
+                LiteralExpr `1`
+        AssignStmt `q = a.unique();`
+          NameExpr `q`
+          CallExpr `a.unique()`
+            MemberExpr `a.unique`
+              NameExpr `a`
+              Name `unique`
+            ArgList `()`
+        AssignStmt `q = a.find_first with (item > 3);`
+          NameExpr `q`
+          CallExpr `a.find_first with (item > 3)`
+            MemberExpr `a.find_first`
+              NameExpr `a`
+              Name `find_first`
+            WithClause `with (item > 3)`
+              BinaryExpr `item > 3`
+                NameExpr `item`
+                LiteralExpr `3`
+        AssignStmt `f = q[0];`
+          NameExpr `f`
+          SelectExpr `q[0]`
+            NameExpr `q`
+            LiteralExpr `0`

@@ -43,10 +43,14 @@ pub fn ident_text(tok: &SyntaxToken) -> String {
     }
 }
 
-/// Text of a `Name` node.
+/// Text of a `Name` node. Array methods such as `and` are named by a
+/// keyword (LRM 7.12.3).
 pub fn name_text(name: &SyntaxNode) -> Option<String> {
     tokens(name)
-        .find(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::EscapedIdent))
+        .find(|t| {
+            matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::EscapedIdent)
+                || t.kind().is_keyword()
+        })
         .map(|t| ident_text(&t))
 }
 

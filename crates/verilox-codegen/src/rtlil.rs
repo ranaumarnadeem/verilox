@@ -474,6 +474,14 @@ fn konst(v: &LogicVec) -> Sig {
         .collect()
 }
 
+/// `$isunknown` is 0 in synthesis, where no bit is x or z.
+fn is_bit_function(name: &str) -> bool {
+    matches!(
+        name,
+        "$countones" | "$onehot" | "$onehot0" | "$clog2" | "$isunknown"
+    )
+}
+
 fn int_sig(value: i64, width: u32) -> Sig {
     (0..width)
         .map(|i| {
@@ -1827,6 +1835,10 @@ impl<'a> Module<'a> {
                     None => vec![X; e.width as usize],
                 }
             }
+            ExprKind::Call(name, args) if args.len() == 1 && is_bit_function(name) => {
+                let a = own(self, &args[0]);
+                self.bit_function(name, &a, e.width)
+            }
             ExprKind::Call(name, args) => {
                 let inst = self.inst;
                 let local = inst.functions.iter().find(|f| f.name == *name);
@@ -1857,6 +1869,60 @@ impl<'a> Module<'a> {
             }
         };
         fit(v, ctx, signed)
+    }
+
+    fn count_ones(&mut self, bits: &[B], y: u32) -> Sig {
+        let most = (usize::BITS - bits.len().leading_zeros()) as usize;
+        let mut level: Vec<Sig> = bits.iter().map(|&b| vec![b]).collect();
+        while level.len() > 1 {
+            let mut next = Vec::with_capacity(level.len().div_ceil(2));
+            for pair in level.chunks(2) {
+                match pair {
+                    [a, b] => {
+                        let w = (a.len().max(b.len()) + 1).min(most) as u32;
+                        next.push(self.binary("$add", a, b, (false, false), w));
+                    }
+                    [a] => next.push(a.clone()),
+                    _ => {}
+                }
+            }
+            level = next;
+        }
+        fit(level.pop().unwrap_or_default(), y, false)
+    }
+
+    /// LRM 20.8.1 and 20.9: the system functions computed from the bits of
+    /// one argument.
+    fn bit_function(&mut self, name: &str, a: &Sig, y: u32) -> Sig {
+        let n = a.len();
+        let one_hot0 = |me: &mut Self| {
+            let less = me.binary("$sub", a, &int_sig(1, n as u32), (false, false), n as u32);
+            let both = me.binary("$and", a, &less, (false, false), n as u32);
+            let any = me.unary("$reduce_or", &both, false, 1);
+            me.unary("$logic_not", &any, false, 1)
+        };
+        let v = match name {
+            "$countones" => return self.count_ones(a, y),
+            "$onehot0" => one_hot0(self),
+            "$onehot" => {
+                let at_most = one_hot0(self);
+                let any = self.unary("$reduce_or", a, false, 1);
+                self.binary("$logic_and", &at_most, &any, (false, false), 1)
+            }
+            // ceil(log2(a)) counts the powers of two below `a`.
+            "$clog2" => {
+                let above: Sig = (0..n)
+                    .map(|k| {
+                        let mut power = vec![ZERO; n];
+                        power[k] = ONE;
+                        self.binary("$gt", a, &power, (false, false), 1)[0]
+                    })
+                    .collect();
+                return self.count_ones(&above, y);
+            }
+            _ => vec![ZERO],
+        };
+        fit(v, y, false)
     }
 
     /// The value assigned to `width` target bits (LRM 10.7): evaluated at

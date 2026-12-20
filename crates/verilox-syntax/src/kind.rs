@@ -571,6 +571,7 @@ syntax_kinds! {
         LetDecl,
         LetPortList,
         LetPort,
+        WithClause,
     }
 }
 

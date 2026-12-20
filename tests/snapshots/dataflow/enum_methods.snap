@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum methods: first, last and num are constants, next and prev select the value that follows or precedes"
+input_file: tests/fixtures/dataflow/enum_methods.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.s
+top.n
+  comb assign @9:10 <- ((top.s == 2'b0) ? 2'b1 : ((top.s == 2'b1) ? 2'b11 : ((top.s == 2'b11) ? 2'b0 : 2'bxx)))
+top.p
+  comb assign @10:10 <- ((top.s == 2'b0) ? 2'b1 : ((top.s == 2'b1) ? 2'b11 : ((top.s == 2'b11) ? 2'b0 : 2'bxx)))
+top.f
+  comb assign @11:10 <- 2'b0
+top.l
+  comb assign @12:10 <- 2'b11
+top.c
+  comb assign @13:10 <- 32'd3
+top.s
+  comb assign @8:10 <- top.a
+  read by top.n, top.p
+-- constants --
+top.f = 2'b0
+top.l = 2'b11
+top.c = 32'd3
+-- cones --
+fan-out of top.a: top.n, top.p
+fan-in of top.n: top.a
+fan-in of top.p: top.a
+fan-in of top.f: (none)
+fan-in of top.l: (none)
+fan-in of top.c: (none)

@@ -1,0 +1,32 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "array reduction methods combine the elements at the width of an element, also on a constant array"
+input_file: tests/fixtures/dataflow/array_reductions.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.s, top.p, top.x, top.o, top.n, top.w
+top.s
+  comb assign @7:10 <- ((top.a[11:8] + top.a[7:4]) + top.a[3:0])
+top.p
+  comb assign @8:10 <- ((top.a[11:8] * top.a[7:4]) * top.a[3:0])
+top.x
+  comb assign @9:10 <- ((top.a[11:8] ^ top.a[7:4]) ^ top.a[3:0])
+top.o
+  comb assign @10:10 <- ((top.a[11:8] | top.a[7:4]) | top.a[3:0])
+top.n
+  comb assign @11:10 <- ((top.a[11:8] & top.a[7:4]) & top.a[3:0])
+top.w
+  comb assign @12:10 <- ($unsigned(((top.a[11:8] + top.a[7:4]) + top.a[3:0])) + 4'b110)
+-- cones --
+fan-out of top.a: top.s, top.p, top.x, top.o, top.n, top.w
+fan-in of top.s: top.a
+fan-in of top.p: top.a
+fan-in of top.x: top.a
+fan-in of top.o: top.a
+fan-in of top.n: top.a
+fan-in of top.w: top.a

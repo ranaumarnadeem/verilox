@@ -400,6 +400,11 @@ impl Elab<'_> {
         if let Some((x, at, _)) = self.let_expansion(env, e) {
             return self.is_const(&at, &x);
         }
+        if matches!(e.kind(), SyntaxKind::CallExpr | SyntaxKind::MemberExpr) {
+            if let Some(m) = self.method_call(env, e) {
+                return self.method_is_const(env, &m);
+            }
+        }
         match e.kind() {
             SyntaxKind::LiteralExpr => true,
             SyntaxKind::NameExpr => matches!(

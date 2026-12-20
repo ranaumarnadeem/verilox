@@ -32,7 +32,7 @@ pub(crate) fn total_width(t: &Ty) -> u32 {
 /// Bits `lsb..lsb + width` of an expression. Bitwise operations are sliced
 /// through, and so are the low bits of `+`, `-`, `*` and `<<`, which depend
 /// only on the low bits of their operands.
-fn slice_expr(e: &Expr, lsb: u32, width: u32) -> Expr {
+pub(crate) fn slice_expr(e: &Expr, lsb: u32, width: u32) -> Expr {
     if lsb == 0 && width == e.width {
         return e.clone();
     }
@@ -347,7 +347,7 @@ fn sign_call(e: Expr, signed: bool) -> Expr {
 
 /// `e` as one operand: the width and sign of its context stop at it instead
 /// of reaching its own operands (LRM 11.6.1).
-fn isolate(e: Expr) -> Expr {
+pub(crate) fn isolate(e: Expr) -> Expr {
     let signed = e.signed;
     if is_open(&e) {
         sign_call(e, signed)
@@ -927,6 +927,13 @@ impl Elab<'_> {
                     kind: ExprKind::Const(v),
                     span,
                 };
+            }
+        }
+        if matches!(e.kind(), CallExpr | MemberExpr) {
+            if let Some(m) = self.method_call(env, e) {
+                if let Some(v) = self.lower_method(env, &m, span, dflt) {
+                    return v;
+                }
             }
         }
         let sub = ast::exprs(e);

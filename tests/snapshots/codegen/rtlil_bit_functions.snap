@@ -1,0 +1,555 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "$countones, $onehot, $onehot0, $clog2 and $isunknown of signals become cells"
+input_file: tests/fixtures/codegen/rtlil_bit_functions.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 8 input 1 \a
+  wire width 5 input 2 \b
+  wire input 3 \c
+  wire width 32 output 4 signed \n
+  wire width 32 output 5 signed \k
+  wire width 32 output 6 signed \j
+  wire output 7 \h1
+  wire output 8 \h2
+  wire output 9 \h3
+  wire output 10 \u
+  wire width 2 $add$1_Y
+  wire width 2 $add$2_Y
+  wire width 2 $add$3_Y
+  wire width 2 $add$4_Y
+  wire width 3 $add$5_Y
+  wire width 3 $add$6_Y
+  wire width 4 $add$7_Y
+  wire width 32 $add$8_Y
+  wire $gt$9_Y
+  wire $gt$10_Y
+  wire $gt$11_Y
+  wire $gt$12_Y
+  wire $gt$13_Y
+  wire $gt$14_Y
+  wire $gt$15_Y
+  wire $gt$16_Y
+  wire width 2 $add$17_Y
+  wire width 2 $add$18_Y
+  wire width 2 $add$19_Y
+  wire width 2 $add$20_Y
+  wire width 3 $add$21_Y
+  wire width 3 $add$22_Y
+  wire width 4 $add$23_Y
+  wire $gt$24_Y
+  wire $gt$25_Y
+  wire $gt$26_Y
+  wire $gt$27_Y
+  wire $gt$28_Y
+  wire width 2 $add$29_Y
+  wire width 2 $add$30_Y
+  wire width 3 $add$31_Y
+  wire width 3 $add$32_Y
+  wire $gt$33_Y
+  wire width 32 $add$34_Y
+  wire width 8 $sub$35_Y
+  wire width 8 $and$36_Y
+  wire $reduce_or$37_Y
+  wire $logic_not$38_Y
+  wire $reduce_or$39_Y
+  wire $logic_and$40_Y
+  wire width 5 $sub$41_Y
+  wire width 5 $and$42_Y
+  wire $reduce_or$43_Y
+  wire $logic_not$44_Y
+  wire $sub$45_Y
+  wire $and$46_Y
+  wire $reduce_or$47_Y
+  wire $logic_not$48_Y
+  wire $reduce_or$49_Y
+  wire $logic_and$50_Y
+  cell $add $add$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A \a [0]
+    connect \B \a [1]
+    connect \Y $add$1_Y
+  end
+  cell $add $add$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A \a [2]
+    connect \B \a [3]
+    connect \Y $add$2_Y
+  end
+  cell $add $add$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A \a [4]
+    connect \B \a [5]
+    connect \Y $add$3_Y
+  end
+  cell $add $add$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A \a [6]
+    connect \B \a [7]
+    connect \Y $add$4_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 3
+    connect \A $add$1_Y
+    connect \B $add$2_Y
+    connect \Y $add$5_Y
+  end
+  cell $add $add$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 3
+    connect \A $add$3_Y
+    connect \B $add$4_Y
+    connect \Y $add$6_Y
+  end
+  cell $add $add$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 3
+    parameter \Y_WIDTH 4
+    connect \A $add$5_Y
+    connect \B $add$6_Y
+    connect \Y $add$7_Y
+  end
+  cell $add $add$8
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A { 28'0000000000000000000000000000 $add$7_Y }
+    connect \B { 31'0000000000000000000000000000000 \c }
+    connect \Y $add$8_Y
+  end
+  cell $gt $gt$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00000001
+    connect \Y $gt$9_Y
+  end
+  cell $gt $gt$10
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00000010
+    connect \Y $gt$10_Y
+  end
+  cell $gt $gt$11
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00000100
+    connect \Y $gt$11_Y
+  end
+  cell $gt $gt$12
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00001000
+    connect \Y $gt$12_Y
+  end
+  cell $gt $gt$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00010000
+    connect \Y $gt$13_Y
+  end
+  cell $gt $gt$14
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'00100000
+    connect \Y $gt$14_Y
+  end
+  cell $gt $gt$15
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'01000000
+    connect \Y $gt$15_Y
+  end
+  cell $gt $gt$16
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B 8'10000000
+    connect \Y $gt$16_Y
+  end
+  cell $add $add$17
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$9_Y
+    connect \B $gt$10_Y
+    connect \Y $add$17_Y
+  end
+  cell $add $add$18
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$11_Y
+    connect \B $gt$12_Y
+    connect \Y $add$18_Y
+  end
+  cell $add $add$19
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$13_Y
+    connect \B $gt$14_Y
+    connect \Y $add$19_Y
+  end
+  cell $add $add$20
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$15_Y
+    connect \B $gt$16_Y
+    connect \Y $add$20_Y
+  end
+  cell $add $add$21
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 3
+    connect \A $add$17_Y
+    connect \B $add$18_Y
+    connect \Y $add$21_Y
+  end
+  cell $add $add$22
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 3
+    connect \A $add$19_Y
+    connect \B $add$20_Y
+    connect \Y $add$22_Y
+  end
+  cell $add $add$23
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 3
+    parameter \Y_WIDTH 4
+    connect \A $add$21_Y
+    connect \B $add$22_Y
+    connect \Y $add$23_Y
+  end
+  cell $gt $gt$24
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 5'00001
+    connect \Y $gt$24_Y
+  end
+  cell $gt $gt$25
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 5'00010
+    connect \Y $gt$25_Y
+  end
+  cell $gt $gt$26
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 5'00100
+    connect \Y $gt$26_Y
+  end
+  cell $gt $gt$27
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 5'01000
+    connect \Y $gt$27_Y
+  end
+  cell $gt $gt$28
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 5'10000
+    connect \Y $gt$28_Y
+  end
+  cell $add $add$29
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$24_Y
+    connect \B $gt$25_Y
+    connect \Y $add$29_Y
+  end
+  cell $add $add$30
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 2
+    connect \A $gt$26_Y
+    connect \B $gt$27_Y
+    connect \Y $add$30_Y
+  end
+  cell $add $add$31
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 3
+    connect \A $add$29_Y
+    connect \B $add$30_Y
+    connect \Y $add$31_Y
+  end
+  cell $add $add$32
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 3
+    connect \A $add$31_Y
+    connect \B $gt$28_Y
+    connect \Y $add$32_Y
+  end
+  cell $gt $gt$33
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \B 1'1
+    connect \Y $gt$33_Y
+  end
+  cell $add $add$34
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 32
+    parameter \B_WIDTH 32
+    parameter \Y_WIDTH 32
+    connect \A { 29'00000000000000000000000000000 $add$32_Y }
+    connect \B { 31'0000000000000000000000000000000 $gt$33_Y }
+    connect \Y $add$34_Y
+  end
+  cell $sub $sub$35
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B 8'00000001
+    connect \Y $sub$35_Y
+  end
+  cell $and $and$36
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A \a
+    connect \B $sub$35_Y
+    connect \Y $and$36_Y
+  end
+  cell $reduce_or $reduce_or$37
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A $and$36_Y
+    connect \Y $reduce_or$37_Y
+  end
+  cell $logic_not $logic_not$38
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $reduce_or$37_Y
+    connect \Y $logic_not$38_Y
+  end
+  cell $reduce_or $reduce_or$39
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \Y $reduce_or$39_Y
+  end
+  cell $logic_and $logic_and$40
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $logic_not$38_Y
+    connect \B $reduce_or$39_Y
+    connect \Y $logic_and$40_Y
+  end
+  cell $sub $sub$41
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 5
+    connect \A \b
+    connect \B 5'00001
+    connect \Y $sub$41_Y
+  end
+  cell $and $and$42
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \B_WIDTH 5
+    parameter \Y_WIDTH 5
+    connect \A \b
+    connect \B $sub$41_Y
+    connect \Y $and$42_Y
+  end
+  cell $reduce_or $reduce_or$43
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 5
+    parameter \Y_WIDTH 1
+    connect \A $and$42_Y
+    connect \Y $reduce_or$43_Y
+  end
+  cell $logic_not $logic_not$44
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $reduce_or$43_Y
+    connect \Y $logic_not$44_Y
+  end
+  cell $sub $sub$45
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \B 1'1
+    connect \Y $sub$45_Y
+  end
+  cell $and $and$46
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \B $sub$45_Y
+    connect \Y $and$46_Y
+  end
+  cell $reduce_or $reduce_or$47
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $and$46_Y
+    connect \Y $reduce_or$47_Y
+  end
+  cell $logic_not $logic_not$48
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $reduce_or$47_Y
+    connect \Y $logic_not$48_Y
+  end
+  cell $reduce_or $reduce_or$49
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \Y $reduce_or$49_Y
+  end
+  cell $logic_and $logic_and$50
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $logic_not$48_Y
+    connect \B $reduce_or$49_Y
+    connect \Y $logic_and$50_Y
+  end
+  connect \n $add$8_Y
+  connect \k { 28'0000000000000000000000000000 $add$23_Y }
+  connect \j $add$34_Y
+  connect \h1 $logic_and$40_Y
+  connect \h2 $logic_not$44_Y
+  connect \h3 $logic_and$50_Y
+  connect \u 1'0
+end

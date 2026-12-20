@@ -52,7 +52,7 @@ everything that reads it reads one word. Other arrays are plain vectors.
 Initial values, from `initial` blocks or declarations such as
 `reg q = 1'b0`, become init rules; a variable that nothing else drives keeps
 its value as a constant, and a memory given its whole contents gets a
-`$meminit` cell. Contents read from a file (`$readmemh`) have no RTLIL form.
+`$meminit` cell.
 
 Function calls are inlined, each as a process driving the result; tasks
 and functions with output arguments become part of the process that calls
@@ -72,6 +72,11 @@ end it. A continuous assignment that is z under a condition becomes a
 drivers of a `wor` or `wand` net are combined with or and and.
 `$readmemh` and `$readmemb` set the starting contents, reading a
 relative file name from the folder of the source file that calls them.
+The enum methods `next` and `prev` compare with each value of the enum, the
+reduction methods of a fixed-size array (`sum`, `product`, `and`, `or`,
+`xor`) combine its elements, and `$countones`, `$onehot`, `$onehot0` and
+`$clog2` of a signal become cells; `$isunknown` is 0. A method with a `with`
+clause is reported.
 Loops that do not unroll and calls that cannot be expanded have no RTLIL
 form: each is reported as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
 proves the output equivalent to Yosys's own reading of a source it can

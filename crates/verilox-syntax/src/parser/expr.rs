@@ -201,16 +201,31 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
                 p.expect(RBracket);
                 lhs = m.complete(p, SelectExpr);
             }
-            Dot if is_name_kind(p.nth(1)) => {
+            Dot if is_name_kind(p.nth(1)) || is_method_keyword(p.nth(1)) => {
                 let m = lhs.precede(p);
                 p.bump();
-                super::name(p);
+                if is_method_keyword(p.current()) {
+                    let n = p.start();
+                    p.bump();
+                    n.complete(p, Name);
+                } else {
+                    super::name(p);
+                }
                 lhs = m.complete(p, MemberExpr);
                 member = true;
+                if at_with_clause(p) {
+                    let m = lhs.precede(p);
+                    with_clause(p);
+                    lhs = m.complete(p, CallExpr);
+                    member = false;
+                }
             }
             LParen if was_member => {
                 let m = lhs.precede(p);
                 arg_list(p);
+                if at_with_clause(p) {
+                    with_clause(p);
+                }
                 lhs = m.complete(p, CallExpr);
             }
             Apostrophe if p.nth(1) == LParen => {
@@ -230,6 +245,24 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
         }
     }
     Some(lhs)
+}
+
+/// LRM 7.12: array methods named by a keyword.
+fn is_method_keyword(k: SyntaxKind) -> bool {
+    matches!(k, KwAnd | KwOr | KwXor | KwUnique)
+}
+
+fn at_with_clause(p: &Parser) -> bool {
+    p.at(KwWith) && p.nth(1) == LParen
+}
+
+fn with_clause(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    p.bump();
+    expect_expr(p);
+    p.expect(RParen);
+    m.complete(p, WithClause);
 }
 
 fn literal(p: &mut Parser) -> CompletedMarker {

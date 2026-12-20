@@ -1,0 +1,150 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum next and prev become a chain of comparisons with the enum values; first, last and num are constants"
+input_file: tests/fixtures/codegen/rtlil_enum_methods.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \rst
+  wire width 3 input 3 \b
+  wire width 2 output 4 \y
+  wire width 3 output 5 \q
+  wire width 32 output 6 signed \c
+  wire width 2 \s
+  wire width 2 $1\s
+  wire $eq$2_Y
+  wire $eq$3_Y
+  wire $eq$4_Y
+  wire width 2 $mux$5_Y
+  wire width 2 $mux$6_Y
+  wire width 2 $mux$7_Y
+  wire width 2 $0\s
+  wire $eq$9_Y
+  wire $eq$10_Y
+  wire $eq$11_Y
+  wire width 3 $mux$12_Y
+  wire width 3 $mux$13_Y
+  wire width 3 $mux$14_Y
+  cell $eq $eq$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \B 1'0
+    connect \Y $eq$2_Y
+  end
+  cell $eq $eq$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \B 1'1
+    connect \Y $eq$3_Y
+  end
+  cell $eq $eq$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \B 2'11
+    connect \Y $eq$4_Y
+  end
+  cell $mux $mux$5
+    parameter \WIDTH 2
+    connect \A 2'xx
+    connect \B 2'00
+    connect \S $eq$4_Y
+    connect \Y $mux$5_Y
+  end
+  cell $mux $mux$6
+    parameter \WIDTH 2
+    connect \A $mux$5_Y
+    connect \B 2'11
+    connect \S $eq$3_Y
+    connect \Y $mux$6_Y
+  end
+  cell $mux $mux$7
+    parameter \WIDTH 2
+    connect \A $mux$6_Y
+    connect \B 2'01
+    connect \S $eq$2_Y
+    connect \Y $mux$7_Y
+  end
+  cell $eq $eq$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 1'1
+    connect \Y $eq$9_Y
+  end
+  cell $eq $eq$10
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 2'10
+    connect \Y $eq$10_Y
+  end
+  cell $eq $eq$11
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 3
+    parameter \B_WIDTH 3
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B 3'100
+    connect \Y $eq$11_Y
+  end
+  cell $mux $mux$12
+    parameter \WIDTH 3
+    connect \A 3'000
+    connect \B 3'010
+    connect \S $eq$11_Y
+    connect \Y $mux$12_Y
+  end
+  cell $mux $mux$13
+    parameter \WIDTH 3
+    connect \A $mux$12_Y
+    connect \B 3'001
+    connect \S $eq$10_Y
+    connect \Y $mux$13_Y
+  end
+  cell $mux $mux$14
+    parameter \WIDTH 3
+    connect \A $mux$13_Y
+    connect \B 3'100
+    connect \S $eq$9_Y
+    connect \Y $mux$14_Y
+  end
+  process $proc$8
+    assign $1\s \s
+    assign $0\s $1\s
+    switch \rst
+      case 1'1
+        assign $1\s 2'00
+      case 
+        assign $1\s $mux$7_Y
+    end
+    sync posedge \clk
+      update \s $0\s
+  end
+  connect \y \s
+  connect \q $mux$14_Y
+  connect \c 32'00000000000000000000000000000110
+end

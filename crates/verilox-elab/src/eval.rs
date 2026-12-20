@@ -89,7 +89,7 @@ const BIT: Shape = Shape {
     signed: false,
 };
 
-const INT: Shape = Shape {
+pub(crate) const INT: Shape = Shape {
     width: 32,
     signed: true,
 };
@@ -200,6 +200,11 @@ impl Elab<'_> {
                 },
                 None => self.shape(&at, &x),
             };
+        }
+        if matches!(e.kind(), CallExpr | MemberExpr) {
+            if let Some(m) = self.method_call(env, e) {
+                return m.shape();
+            }
         }
         let sub = ast::exprs(e);
         match e.kind() {
@@ -525,6 +530,14 @@ impl Elab<'_> {
         use SyntaxKind::*;
         let sub = ast::exprs(e);
         let x = || LogicVec::xs(shape.width.max(1));
+        if matches!(e.kind(), CallExpr | MemberExpr) {
+            if let Some(m) = self.method_call(env, e) {
+                return match self.method_value(env, &m) {
+                    Some(v) => to_shape(&v, shape),
+                    None => x(),
+                };
+            }
+        }
         match e.kind() {
             LiteralExpr => {
                 let tok = ast::first_token(e);
@@ -1177,6 +1190,11 @@ impl Elab<'_> {
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             return ty.or_else(|| self.expr_ty(&at, &x));
         }
+        if matches!(e.kind(), SyntaxKind::CallExpr | SyntaxKind::MemberExpr) {
+            if let Some(m) = self.method_call(env, e) {
+                return Some(m.ty());
+            }
+        }
         match e.kind() {
             SyntaxKind::NameExpr => match self.lookup_expr(env, e) {
                 Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),
@@ -1234,6 +1252,10 @@ impl Elab<'_> {
             SyntaxKind::ConcatExpr | SyntaxKind::ReplicationExpr => {
                 Some(Ty::logic(self.shape(env, e).width, false))
             }
+            SyntaxKind::CastExpr => match self.cast_target(env, e)? {
+                CastTo::Ty(t) => Some(t),
+                _ => None,
+            },
             _ => None,
         }
     }

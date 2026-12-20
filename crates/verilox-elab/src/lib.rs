@@ -10,6 +10,7 @@ mod inline;
 pub mod ir;
 mod list;
 mod lower;
+mod methods;
 mod range;
 mod readmem;
 mod scope;

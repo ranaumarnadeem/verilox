@@ -120,6 +120,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 7.2 | Structures | 1 |
 | 7.3 | Unions | 1 |
 | 7.4 | Packed and unpacked arrays | 1 |
+| 7.12 | Array manipulation methods | 1 |
 | 9.2 | Structured procedures | 1 |
 | 9.3 | Block statements | 1 |
 | 9.4 | Procedural timing controls | 1 |
@@ -180,6 +181,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 13.4.3 | Constant functions | 2 |
 | 20.6 | Data query functions | 2 |
 | 20.8 | Math functions | 2 |
+| 20.9 | Bit vector system functions | 2 |
 | 27.6 | External names for unnamed generate blocks | 2 |
 | VLX-CONST | Constant evaluation beyond the LRM examples | 2 |
 | VLX-ELAB | Elaboration structure (memoization, recursion) | 2 |
@@ -368,6 +370,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-128 | `parse/default_disable` | VLX-VERIF-SKIP | 1 | default disable iff is skipped with a warning |
 | PA-129 | `parse/param_named_type_dims` | 6.20.1, 7.4.1 | 1 | a parameter of a named type with packed dimensions, next to one with unpacked dimensions |
 | PA-130 | `parse/let_declaration` | 11.12 | 1 | let declarations with typed, untyped and default formals, and without formals |
+| PA-131 | `parse/array_method_keywords` | 7.12 | 1 | array methods named by keywords, methods without parentheses and with clauses |
 
 ### 8.4 Elaboration
 
@@ -549,6 +552,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-87 | `dataflow/hier_later_sibling` | VLX-DATAFLOW, 23.6, 23.8 | 3 | a hierarchical name reaches an instance declared after the reader, from beside it and from below |
 | DF-88 | `dataflow/loop_variable_bound` | VLX-DATAFLOW, 12.7.1 | 3 | a loop bounded by a signal runs once for each value the bound can have, each iteration guarded by the condition |
 | DF-89 | `dataflow/blocking_truncation` | VLX-DATAFLOW, 10.4, 11.6.1 | 3 | a value read back from a narrower variable keeps the truncation of its assignment, also through a branch |
+| DF-90 | `dataflow/enum_methods` | VLX-DATAFLOW, 6.19.5 | 3 | enum methods: first, last and num are constants, next and prev select the value that follows or precedes |
+| DF-91 | `dataflow/array_reductions` | VLX-DATAFLOW, 7.12.3 | 3 | array reduction methods combine the elements at the width of an element, also on a constant array |
 
 ### 8.6 Codegen
 
@@ -609,3 +614,6 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-53 | `codegen/rtlil_tristate` | VLX-RTLIL, 6.6.1, 28.3 | 3 | continuous drivers that are z under a condition, nested `?:` and bufif gates become $tribuf cells sharing the net |
 | CG-54 | `codegen/rtlil_tristate_inout` | VLX-RTLIL, 6.6.1, 23.2.2 | 3 | two instances drive and read an inout bus through their $tribuf cells |
 | CG-55 | `codegen/rtlil_wired_net` | VLX-RTLIL, 6.6.3 | 3 | the drivers of wor and wand nets are combined with or and and, bit by bit where they drive parts |
+| CG-56 | `codegen/rtlil_enum_methods` | VLX-RTLIL, 6.19.5 | 3 | enum next and prev become a chain of comparisons with the enum values; first, last and num are constants |
+| CG-57 | `codegen/rtlil_array_reductions` | VLX-RTLIL, 7.12.3 | 3 | array reduction methods wrap at the element width, also inside a wider expression |
+| CG-58 | `codegen/rtlil_bit_functions` | VLX-RTLIL, 20.8.1, 20.9 | 3 | $countones, $onehot, $onehot0, $clog2 and $isunknown of signals become cells |

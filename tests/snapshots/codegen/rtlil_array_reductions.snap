@@ -1,0 +1,180 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "array reduction methods wrap at the element width, also inside a wider expression"
+input_file: tests/fixtures/codegen/rtlil_array_reductions.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 12 input 1 \a
+  wire width 12 input 2 \b
+  wire width 4 output 3 signed \s
+  wire width 4 output 4 signed \p
+  wire width 4 output 5 \x
+  wire width 4 output 6 \o
+  wire width 4 output 7 \n
+  wire width 8 output 8 \w
+  wire width 4 $add$1_Y
+  wire width 4 $add$2_Y
+  wire width 4 $mul$3_Y
+  wire width 4 $mul$4_Y
+  wire width 4 $xor$5_Y
+  wire width 4 $xor$6_Y
+  wire width 4 $or$7_Y
+  wire width 4 $or$8_Y
+  wire width 4 $and$9_Y
+  wire width 4 $and$10_Y
+  wire width 4 $add$11_Y
+  wire width 4 $add$12_Y
+  wire width 8 $add$13_Y
+  wire width 8 $add$14_Y
+  cell $add $add$1
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a [11:8]
+    connect \B \a [7:4]
+    connect \Y $add$1_Y
+  end
+  cell $add $add$2
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$1_Y
+    connect \B \a [3:0]
+    connect \Y $add$2_Y
+  end
+  cell $mul $mul$3
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a [11:8]
+    connect \B \a [7:4]
+    connect \Y $mul$3_Y
+  end
+  cell $mul $mul$4
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $mul$3_Y
+    connect \B \a [3:0]
+    connect \Y $mul$4_Y
+  end
+  cell $xor $xor$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \b [11:8]
+    connect \B \b [7:4]
+    connect \Y $xor$5_Y
+  end
+  cell $xor $xor$6
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $xor$5_Y
+    connect \B \b [3:0]
+    connect \Y $xor$6_Y
+  end
+  cell $or $or$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \b [11:8]
+    connect \B \b [7:4]
+    connect \Y $or$7_Y
+  end
+  cell $or $or$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $or$7_Y
+    connect \B \b [3:0]
+    connect \Y $or$8_Y
+  end
+  cell $and $and$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \b [11:8]
+    connect \B \b [7:4]
+    connect \Y $and$9_Y
+  end
+  cell $and $and$10
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $and$9_Y
+    connect \B \b [3:0]
+    connect \Y $and$10_Y
+  end
+  cell $add $add$11
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a [11:8]
+    connect \B \a [7:4]
+    connect \Y $add$11_Y
+  end
+  cell $add $add$12
+    parameter \A_SIGNED 1
+    parameter \B_SIGNED 1
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A $add$11_Y
+    connect \B \a [3:0]
+    connect \Y $add$12_Y
+  end
+  cell $add $add$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 4'0000 $add$12_Y }
+    connect \B 8'00000110
+    connect \Y $add$13_Y
+  end
+  cell $add $add$14
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A $add$13_Y
+    connect \B 8'00000110
+    connect \Y $add$14_Y
+  end
+  connect \s $add$2_Y
+  connect \p $mul$4_Y
+  connect \x $xor$6_Y
+  connect \o $or$8_Y
+  connect \n $and$10_Y
+  connect \w $add$14_Y
+end
