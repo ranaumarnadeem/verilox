@@ -16,7 +16,7 @@ use crate::elab::{fit, to_f64, truth, values_match, Elab};
 use crate::inline::{body_items, Actual, Formal};
 use crate::ir::CaseKind;
 use crate::lower::{case_kind, flatten, is_dollar, total_width, Picked};
-use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, Base, Member, Ty, Value};
 use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
 
@@ -192,6 +192,16 @@ impl Elab<'_> {
     /// Self-determined shape of an integral expression (LRM 11.6.1).
     pub(crate) fn shape(&mut self, env: &Env, e: &SyntaxNode) -> Shape {
         use SyntaxKind::*;
+        match crate::scope::item_use(env, e) {
+            Some(ItemUse::Elem(a)) => {
+                return Shape {
+                    width: a.ty.width().max(1),
+                    signed: a.ty.signed,
+                }
+            }
+            Some(ItemUse::Index(_)) => return INT,
+            None => {}
+        }
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             return match ty {
                 Some(t) => Shape {
@@ -414,6 +424,9 @@ impl Elab<'_> {
     }
 
     fn eval_nonintegral(&mut self, env: &Env, e: &SyntaxNode) -> Option<Value> {
+        if crate::scope::item_use(env, e).is_some() {
+            return None;
+        }
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             return match ty {
                 Some(_) => None,
@@ -518,6 +531,16 @@ impl Elab<'_> {
     /// Evaluates an integral expression at `shape`: the context width and
     /// the expression's signedness.
     pub(crate) fn eval_at(&mut self, env: &Env, e: &SyntaxNode, shape: Shape) -> LogicVec {
+        match crate::scope::item_use(env, e) {
+            Some(ItemUse::Elem(a)) => {
+                return match a.value {
+                    Some(v) => to_shape(&v, shape),
+                    None => LogicVec::xs(shape.width.max(1)),
+                }
+            }
+            Some(ItemUse::Index(k)) => return to_shape(&LogicVec::from_i64(32, k, true), shape),
+            None => {}
+        }
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             return match ty {
                 Some(t) => match self.eval_to(&at, &x, &t) {
@@ -1187,6 +1210,11 @@ impl Elab<'_> {
     /// Type of an expression that names a declared object, member or
     /// element.
     pub(crate) fn expr_ty(&mut self, env: &Env, e: &SyntaxNode) -> Option<Ty> {
+        match crate::scope::item_use(env, e) {
+            Some(ItemUse::Elem(a)) => return Some(a.ty),
+            Some(ItemUse::Index(_)) => return Some(Ty::int()),
+            None => {}
+        }
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             return ty.or_else(|| self.expr_ty(&at, &x));
         }

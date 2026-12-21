@@ -1,0 +1,18 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "constant reductions with with clauses: count above 1 (2), sum of squares (110), product at the 4-bit type of the with expression (24 wraps to 8)"
+input_file: tests/fixtures/elab/array_reduction_with_params.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam P = [4'b1,4'b10,4'b11]
+  localparam Q = [4'b101,4'b110,4'b111]
+  localparam ABOVE = 2
+  localparam SQUARES = 110
+  localparam WRAPS = 8
+  port output y: int
+  var y: int width 32 signed
+-- specializations --
+top: 1

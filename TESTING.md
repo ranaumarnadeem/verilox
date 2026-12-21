@@ -464,6 +464,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-095 | `elab/param_string_literal` | 6.20, 5.9 | 2 | a parameter without a type set from a string literal is a packed value of 8 bits a character |
 | EL-096 | `elab/pattern_default_nested` | 10.9.1, 10.9.2 | 2 | a default item applies to every element of every unpacked dimension and to each struct member, unless its type matches the element |
 | EL-097 | `elab/readmem_missing_file` | 21.4 | 2 | a memory file that cannot be read leaves the contents unknown; W-READMEM |
+| EL-098 | `elab/array_reduction_with_params` | 7.12.3 | 2 | constant reductions with with clauses, at the type of the with expression |
 
 ### 8.5 Dataflow
 
@@ -558,6 +559,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-89 | `dataflow/blocking_truncation` | VLX-DATAFLOW, 10.4, 11.6.1 | 3 | a value read back from a narrower variable keeps the truncation of its assignment, also through a branch |
 | DF-90 | `dataflow/enum_methods` | VLX-DATAFLOW, 6.19.5 | 3 | enum methods: first, last and num are constants, next and prev select the value that follows or precedes |
 | DF-91 | `dataflow/array_reductions` | VLX-DATAFLOW, 7.12.3 | 3 | array reduction methods combine the elements at the width of an element, also on a constant array |
+| DF-92 | `dataflow/array_reductions_with` | VLX-DATAFLOW, 7.12.3, 7.12.4 | 3 | a with clause maps each element before the reduction, at the type of the with expression; item.index |
 
 ### 8.6 Codegen
 
@@ -621,3 +623,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-56 | `codegen/rtlil_enum_methods` | VLX-RTLIL, 6.19.5 | 3 | enum next and prev become a chain of comparisons with the enum values; first, last and num are constants |
 | CG-57 | `codegen/rtlil_array_reductions` | VLX-RTLIL, 7.12.3 | 3 | array reduction methods wrap at the element width, also inside a wider expression |
 | CG-58 | `codegen/rtlil_bit_functions` | VLX-RTLIL, 20.8.1, 20.9 | 3 | $countones, $onehot, $onehot0, $clog2 and $isunknown of signals become cells |
+| CG-59 | `codegen/rtlil_array_reductions_with` | VLX-RTLIL, 7.12.3, 7.12.4 | 3 | reductions with with clauses become cells over the mapped elements |

@@ -17,7 +17,7 @@ use crate::ir::{
     ProcessKind, Qualifier, SignalId, Stmt, UnaryOp,
 };
 use crate::range::Range;
-use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, Base, Ty, Value};
 use crate::unroll::{effects, guarded, join, set_flag, Jumps};
 use crate::InstanceId;
@@ -229,7 +229,7 @@ fn widen(e: Expr, width: u32, signed: bool) -> Expr {
 }
 
 /// `e` cut or extended to `width` bits, keeping its signedness.
-fn resize_expr(e: Expr, width: u32) -> Expr {
+pub(crate) fn resize_expr(e: Expr, width: u32) -> Expr {
     if e.width < width {
         let signed = e.signed;
         widen(e, width, signed)
@@ -327,7 +327,7 @@ pub(crate) fn unset(ty: &Ty, span: Span) -> Expr {
 
 /// `e` read with the given signedness, through `$signed` or `$unsigned`
 /// when that differs from its own.
-fn with_sign(e: Expr, signed: bool) -> Expr {
+pub(crate) fn with_sign(e: Expr, signed: bool) -> Expr {
     if e.signed == signed {
         e
     } else {
@@ -874,7 +874,13 @@ impl Elab<'_> {
 
     /// Lowers a value assigned to `width` bits, or with width 0 a
     /// self-determined expression.
-    fn lower_sized(&mut self, env: &Env, e: &SyntaxNode, dflt: Span, width: u32) -> Expr {
+    pub(crate) fn lower_sized(
+        &mut self,
+        env: &Env,
+        e: &SyntaxNode,
+        dflt: Span,
+        width: u32,
+    ) -> Expr {
         closed(self.lower_operand(env, e, dflt), width)
     }
 
@@ -882,6 +888,23 @@ impl Elab<'_> {
     /// `'x` and `'z` are left for `settle`.
     fn lower_operand(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Expr {
         use SyntaxKind::*;
+        if let Some(u) = crate::scope::item_use(env, e) {
+            let span = self.span_or(e, dflt);
+            let konst = |v: LogicVec| Expr {
+                width: v.width(),
+                signed: v.is_signed(),
+                kind: ExprKind::Const(v),
+                span,
+            };
+            return match u {
+                ItemUse::Elem(a) => match (a.expr, a.value) {
+                    (Some(x), _) => Expr { span, ..x },
+                    (None, Some(v)) => konst(v),
+                    (None, None) => konst(LogicVec::xs(a.ty.width().max(1))),
+                },
+                ItemUse::Index(k) => konst(LogicVec::from_i64(32, k, true)),
+            };
+        }
         if let Some((x, at, ty)) = self.let_expansion(env, e) {
             let span = self.span_or(e, dflt);
             return match ty {

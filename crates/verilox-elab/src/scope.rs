@@ -71,6 +71,57 @@ pub(crate) struct Env {
     pub prefix: String,
     /// Arguments of the `let` being expanded, innermost last.
     pub lets: Rc<Vec<LetArg>>,
+    /// Iterators of the `with` clauses being evaluated, innermost last.
+    pub items: Rc<Vec<ItemArg>>,
+}
+
+/// The iterator of an array method's `with` clause, bound to one element
+/// (LRM 7.12.4).
+#[derive(Clone, Debug)]
+pub(crate) struct ItemArg {
+    pub name: String,
+    /// The element type.
+    pub ty: Ty,
+    /// What `item.index` is.
+    pub index: i64,
+    /// The element's value, when it is constant.
+    pub value: Option<verilox_const::LogicVec>,
+    /// The element as lowered.
+    pub expr: Option<crate::ir::Expr>,
+}
+
+/// A use of a `with` clause iterator: the element or its index.
+pub(crate) enum ItemUse {
+    Elem(Box<ItemArg>),
+    Index(i64),
+}
+
+/// The iterator `e` names, when it is `item` or `item.index` of a `with`
+/// clause being evaluated.
+pub(crate) fn item_use(env: &Env, e: &SyntaxNode) -> Option<ItemUse> {
+    use verilox_hir::internal as ast;
+    use verilox_syntax::SyntaxKind;
+    if env.items.is_empty() {
+        return None;
+    }
+    let find = |n: &SyntaxNode| match ast::path_segments(n).as_slice() {
+        [name] if n.kind() == SyntaxKind::NameExpr => env
+            .items
+            .iter()
+            .rev()
+            .find(|a| &a.name == name)
+            .cloned()
+            .map(Box::new),
+        _ => None,
+    };
+    match e.kind() {
+        SyntaxKind::NameExpr => find(e).map(ItemUse::Elem),
+        SyntaxKind::MemberExpr if ast::name_of(e).as_deref() == Some("index") => {
+            let base = ast::exprs(e).into_iter().next()?;
+            find(&base).map(|a| ItemUse::Index(a.index))
+        }
+        _ => None,
+    }
 }
 
 /// A formal of a `let`: it stands for the actual expression, read where the

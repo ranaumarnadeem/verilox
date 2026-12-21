@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a with clause maps each element before the reduction, which has the type of the with expression; item.index counts from the left bound"
+input_file: tests/fixtures/dataflow/array_reductions_with.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.s, top.x, top.d
+top.b
+  comb input
+  read by top.t
+top.s
+  comb always_comb @7:3 <- ((((top.a[31:24] * 2) + (top.a[23:16] * 2)) + (top.a[15:8] * 2)) + (top.a[7:0] * 2))
+top.t
+  comb always_comb @7:3 <- ((((top.b[15:12] + 3) + (top.b[11:8] + 2)) + (top.b[7:4] + 1)) + (top.b[3:0] + 0))
+top.x
+  comb always_comb @7:3 <- (((8'd0 ^ top.a[23:16]) ^ 8'd0) ^ top.a[7:0])
+top.d
+  comb always_comb @7:3 <- $unsigned(((((top.a[31:24] > 8'd3) + (top.a[23:16] > 8'd3)) + (top.a[15:8] > 8'd3)) + (top.a[7:0] > 8'd3)))
+-- cones --
+fan-out of top.a: top.s, top.x, top.d
+fan-out of top.b: top.t
+fan-in of top.s: top.a
+fan-in of top.t: top.b
+fan-in of top.x: top.a
+fan-in of top.d: top.a

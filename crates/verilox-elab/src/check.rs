@@ -10,7 +10,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 use crate::elab::{Conn, DeclFrom, Elab};
 use crate::eval::{is_assign_op, select_elem};
 use crate::ir::SignalId;
-use crate::scope::{Env, Frame, FrameId, Sym};
+use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{Ty, Value};
 use crate::{Direction, InstanceId, Port, SignalKind};
 
@@ -397,6 +397,11 @@ impl Elab<'_> {
     }
 
     pub(crate) fn is_const(&mut self, env: &Env, e: &SyntaxNode) -> bool {
+        match crate::scope::item_use(env, e) {
+            Some(ItemUse::Elem(a)) => return a.value.is_some(),
+            Some(ItemUse::Index(_)) => return true,
+            None => {}
+        }
         if let Some((x, at, _)) = self.let_expansion(env, e) {
             return self.is_const(&at, &x);
         }
@@ -537,6 +542,18 @@ impl Elab<'_> {
     /// resolved to a value, so that its width is meaningful.
     pub(crate) fn rvalue(&mut self, env: &Env, e: &SyntaxNode) -> bool {
         use SyntaxKind::*;
+        if crate::scope::item_use(env, e).is_some() {
+            return true;
+        }
+        if e.kind() == CallExpr {
+            if let Some((base, at, with)) = self
+                .method_call(env, e)
+                .and_then(|m| self.with_scope(env, &m).map(|(at, w)| (m.base, at, w)))
+            {
+                let ok = self.rvalue(env, &base);
+                return self.rvalue(&at, &with) && ok;
+            }
+        }
         match e.kind() {
             LiteralExpr => true,
             Error => false,
@@ -545,6 +562,11 @@ impl Elab<'_> {
                 if e.kind() == SelectExpr {
                     for x in ast::exprs(e).iter().skip(1) {
                         ok &= self.rvalue(env, x);
+                    }
+                }
+                if let Some(base) = ast::exprs(e).into_iter().next() {
+                    if e.kind() != NameExpr && crate::scope::item_use(env, &base).is_some() {
+                        return ok;
                     }
                 }
                 match self.resolve(env, e) {

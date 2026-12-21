@@ -1,0 +1,37 @@
+{
+  "fixture": "elab/array_reduction_with_params",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "ABOVE": "2",
+        "P": "[4'b1,4'b10,4'b11]",
+        "Q": "[4'b101,4'b110,4'b111]",
+        "SQUARES": "110",
+        "WRAPS": "8"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

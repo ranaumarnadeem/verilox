@@ -74,9 +74,9 @@ drivers of a `wor` or `wand` net are combined with or and and.
 relative file name from the folder of the source file that calls them.
 The enum methods `next` and `prev` compare with each value of the enum, the
 reduction methods of a fixed-size array (`sum`, `product`, `and`, `or`,
-`xor`) combine its elements, and `$countones`, `$onehot`, `$onehot0` and
-`$clog2` of a signal become cells; `$isunknown` is 0. A method with a `with`
-clause is reported.
+`xor`) combine its elements, or the values a `with` clause maps them to, and
+`$countones`, `$onehot`, `$onehot0` and `$clog2` of a signal become cells;
+`$isunknown` is 0. Other methods with a `with` clause are reported.
 Loops that do not unroll and calls that cannot be expanded have no RTLIL
 form: each is reported as `E-RTLIL-UNSUPPORTED` and written as x. `scripts/equiv.sh <file> <top> rtlil`
 proves the output equivalent to Yosys's own reading of a source it can
