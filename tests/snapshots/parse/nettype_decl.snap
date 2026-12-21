@@ -1,0 +1,49 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "nettype declarations: a data type, a resolution function, a package-qualified function, another nettype"
+input_file: tests/fixtures/parse/nettype_decl.sv
+---
+== diagnostics ==
+N-NONSYNTH 13:21 nettype resolution functions are kept but ignored by analysis
+== output ==
+SourceFile
+  PackageDecl
+    Name `p`
+    FunctionDecl
+      DataType `real`
+      Name `sum`
+      TfPortList `(input real d [])`
+        TfPort `input real d []`
+          DataType `real`
+          Name `d`
+          UnpackedDim `[]`
+      AssignStmt `sum = 0.0;`
+        NameExpr `sum`
+        LiteralExpr `0.0`
+      ForeachStmt `foreach (d[i]) sum += d[i];`
+        ForeachVars `d[i]`
+          NameExpr `d`
+          Name `i`
+        AssignStmt `sum += d[i];`
+          NameExpr `sum`
+          SelectExpr `d[i]`
+            NameExpr `d`
+            NameExpr `i`
+    NettypeDecl `nettype real rnet;`
+      DataType `real`
+      Name `rnet`
+  ModuleDecl
+    Name `m`
+    NettypeDecl `nettype real rsum with p::sum;`
+      DataType `real`
+      Name `rsum`
+    NettypeDecl `nettype p::rnet rnet2;`
+      DataType `p::rnet`
+        TypeName `p::rnet`
+          ScopedName `p::rnet`
+      Name `rnet2`
+    DataDecl `rnet2 x;`
+      DataType `rnet2`
+        TypeName `rnet2`
+      Declarator `x`
+        Name `x`

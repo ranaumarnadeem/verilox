@@ -209,6 +209,8 @@ pub(crate) struct Elab<'a> {
     pub loop_exits: HashMap<SyntaxNode, Vec<(String, Value)>>,
     /// Set by the loop that just ended because its condition became false.
     pub loop_exit: Option<Vec<(String, Value)>>,
+    /// Qualified names of nettypes, whose declarations declare nets.
+    nettypes: HashSet<String>,
 }
 
 impl<'a> Elab<'a> {
@@ -262,6 +264,7 @@ impl<'a> Elab<'a> {
             loop_exits: HashMap::new(),
             loop_exit: None,
             names: HashSet::new(),
+            nettypes: HashSet::new(),
             roots: lib
                 .units
                 .iter()
@@ -713,6 +716,7 @@ impl<'a> Elab<'a> {
             match item.kind() {
                 SyntaxKind::ParamDecl => self.param_decl(env, item, top, false),
                 SyntaxKind::TypedefDecl => self.typedef(env, item),
+                SyntaxKind::NettypeDecl => self.nettype(env, item),
                 SyntaxKind::FunctionDecl => {
                     if let Some(n) = ast::name_of(item) {
                         let sym = Sym::Func {
@@ -1074,6 +1078,20 @@ impl<'a> Elab<'a> {
         }
     }
 
+    fn nettype(&mut self, env: &Env, node: &SyntaxNode) {
+        let Some(name) = ast::name_of(node) else {
+            return;
+        };
+        let Some(dt) = ast::child(node, SyntaxKind::DataType) else {
+            return;
+        };
+        let mut ty = self.resolve_type(env, &dt);
+        let qualified = format!("{}{name}", env.type_prefix);
+        ty.name = Some(qualified.clone());
+        self.nettypes.insert(qualified);
+        self.define(env, name, Sym::Type(ty));
+    }
+
     fn typedef(&mut self, env: &Env, node: &SyntaxNode) {
         let Some(name) = ast::name_of(node) else {
             return;
@@ -1132,7 +1150,11 @@ impl<'a> Elab<'a> {
             };
             let t = self.with_unpacked(env, &d, ty.clone());
             let span = self.lib.span(&d);
-            self.declare_signal(env, &name, SignalKind::Var, t, span, DeclFrom::Data);
+            let (kind, from) = match &ty.name {
+                Some(n) if self.nettypes.contains(n) => (SignalKind::Net, DeclFrom::Net),
+                _ => (SignalKind::Var, DeclFrom::Data),
+            };
+            self.declare_signal(env, &name, kind, t, span, from);
             if !ast::exprs(&d).is_empty() {
                 self.record(env, &d, true);
             }
@@ -2161,6 +2183,7 @@ fn declared_names(nodes: &[SyntaxNode]) -> HashSet<String> {
             SyntaxKind::DataDecl | SyntaxKind::NetDecl | SyntaxKind::PortDecl => out
                 .extend(ast::children(n, SyntaxKind::Declarator).filter_map(|d| ast::name_of(&d))),
             SyntaxKind::TypedefDecl
+            | SyntaxKind::NettypeDecl
             | SyntaxKind::FunctionDecl
             | SyntaxKind::TaskDecl
             | SyntaxKind::LetDecl => out.extend(ast::name_of(n)),

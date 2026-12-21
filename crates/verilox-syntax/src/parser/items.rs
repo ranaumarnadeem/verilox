@@ -189,6 +189,7 @@ pub(crate) fn module_item(p: &mut Parser) {
         _ if is_direction(k) => port_decl(p),
         KwParameter | KwLocalparam | KwSpecparam => param_decl(p, true),
         KwTypedef => typedef(p),
+        KwNettype => nettype_decl(p),
         KwImport if p.nth(1) == StringLiteral => skip_statement(p, "DPI import"),
         KwExport if p.nth(1) == StringLiteral => skip_statement(p, "DPI export"),
         KwImport => import_decl(p),
@@ -412,6 +413,27 @@ fn port_decl(p: &mut Parser) {
     declarators(p);
     p.expect(Semi);
     m.complete(p, PortDecl);
+}
+
+/// LRM 6.6.7: `nettype data_type name [with resolution_function];`, where
+/// the data type may also name another nettype.
+fn nettype_decl(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    data_type(p);
+    name(p);
+    if p.at(KwWith) {
+        p.note_nonsynth(
+            "nettype resolution",
+            "nettype resolution functions are kept but ignored by analysis",
+        );
+        p.bump();
+        while is_name_kind(p.current()) || p.at(ColonColon) {
+            p.bump();
+        }
+    }
+    p.expect(Semi);
+    m.complete(p, NettypeDecl);
 }
 
 fn typedef(p: &mut Parser) {

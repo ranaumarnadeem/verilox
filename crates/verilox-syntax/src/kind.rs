@@ -469,6 +469,7 @@ syntax_kinds! {
         NetDecl,
         PortDecl,
         TypedefDecl,
+        NettypeDecl,
         Declarator,
         DataType,
         TypeName,

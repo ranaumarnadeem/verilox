@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "nets declared with a user-defined nettype, and with a nettype naming another, are nets of its data type; the resolution function is noted, not modeled"
+input_file: tests/fixtures/elab/nettype_decl.sv
+---
+== diagnostics ==
+N-NONSYNTH 11:28 nettype resolution functions are kept but ignored by analysis
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  net n: top.wbus width 4
+  net m: top.wbus2 width 4
+-- specializations --
+top: 1

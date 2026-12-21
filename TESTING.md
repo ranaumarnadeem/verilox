@@ -378,6 +378,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-134 | `parse/verif_skip_inline_constraint` | VLX-VERIF-SKIP | 1 | inline constraints of randomize calls skipped; W-VERIF-SKIP |
 | PA-135 | `parse/verif_skip_class_handles` | VLX-VERIF-SKIP | 1 | specialized class handles, typed constructors and shallow copies parse |
 | PA-136 | `parse/type_op_compare` | 6.23 | 1 | type() operands of equality operators, as a case selector and as case items |
+| PA-137 | `parse/nettype_decl` | 6.6.7 | 1 | nettype declarations with a data type, a resolution function, a package-qualified function and another nettype; N-NONSYNTH |
 
 ### 8.4 Elaboration
 
@@ -469,6 +470,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-097 | `elab/readmem_missing_file` | 21.4 | 2 | a memory file that cannot be read leaves the contents unknown; W-READMEM |
 | EL-098 | `elab/array_reduction_with_params` | 7.12.3 | 2 | constant reductions with with clauses, at the type of the with expression |
 | EL-099 | `elab/type_op_compare` | 6.23, 6.22.1 | 2 | type() of a data type, a type parameter and an expression; equality operators fold to whether the types match |
+| EL-100 | `elab/nettype_decl` | 6.6.7 | 2 | nets declared with a nettype, and with a nettype naming another, are nets of its data type; N-NONSYNTH |
 
 ### 8.5 Dataflow
 
