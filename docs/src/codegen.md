@@ -57,7 +57,9 @@ its value as a constant, and a memory given its whole contents gets a
 Function calls are inlined, each as a process driving the result; tasks
 and functions with output arguments become part of the process that calls
 them. A read of a signal in an instance below becomes an output port on
-every module along the way, named by its path, such as `\l.inner`.
+every module along the way, named by its path, such as `\l.inner`; an
+input port read this way leaves its module through a wire named
+`\port.in`, unless the read follows whole signals to a source above.
 An interface's signals are wires of the module that instantiates it, named
 by instance, such as `\bus.data`, and its logic is written there; a module
 it is passed to gets a port for each member of the modport, or each signal

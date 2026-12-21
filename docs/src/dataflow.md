@@ -19,8 +19,8 @@ signals had before the process ran.
 - A variable declared with a value, `logic [3:0] k = 4'h5;`, gets it from
   an `initial` driver, as from an `initial` block.
 - Loops are unrolled: `for`, `while` and `do`-`while` when constants set in
-  the same procedure decide how often they run, also when a signal can end
-  them early; `repeat` with a constant count; `foreach` over an array of
+  the same procedure, or left by a loop before that ran to its end, decide
+  how often they run, also when a signal can end them early; `repeat` with a constant count; `foreach` over an array of
   fixed size. What any other loop assigns is unknown, over every signal it
   reads, with a warning (`W-LOOP-UNROLL`).
 - `break`, `continue` and `disable` of an enclosing block guard the

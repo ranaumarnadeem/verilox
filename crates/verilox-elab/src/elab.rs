@@ -202,6 +202,10 @@ pub(crate) struct Elab<'a> {
     pub fn_result: Option<Ty>,
     /// Index of each file's tree root in the library.
     roots: HashMap<SyntaxNode, usize>,
+    /// The constants a loop that last unrolled to its end left behind.
+    pub loop_exits: HashMap<SyntaxNode, Vec<(String, Value)>>,
+    /// Set by the loop that just ended because its condition became false.
+    pub loop_exit: Option<Vec<(String, Value)>>,
 }
 
 impl<'a> Elab<'a> {
@@ -243,6 +247,8 @@ impl<'a> Elab<'a> {
             too_deep: false,
             lowered_fns: HashMap::new(),
             fn_result: None,
+            loop_exits: HashMap::new(),
+            loop_exit: None,
             roots: lib
                 .units
                 .iter()

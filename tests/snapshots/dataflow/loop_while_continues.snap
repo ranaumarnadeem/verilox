@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a while loop starts from the counter value a fully unrolled loop before it leaves
+input_file: tests/fixtures/dataflow/loop_while_continues.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.d
+  comb input
+  read by top.y
+top.y
+  [0] comb always_comb @6:3 <- top.d[0]
+  [1] comb always_comb @6:3 <- top.d[1]
+  [2] comb always_comb @6:3 <- ~top.d[2]
+  [3] comb always_comb @6:3 <- ~top.d[3]
+  [4] comb always_comb @6:3 <- top.d[3]
+  [5] comb always_comb @6:3 <- top.d[2]
+  [7:6] comb always_comb @6:3 <- 2'b0
+-- constants --
+top.y[7:6] = 2'b0
+-- cones --
+fan-out of top.d: top.y
+fan-in of top.y: top.d

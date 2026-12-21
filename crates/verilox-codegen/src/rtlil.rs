@@ -289,6 +289,19 @@ impl Hier {
                     return;
                 };
                 let width = total_width(s);
+                // An input port cannot also be an output: its value leaves
+                // its module through a wire of its own. A design that is not
+                // expanded holds no connections of the instances on the way.
+                let input = design.expanded
+                    && leaf
+                        .ports
+                        .iter()
+                        .any(|p| p.name == s.name && p.direction == Direction::In);
+                let own = if input {
+                    format!("{}.in", s.name)
+                } else {
+                    s.name.clone()
+                };
                 // The port of chain[k] that carries the signal: its path below
                 // chain[k], ending in the signal name.
                 let port_of = |k: usize| -> String {
@@ -296,7 +309,7 @@ impl Hier {
                         .iter()
                         .map(|&i| relative_path(design, i))
                         .collect();
-                    parts.push(&s.name);
+                    parts.push(&own);
                     parts.join(".")
                 };
                 for (k, &id) in chain.iter().enumerate() {
@@ -949,6 +962,15 @@ impl<'a> Module<'a> {
         for hp in ports {
             let own = self.signal_wire.get(hp.signal).copied().flatten();
             let wire = match (&hp.from, own) {
+                (None, Some(w))
+                    if self.design.expanded
+                        && self.wires[w as usize].port.is_some_and(|p| p.0 == "input") =>
+                {
+                    let out = self.add_wire(ident(&hp.name), hp.width, false);
+                    let (dst, src) = (self.bits(out), self.bits(w));
+                    self.connects.push((dst, src));
+                    out
+                }
                 (None, Some(w)) => w,
                 _ => self.add_wire(ident(&hp.name), hp.width, false),
             };

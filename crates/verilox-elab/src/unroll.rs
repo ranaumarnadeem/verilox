@@ -638,6 +638,7 @@ impl Elab<'_> {
     /// Lowers a loop to its iterations, one after the other, when their
     /// number is known; another loop keeps its body once.
     pub(crate) fn lower_loop(&mut self, env: &mut Env, s: &SyntaxNode, span: Span) -> Stmt {
+        self.loop_exits.remove(s);
         let outermost = self.unroll_left.is_none();
         if outermost {
             self.unroll_left = Some(UNROLL_NODES);
@@ -807,6 +808,11 @@ impl Elab<'_> {
                     passed.extend(assigned);
                     continue;
                 }
+                if is_loop(n.kind()) {
+                    let exit = self.loop_exits.get(&n)?;
+                    let value = exit.iter().find(|(x, _)| x == name)?.1.clone();
+                    return flatten(&value).filter(LogicVec::is_known).map(|_| value);
+                }
                 let x = match n.kind() {
                     AssignStmt => Some(n),
                     ExprStmt => ast::exprs(&n).into_iter().next(),
@@ -888,8 +894,13 @@ impl Elab<'_> {
             });
         }
         env.locals.push(frame);
+        self.loop_exit = None;
         let done = self.iterations(env, s, parts, before, out, span, entered);
         env.locals.pop();
+        match self.loop_exit.take() {
+            Some(exit) if done.is_some() => drop(self.loop_exits.insert(s.clone(), exit)),
+            _ => {}
+        }
         let unroll = self.jumps.targets.last_mut().and_then(|t| t.unroll.take());
         let stop = self.leave_jump();
         let Some(mut out) = done else {
@@ -965,6 +976,14 @@ impl Elab<'_> {
                 }
             }
             if go == Some(false) {
+                if nested.is_empty() && raised(self).is_empty() {
+                    let frame = env.locals.last()?;
+                    let exit = frame.names.iter().filter_map(|(n, sym)| match sym {
+                        Sym::Const { value, .. } => Some((n.clone(), value.clone())),
+                        _ => None,
+                    });
+                    self.loop_exit = Some(exit.collect());
+                }
                 return Some(unnest(nested, out, span));
             }
             if n == 0 {

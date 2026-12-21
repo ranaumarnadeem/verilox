@@ -1,0 +1,102 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: an input port two or three levels down that is connected to an expression is read through output ports on the way up
+input_file: tests/fixtures/codegen/rtlil_deep_input_read.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 4 input 2 \b
+  wire width 4 output 3 \y
+  wire width 4 output 4 \y2
+  wire width 4 output 5 \z
+  wire width 4 output 6 \w
+  wire width 4 output 7 \v
+  wire width 4 \u1.u2.x.in
+  wire width 4 \u4.u3.u2.x.in
+  wire width 4 \u4.u3.a.in
+  cell \mid \u1
+    connect \a \a
+    connect \b \b
+    connect \y \y
+    connect \u2.x.in \u1.u2.x.in
+  end
+  cell \wrap \u4
+    connect \a \a
+    connect \b \b
+    connect \y \y2
+    connect \u3.u2.x.in \u4.u3.u2.x.in
+    connect \u3.a.in \u4.u3.a.in
+  end
+  connect \z \u1.u2.x.in
+  connect \w \u4.u3.u2.x.in
+  connect \v \u4.u3.a.in
+end
+module \mid
+  wire width 4 input 1 \a
+  wire width 4 input 2 \b
+  wire width 4 output 3 \y
+  wire width 4 output 4 \u2.x.in
+  wire width 4 output 5 \a.in
+  wire width 4 $and$1_Y
+  cell $and $and$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B \b
+    connect \Y $and$1_Y
+  end
+  cell \leaf \u2
+    connect \x $and$1_Y
+    connect \y \y
+    connect \x.in \u2.x.in
+  end
+  connect \a.in \a
+end
+module \leaf
+  wire width 4 input 1 \x
+  wire width 4 output 2 \y
+  wire width 4 output 3 \x.in
+  wire width 4 $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \x
+    connect \Y $not$1_Y
+  end
+  connect \x.in \x
+  connect \y $not$1_Y
+end
+module \wrap
+  wire width 4 input 1 \a
+  wire width 4 input 2 \b
+  wire width 4 output 3 \y
+  wire width 4 output 4 \u3.a.in
+  wire width 4 output 5 \u3.u2.x.in
+  wire width 4 $xor$1_Y
+  cell $xor $xor$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 4
+    parameter \Y_WIDTH 4
+    connect \A \a
+    connect \B \b
+    connect \Y $xor$1_Y
+  end
+  cell \mid \u3
+    connect \a $xor$1_Y
+    connect \b \b
+    connect \y \y
+    connect \a.in \u3.a.in
+    connect \u2.x.in \u3.u2.x.in
+  end
+end

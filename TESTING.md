@@ -560,6 +560,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-90 | `dataflow/enum_methods` | VLX-DATAFLOW, 6.19.5 | 3 | enum methods: first, last and num are constants, next and prev select the value that follows or precedes |
 | DF-91 | `dataflow/array_reductions` | VLX-DATAFLOW, 7.12.3 | 3 | array reduction methods combine the elements at the width of an element, also on a constant array |
 | DF-92 | `dataflow/array_reductions_with` | VLX-DATAFLOW, 7.12.3, 7.12.4 | 3 | a with clause maps each element before the reduction, at the type of the with expression; item.index |
+| DF-93 | `dataflow/loop_while_continues` | VLX-DATAFLOW, 12.7.4 | 3 | a while loop starts from the counter value a fully unrolled loop before it leaves |
 
 ### 8.6 Codegen
 
@@ -624,3 +625,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-57 | `codegen/rtlil_array_reductions` | VLX-RTLIL, 7.12.3 | 3 | array reduction methods wrap at the element width, also inside a wider expression |
 | CG-58 | `codegen/rtlil_bit_functions` | VLX-RTLIL, 20.8.1, 20.9 | 3 | $countones, $onehot, $onehot0, $clog2 and $isunknown of signals become cells |
 | CG-59 | `codegen/rtlil_array_reductions_with` | VLX-RTLIL, 7.12.3, 7.12.4 | 3 | reductions with with clauses become cells over the mapped elements |
+| CG-60 | `codegen/rtlil_deep_input_read` | VLX-RTLIL, 23.6 | 3 | an input port two or three levels down connected to an expression is read through ports on the way up |
