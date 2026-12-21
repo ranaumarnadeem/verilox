@@ -1,0 +1,51 @@
+{
+  "fixture": "elab/type_op_compare",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "ALIAS": "1",
+        "DIFF": "1",
+        "EXPR": "0",
+        "REG": "1",
+        "SAME": "1",
+        "T": "type logic[11:0]",
+        "W": "12",
+        "WIDER": "0"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "v"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "v",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

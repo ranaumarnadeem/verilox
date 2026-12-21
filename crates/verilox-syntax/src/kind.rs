@@ -564,6 +564,7 @@ syntax_kinds! {
         AssignPatternExpr,
         PatternItem,
         CastExpr,
+        TypeRefExpr,
         NewExpr,
         IncDecExpr,
         AssignExpr,

@@ -17,7 +17,7 @@ use crate::inline::{body_items, Actual, Formal};
 use crate::ir::CaseKind;
 use crate::lower::{case_kind, flatten, is_dollar, total_width, Picked};
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
-use crate::ty::{dim_size, Base, Member, Ty, Value};
+use crate::ty::{dim_size, types_match, Base, Member, Ty, Value};
 use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
 
 /// Loop iterations one constant function call may run (slang's default
@@ -635,7 +635,10 @@ impl Elab<'_> {
                     None => x(),
                 }
             }
-            BinaryExpr => self.eval_binary(env, e, &sub, shape),
+            BinaryExpr => match self.type_compare(env, e) {
+                Some(same) => to_shape(&LogicVec::from_u64(1, u64::from(same), false), shape),
+                None => self.eval_binary(env, e, &sub, shape),
+            },
             ConditionalExpr => {
                 let (Some(c), Some(a), Some(b)) = (sub.first(), sub.get(1), sub.get(2)) else {
                     return x();
@@ -2139,6 +2142,7 @@ impl Elab<'_> {
                 Some(KwShortreal) => Ty::simple(Base::Shortreal, 32, true),
                 Some(KwString) => Ty::simple(Base::String, 0, false),
                 Some(KwChandle | KwEvent | KwVoid) => Ty::simple(Base::Other, 0, false),
+                Some(KwType) => self.type_op_ty(env, dt),
                 _ => Ty::simple(Base::Logic, 1, false),
             }
         };
@@ -2172,6 +2176,56 @@ impl Elab<'_> {
             ty = Ty::logic(1, false);
         }
         ty
+    }
+
+    /// LRM 6.23: `type(data_type)` is that type, `type(expr)` the type of
+    /// the expression.
+    fn type_op_ty(&mut self, env: &Env, dt: &SyntaxNode) -> Ty {
+        if let Some(inner) = ast::child(dt, SyntaxKind::DataType) {
+            return self.resolve_type(env, &inner);
+        }
+        let Some(x) = ast::exprs(dt).into_iter().next() else {
+            return Ty::logic(1, false);
+        };
+        if let Some(Sym::Type(t)) = self.lookup_expr(env, &x) {
+            return t;
+        }
+        match self.expr_ty(env, &x) {
+            Some(t) => t,
+            None => {
+                let s = self.shape(env, &x);
+                Ty::logic(s.width, s.signed)
+            }
+        }
+    }
+
+    pub(crate) fn type_ref_ty(&mut self, env: &Env, e: &SyntaxNode) -> Ty {
+        match ast::child(e, SyntaxKind::DataType) {
+            Some(dt) => self.resolve_type(env, &dt),
+            None => Ty::logic(1, false),
+        }
+    }
+
+    /// LRM 6.23: an equality operator between two `type(...)` operands tells
+    /// whether the types match.
+    pub(crate) fn type_compare(&mut self, env: &Env, e: &SyntaxNode) -> Option<bool> {
+        use SyntaxKind::*;
+        if e.kind() != BinaryExpr {
+            return None;
+        }
+        let sub = ast::exprs(e);
+        let [a, b] = sub.as_slice() else {
+            return None;
+        };
+        if a.kind() != TypeRefExpr || b.kind() != TypeRefExpr {
+            return None;
+        }
+        let same = types_match(&self.type_ref_ty(env, a), &self.type_ref_ty(env, b));
+        match ast::operator(e)? {
+            EqEq | EqEqEq => Some(same),
+            BangEq | BangEqEq => Some(!same),
+            _ => None,
+        }
     }
 
     fn wide_type(&mut self, dt: &SyntaxNode) {

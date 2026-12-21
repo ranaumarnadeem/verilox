@@ -371,6 +371,12 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
         }
         LBrace => concat(p),
         ApostropheBrace => assignment_pattern(p),
+        // LRM 6.23: `type(...)` as an operand of a type comparison.
+        KwType if p.nth(1) == LParen => {
+            let m = p.start();
+            data_type(p);
+            m.complete(p, TypeRefExpr)
+        }
         KwNew => {
             let m = p.start();
             p.bump();

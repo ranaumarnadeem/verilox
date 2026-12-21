@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "type(...) of a data type, a type parameter and an expression; ==, !=, ===, !== fold to matching or not, typedef names and reg do not matter"
+input_file: tests/fixtures/elab/type_op_compare.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param T = type logic[11:0]
+  localparam W = 12
+  localparam SAME = 1
+  localparam WIDER = 0
+  localparam ALIAS = 1
+  localparam REG = 1
+  localparam DIFF = 1
+  localparam EXPR = 0
+  port input v: logic[3:0]
+  port output y: int
+  net v: logic[3:0] width 4
+  var y: int width 32 signed
+-- specializations --
+top T=logic[11:0]: 1

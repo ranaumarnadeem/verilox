@@ -97,6 +97,7 @@ pub fn is_expr(kind: SyntaxKind) -> bool {
             | StreamingExpr
             | AssignPatternExpr
             | CastExpr
+            | TypeRefExpr
             | NewExpr
             | IncDecExpr
             | AssignExpr

@@ -1,0 +1,54 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "type() operands of equality operators, as a case selector and as case items"
+input_file: tests/fixtures/parse/type_op_compare.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    ParamPortList `#(parameter type T = type(logic [11:0]))`
+      ParamDecl `parameter type T = type(logic [11:0])`
+        ParamAssign `T = type(logic [11:0])`
+          Name `T`
+          DataType `type(logic [11:0])`
+            DataType `logic [11:0]`
+              PackedDim `[11:0]`
+                LiteralExpr `11`
+                LiteralExpr `0`
+    PortList `(output logic y)`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    AlwaysConstruct
+      SeqBlock
+        AssignStmt `y = type(T) == type(logic [12:0]);`
+          NameExpr `y`
+          BinaryExpr `type(T) == type(logic [12:0])`
+            TypeRefExpr `type(T)`
+              DataType `type(T)`
+                NameExpr `T`
+            TypeRefExpr `type(logic [12:0])`
+              DataType `type(logic [12:0])`
+                DataType `logic [12:0]`
+                  PackedDim `[12:0]`
+                    LiteralExpr `12`
+                    LiteralExpr `0`
+        CaseStmt
+          TypeRefExpr `type(T)`
+            DataType `type(T)`
+              NameExpr `T`
+          CaseItem `type(logic [11:0]): y = 1'b1;`
+            TypeRefExpr `type(logic [11:0])`
+              DataType `type(logic [11:0])`
+                DataType `logic [11:0]`
+                  PackedDim `[11:0]`
+                    LiteralExpr `11`
+                    LiteralExpr `0`
+            AssignStmt `y = 1'b1;`
+              NameExpr `y`
+              LiteralExpr `1'b1`
+          CaseItem `default: ;`
+            NullStmt `;`

@@ -2654,6 +2654,40 @@ impl Elab<'_> {
         }
     }
 
+    /// LRM 6.23: a case on `type(...)` runs the first item whose type
+    /// matches, which is known during elaboration.
+    fn lower_type_case(
+        &mut self,
+        env: &mut Env,
+        s: &SyntaxNode,
+        selector: &SyntaxNode,
+        span: Span,
+    ) -> Stmt {
+        let want = self.type_ref_ty(env, selector);
+        let body = |item: &SyntaxNode| {
+            item.children()
+                .filter(|c| !ast::is_expr(c.kind()) && c.kind() != SyntaxKind::Attribute)
+                .last()
+        };
+        let mut default = None;
+        for item in ast::children(s, SyntaxKind::CaseItem) {
+            if ast::has_token(&item, SyntaxKind::KwDefault) {
+                default = default.or(Some(item));
+                continue;
+            }
+            let hit = ast::exprs(&item).iter().any(|x| {
+                x.kind() == SyntaxKind::TypeRefExpr
+                    && crate::ty::types_match(&self.type_ref_ty(env, x), &want)
+            });
+            if hit {
+                return body(&item).map_or(Stmt::Null, |b| self.lower_stmt(env, &b, span));
+            }
+        }
+        default
+            .and_then(|d| body(&d))
+            .map_or(Stmt::Null, |b| self.lower_stmt(env, &b, span))
+    }
+
     fn lower_statement(&mut self, env: &mut Env, s: &SyntaxNode, dflt: Span) -> Stmt {
         use SyntaxKind::*;
         let span = self.span_or(s, dflt);
@@ -2739,6 +2773,9 @@ impl Elab<'_> {
                 let Some(selector) = ast::exprs(s).into_iter().next() else {
                     return Stmt::Null;
                 };
+                if selector.kind() == TypeRefExpr {
+                    return self.lower_type_case(env, s, &selector, span);
+                }
                 let labels = ast::children(s, CaseItem).flat_map(|i| ast::exprs(&i));
                 let operands: Vec<SyntaxNode> =
                     [selector.clone()].into_iter().chain(labels).collect();

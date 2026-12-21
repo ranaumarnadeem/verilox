@@ -78,6 +78,28 @@ pub struct Ty {
     pub(crate) resizable: bool,
 }
 
+/// LRM 6.22.1: whether two types match. Typedef names do not matter, and
+/// `reg` is `logic`.
+pub(crate) fn types_match(a: &Ty, b: &Ty) -> bool {
+    let base = |t: &Ty| match t.base {
+        Base::Reg => Base::Logic,
+        b => b,
+    };
+    base(a) == base(b)
+        && a.signed == b.signed
+        && a.elem_width == b.elem_width
+        && a.packed == b.packed
+        && a.unpacked == b.unpacked
+        && a.four_state == b.four_state
+        && a.resizable == b.resizable
+        && a.enum_values == b.enum_values
+        && a.members.len() == b.members.len()
+        && a.members
+            .iter()
+            .zip(&b.members)
+            .all(|(x, y)| x.name == y.name && x.offset == y.offset && types_match(&x.ty, &y.ty))
+}
+
 pub(crate) fn dim_size((l, r): (i64, i64)) -> u32 {
     l.abs_diff(r).saturating_add(1).min(u64::from(u32::MAX)) as u32
 }
