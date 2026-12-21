@@ -27,7 +27,7 @@ pub use verilox_span as span;
 pub use verilox_syntax as syntax;
 
 use verilox_diag::Diagnostic;
-use verilox_span::SourceDb;
+use verilox_span::{FileId, SourceDb};
 use verilox_syntax::{KeywordVersion, Options, ParseOptions};
 
 /// What to compile. Start from `Sources::default()` and set fields.
@@ -125,6 +125,33 @@ impl std::error::Error for CompileError {}
 /// Preprocesses, parses and elaborates `sources`. Errors in the design are
 /// diagnostics; only unreadable files are an `Err`.
 pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
+    let (db, files, pps, trees, design) = on_large_stack(|| front_end(sources))?;
+    let library = hir::Library::build(&inputs(&files, &pps, &trees));
+    let mut diagnostics: Vec<Diagnostic> = pps
+        .iter()
+        .flat_map(|p| p.diagnostics.iter().cloned())
+        .collect();
+    diagnostics.extend(trees.iter().flat_map(|t| t.diagnostics.iter().cloned()));
+    diagnostics.extend(design.diagnostics.iter().cloned());
+    Ok(Compiled {
+        db,
+        library,
+        design,
+        diagnostics,
+    })
+}
+
+type FrontEnd = (
+    SourceDb,
+    Vec<(FileId, bool)>,
+    Vec<syntax::Preprocessed>,
+    Vec<syntax::Parse>,
+    elab::Design,
+);
+
+/// Everything from reading the files to elaboration. The syntax trees it
+/// builds stay on its thread, so the caller builds its own library.
+fn front_end(sources: &Sources) -> Result<FrontEnd, CompileError> {
     let mut db = SourceDb::new();
     let mut files = Vec::new();
     for (path, library) in sources
@@ -151,17 +178,7 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
         .iter()
         .map(|pp| syntax::parse(&db, pp, &parse_options))
         .collect();
-    let inputs: Vec<hir::Input> = files
-        .iter()
-        .zip(pps.iter().zip(&trees))
-        .map(|(&(file, library), (pp, parse))| hir::Input {
-            file,
-            pp,
-            parse,
-            library,
-        })
-        .collect();
-    let library = hir::Library::build(&inputs);
+    let library = hir::Library::build(&inputs(&files, &pps, &trees));
     let mut elab_options = elab::Options::default();
     elab_options.tops.clone_from(&sources.tops);
     elab_options.blackbox_unknown = sources.blackbox_unknown;
@@ -172,16 +189,39 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
         }
     }
     let design = elab::elaborate(&library, &elab_options);
-    let mut diagnostics: Vec<Diagnostic> = pps
+    Ok((db, files, pps, trees, design))
+}
+
+fn inputs<'a>(
+    files: &[(FileId, bool)],
+    pps: &'a [syntax::Preprocessed],
+    trees: &'a [syntax::Parse],
+) -> Vec<hir::Input<'a>> {
+    files
         .iter()
-        .flat_map(|p| p.diagnostics.iter().cloned())
-        .collect();
-    diagnostics.extend(trees.iter().flat_map(|t| t.diagnostics.iter().cloned()));
-    diagnostics.extend(design.diagnostics.iter().cloned());
-    Ok(Compiled {
-        db,
-        library,
-        design,
-        diagnostics,
+        .zip(pps.iter().zip(trees))
+        .map(|(&(file, library), (pp, parse))| hir::Input {
+            file,
+            pp,
+            parse,
+            library,
+        })
+        .collect()
+}
+
+/// Stack reserved for the front end, which recurses through syntax trees
+/// and constant function calls; only the part that is used is committed.
+const STACK: usize = 1 << 30;
+
+/// Runs `f` on a thread with [`STACK`], or on this one when no thread can
+/// be started, so how deep a design may nest does not depend on the
+/// caller's stack.
+fn on_large_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+    let worker = std::thread::Builder::new().stack_size(STACK);
+    std::thread::scope(|scope| match worker.spawn_scoped(scope, &f) {
+        Ok(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(_) => f(),
     })
 }

@@ -26,9 +26,12 @@ use crate::elab_emit::specializations;
 use iface::Ifaces;
 use memory::Memory;
 
-/// Deepest a recursive function or task is expanded (LRM 13.4.2), within
-/// the stack of a thread of 2 MiB.
-const MAX_RECURSION: usize = 16;
+/// Deepest a recursive function or task is expanded (LRM 13.4.2).
+const MAX_RECURSION: usize = 64;
+
+/// Stack reserved for emission, which recurses through expressions and
+/// inlined calls; only the part that is used is committed.
+const STACK: usize = 1 << 30;
 
 /// Most bits the branches of one write at a run-time position may copy.
 const MAX_WRITE_BITS: u64 = 1 << 26;
@@ -45,6 +48,16 @@ pub struct Rtlil {
 
 /// Writes the elaborated design as RTLIL.
 pub fn emit_rtlil(design: &Design) -> Rtlil {
+    let worker = std::thread::Builder::new().stack_size(STACK);
+    std::thread::scope(|scope| match worker.spawn_scoped(scope, || emit(design)) {
+        Ok(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(_) => emit(design),
+    })
+}
+
+fn emit(design: &Design) -> Rtlil {
     let (specs, names) = specializations(design);
     let reps: Vec<InstanceId> = specs.iter().map(|s| s.inst).collect();
     let hier = Hier::collect(design, &reps, &names);

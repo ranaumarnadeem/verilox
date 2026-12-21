@@ -67,7 +67,7 @@ named by its path, such as `\top.k`, on each module between the reader
 and the closest instance above both, an output where it is written. A loop
 bounded by a signal unrolls until the widths of its operands decide the
 condition, and a recursive function or task is expanded until constant arguments
-end it. A continuous assignment that is z under a condition becomes a
+end it, at most 64 calls deep. A continuous assignment that is z under a condition becomes a
 `$tribuf` on its net, so several drivers and inout pads share it, and the
 drivers of a `wor` or `wand` net are combined with or and and.
 `$readmemh` and `$readmemb` set the starting contents, reading a

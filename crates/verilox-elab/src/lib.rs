@@ -27,6 +27,7 @@ use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
 use verilox_span::{FileId, Span};
+use verilox_syntax::internal::SyntaxNodePtr;
 use verilox_syntax::SyntaxNode;
 
 pub use dump::{to_json, to_text};
@@ -278,11 +279,21 @@ pub struct Scope {
 #[doc(hidden)]
 pub struct Item {
     /// The item node: continuous assignment, procedural block, instance.
-    pub node: SyntaxNode,
+    pub node: SyntaxNodePtr,
+    /// Index in [`Library::units`](verilox_hir::Library::units) of its file.
+    pub unit: usize,
     /// Generate scope relative name; empty at the instance's top level.
     pub scope: String,
     /// Genvars and localparams of the enclosing generate blocks, by name.
     pub consts: Vec<(String, Value)>,
+}
+
+impl Item {
+    /// The item node in `lib`, the library the design was elaborated from
+    /// or one built from the same parses.
+    pub fn node(&self, lib: &verilox_hir::Library) -> Option<SyntaxNode> {
+        self.node.try_to_node(&lib.units.get(self.unit)?.root)
+    }
 }
 
 /// An instance in the elaborated hierarchy.

@@ -23,4 +23,8 @@ pub use preprocess::{
 pub mod internal {
     pub use crate::lexer::{lex, Lexed, Lexer, Token};
     pub use crate::preprocess::{PpToken, Role};
+
+    /// A node found again by kind and range in the tree it came from, which
+    /// unlike the node may cross threads.
+    pub type SyntaxNodePtr = rowan::ast::SyntaxNodePtr<crate::Verilog>;
 }

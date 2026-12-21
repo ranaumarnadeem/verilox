@@ -448,14 +448,17 @@ fn module(
         );
     }
     for item in items(inst) {
+        let Some(node) = item.node(lib) else {
+            continue;
+        };
         let rename = ItemNames {
             known: &known,
             item,
         };
         let mut sub = Printer::new(Some(&rename));
-        match item.node.kind() {
+        match node.kind() {
             SyntaxKind::Instantiation => {
-                for h in ast::children(&item.node, SyntaxKind::HierInstance) {
+                for h in ast::children(&node, SyntaxKind::HierInstance) {
                     let span = lib.span(&h);
                     let child = span.and_then(|s| child_at.get(&s)).and_then(|c| {
                         names
@@ -464,7 +467,7 @@ fn module(
                             .or_else(|| Some(design[*c].definition.clone()))
                     });
                     let type_name = child.unwrap_or_else(|| {
-                        ast::child(&item.node, SyntaxKind::TypeName)
+                        ast::child(&node, SyntaxKind::TypeName)
                             .map(|t| ast::text(&t))
                             .unwrap_or_default()
                     });
@@ -478,8 +481,7 @@ fn module(
                 }
             }
             SyntaxKind::Declarator | SyntaxKind::AnsiPort => {
-                let net = item
-                    .node
+                let net = node
                     .parent()
                     .is_some_and(|p| p.kind() == SyntaxKind::NetDecl);
                 match net {
@@ -490,7 +492,7 @@ fn module(
                         SyntaxKind::InitialConstruct,
                     ),
                 }
-                let name = ast::name_of(&item.node).unwrap_or_default();
+                let name = ast::name_of(&node).unwrap_or_default();
                 let target = rename
                     .candidates(&name)
                     .into_iter()
@@ -502,16 +504,16 @@ fn module(
                     SyntaxKind::NameExpr,
                 );
                 sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
-                if let Some(e) = ast::exprs(&item.node).into_iter().last() {
+                if let Some(e) = ast::exprs(&node).into_iter().last() {
                     sub.expr(&e, 0);
                 } else {
-                    let level = supply(&item.node).unwrap_or_default();
+                    let level = supply(&node).unwrap_or_default();
                     let text = if level { "'1" } else { "'0" };
                     sub.push(text, SyntaxKind::UnbasedUnsized, SyntaxKind::LiteralExpr);
                 }
                 sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
             }
-            _ => sub.node(&item.node),
+            _ => sub.node(&node),
         }
         p.toks.extend(sub.toks);
     }

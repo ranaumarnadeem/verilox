@@ -608,3 +608,43 @@ fn long_operator_chain_passes_every_stage() {
         .spawn(|| run_chain(20_000));
     assert!(worker.is_ok_and(|h| h.join().is_ok()));
 }
+
+/// A caller's stack of a test thread, smaller than what deep recursion in
+/// elaboration and RTLIL emission takes in a debug build.
+const SMALL_STACK: usize = 2 << 20;
+
+#[test]
+fn recursion_64_deep_needs_no_large_caller_stack() {
+    let text = "module top (input logic [62:0] a, output logic [7:0] y, output int d);
+  function automatic int depth(input int n);
+    return n == 0 ? 0 : 1 + depth(n - 1);
+  endfunction
+  function automatic logic [7:0] ones(input logic [62:0] v);
+    if (v == 0) return 0;
+    return {7'b0, v[0]} + ones(v >> 1);
+  endfunction
+  localparam int D = depth(62);
+  assign y = ones(a);
+  assign d = D;
+endmodule
+";
+    let dir = std::env::temp_dir().join(format!("verilox-deep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("deep.sv");
+    std::fs::write(&path, text).unwrap();
+    let mut sources = verilox::Sources::default();
+    sources.files.push(path);
+    let worker = std::thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(move || {
+            let c = verilox::compile(&sources).unwrap();
+            let rtlil = verilox::codegen::emit_rtlil(&c.design);
+            (c.diagnostics, rtlil.diagnostics, rtlil.text)
+        });
+    let result = worker.unwrap().join();
+    let _ = std::fs::remove_dir_all(&dir);
+    let (compile_diags, rtlil_diags, text) = result.unwrap();
+    assert!(compile_diags.is_empty(), "{compile_diags:?}");
+    assert!(rtlil_diags.is_empty(), "{rtlil_diags:?}");
+    assert!(text.contains("module \\top"));
+}

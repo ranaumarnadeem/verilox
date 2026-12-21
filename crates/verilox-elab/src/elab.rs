@@ -10,6 +10,7 @@ use verilox_diag::{Code, Diagnostic};
 use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Definition, Library};
 use verilox_span::Span;
+use verilox_syntax::internal::SyntaxNodePtr;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::eval::{literal_too_wide, literal_value, ConstCall, Reads};
@@ -199,6 +200,8 @@ pub(crate) struct Elab<'a> {
     pub lowered_fns: HashMap<(InstanceId, SyntaxNode, String), String>,
     /// Result type of the function body being lowered.
     pub fn_result: Option<Ty>,
+    /// Index of each file's tree root in the library.
+    roots: HashMap<SyntaxNode, usize>,
 }
 
 impl<'a> Elab<'a> {
@@ -240,6 +243,12 @@ impl<'a> Elab<'a> {
             too_deep: false,
             lowered_fns: HashMap::new(),
             fn_result: None,
+            roots: lib
+                .units
+                .iter()
+                .enumerate()
+                .map(|(i, u)| (u.root.clone(), i))
+                .collect(),
         }
     }
 
@@ -738,6 +747,10 @@ impl<'a> Elab<'a> {
         }
     }
 
+    fn unit_index(&self, node: &SyntaxNode) -> Option<usize> {
+        self.roots.get(&node.ancestors().last()?).copied()
+    }
+
     fn record(&mut self, env: &Env, node: &SyntaxNode, check: bool) {
         let Some(st) = self.stack.last_mut() else {
             return;
@@ -754,8 +767,12 @@ impl<'a> Elab<'a> {
                 }
             }
         }
+        let Some(unit) = self.unit_index(node) else {
+            return;
+        };
         self.instances[id].items.push(Item {
-            node: node.clone(),
+            node: SyntaxNodePtr::new(node),
+            unit,
             scope: env.scope_name(),
             consts: consts.into_iter().collect(),
         });

@@ -50,8 +50,12 @@ fn value_types_are_send_and_sync() {
     send_sync::<syntax::Options>();
     send_sync::<syntax::ParseOptions>();
     send_sync::<syntax::SyntaxKind>();
+    send_sync::<syntax::Preprocessed>();
+    send_sync::<syntax::Parse>();
     send_sync::<value::LogicVec>();
     send_sync::<elab::Options>();
+    send_sync::<elab::Design>();
+    send_sync::<elab::Instance>();
     send_sync::<elab::InstanceId>();
     send_sync::<elab::SignalId>();
     send_sync::<elab::Signal>();
