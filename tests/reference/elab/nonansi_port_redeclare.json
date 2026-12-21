@@ -1,0 +1,64 @@
+{
+  "fixture": "elab/nonansi_port_redeclare",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "In",
+          "name": "b"
+        },
+        {
+          "direction": "Out",
+          "name": "q"
+        },
+        {
+          "direction": "Out",
+          "name": "r"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "net",
+          "name": "b",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "q",
+          "signed": false,
+          "type": "reg",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "r",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

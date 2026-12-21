@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a return with a value from a void function is an error, also when the function is never called; a bare return is not"
+input_file: tests/fixtures/elab/error_void_return.sv
+---
+== diagnostics ==
+E-VOID-RETURN 10:5 void function 'show' returns a value
+== output ==
+top (module top)
+  port input a: int
+  port output y: int
+  net a: int width 32 signed
+  var y: int width 32 signed
+-- specializations --
+top: 1

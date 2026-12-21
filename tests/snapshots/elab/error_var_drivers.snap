@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a variable with a continuous assignment and a procedural one, two continuous assignments, or an output port and a procedural assignment is an error; separate bits are not"
+input_file: tests/fixtures/elab/error_var_drivers.sv
+---
+== diagnostics ==
+E-VAR-DRIVERS 12:10 variable 'm' has a continuous driver and another driver
+E-VAR-DRIVERS 14:10 variable 'n' has a continuous driver and another driver
+E-VAR-DRIVERS 16:10 variable 'p' has a continuous driver and another driver
+== output ==
+top (module top)
+  port input clk: logic
+  port input d: logic[3:0]
+  port output m: logic[3:0]
+  port output n: logic[3:0]
+  port output p: logic[3:0]
+  port output s: logic[3:0]
+  net clk: logic width 1
+  net d: logic[3:0] width 4
+  var m: logic[3:0] width 4
+  var n: logic[3:0] width 4
+  var p: logic[3:0] width 4
+  var s: logic[3:0] width 4
+top.u (module src)
+  port output o: logic[3:0]
+  var o: logic[3:0] width 4
+-- specializations --
+top: 1
+src: 1

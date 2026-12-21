@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a variable declared again as a net, and an ANSI port declared again in the body, are errors; the first declaration stays and elaboration continues"
+input_file: tests/fixtures/elab/error_redeclared.sv
+---
+== diagnostics ==
+E-REDECLARED 9:8 'v' is already declared in this scope
+E-REDECLARED 10:9 'a' is already declared in this scope
+== output ==
+top (module top)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+  var v: logic width 1
+-- specializations --
+top: 1

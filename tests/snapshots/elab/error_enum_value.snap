@@ -1,0 +1,14 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a sized literal enum value whose size differs from the base type is an error even when the value fits; unsized and same-size values are not
+input_file: tests/fixtures/elab/error_enum_value.sv
+---
+== diagnostics ==
+E-ENUM-VALUE 8:25 value of enum constant 'G' is 4 bits wide, its base type 3
+== output ==
+top (module top)
+  port output y: logic[2:0]
+  var y: logic[2:0] width 3
+  var e: logic[2:0] width 3
+-- specializations --
+top: 1

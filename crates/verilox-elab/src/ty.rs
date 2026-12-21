@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use verilox_const::LogicVec;
+use verilox_span::Span;
 
 /// Built-in base of a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +80,9 @@ pub struct Ty {
     /// Tag bits of a tagged union, above its members (LRM 7.3.2); 0 for
     /// every other type.
     pub tag_width: u32,
+    /// The enum type declaration: enums from different declarations are
+    /// different types (LRM 6.19.3).
+    pub(crate) enum_origin: Option<Span>,
 }
 
 /// LRM 6.22.1: whether two types match. Typedef names do not matter, and
@@ -96,6 +100,7 @@ pub(crate) fn types_match(a: &Ty, b: &Ty) -> bool {
         && a.four_state == b.four_state
         && a.resizable == b.resizable
         && a.enum_values == b.enum_values
+        && a.enum_origin == b.enum_origin
         && a.members.len() == b.members.len()
         && a.members
             .iter()
@@ -131,6 +136,7 @@ impl Ty {
             ),
             resizable: false,
             tag_width: 0,
+            enum_origin: None,
         }
     }
 

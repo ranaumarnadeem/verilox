@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "`resetall inside a module is an error; before and between modules it is not"
+input_file: tests/fixtures/parse/error_resetall_in_module.sv
+---
+== diagnostics ==
+E-RESETALL 8:1 `resetall inside a design element
+== output ==
+SourceFile `module m; wire w; endmodule module n; endmodule`
+  ModuleDecl `module m; wire w; endmodule`
+    Name `m`
+    NetDecl `wire w;`
+      Declarator `w`
+        Name `w`
+  ModuleDecl `module n; endmodule`
+    Name `n`

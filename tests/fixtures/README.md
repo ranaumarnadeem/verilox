@@ -129,6 +129,7 @@ becomes the source of truth and this table is generated from it.
 | `W-VERIF-SKIP` | parse | Verification construct skipped |
 | `E-VERIF-SKIP` | parse | Same, in strict mode |
 | `N-NONSYNTH` | parse | Non-synthesizable construct kept but ignored by analysis |
+| `E-RESETALL` | parse | `` `resetall`` inside a design element |
 | `E-UNDECLARED` | elab | Undeclared identifier |
 | `E-UNKNOWN-MODULE` | elab | Instance of an undefined module |
 | `E-MODPORT-DIR` | elab | Signal driven against its modport direction |
@@ -136,6 +137,12 @@ becomes the source of truth and this table is generated from it.
 | `E-PARAM-UNKNOWN` | elab | Override of a parameter that does not exist |
 | `E-PORT-UNKNOWN` | elab | Connection to a port that does not exist |
 | `E-ENUM-DUP` | elab | Duplicate enum value |
+| `E-ENUM-VALUE` | elab | Sized enum value whose size differs from the enum base type |
+| `E-ENUM-ASSIGN` | elab | Value that is not of the enum type assigned to an enum variable |
+| `E-REDECLARED` | elab | Name declared twice in one scope |
+| `E-VAR-DRIVERS` | elab | Variable with a continuous driver and another driver |
+| `E-PROC-NET` | elab | Procedural assignment to a net |
+| `E-VOID-RETURN` | elab | Return with a value from a void function |
 | `E-WIDTH-LIMIT` | elab | Dimension or packed type wider than 2^24 - 1 bits |
 | `E-ELAB-LIMIT` | elab | Instance array, generate loop, design or constant function over the supported size |
 | `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |

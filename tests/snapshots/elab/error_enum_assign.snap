@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an integer, an arithmetic result, a value of another enum type, a compound assignment and ++ on an enum variable are errors without a cast"
+input_file: tests/fixtures/elab/error_enum_assign.sv
+---
+== diagnostics ==
+E-ENUM-ASSIGN 12:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 13:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 14:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 16:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 18:5 value assigned to a variable of type 'top.abc_t' is not of that type
+== output ==
+top (module top)
+  port input d: logic[1:0]
+  port output y: logic[1:0]
+  net d: logic[1:0] width 2
+  var y: logic[1:0] width 2
+  var s: top.abc_t width 2
+  var t: top.abc_t width 2
+  var u: top.abc_t width 2
+  var v: top.abc_t width 2
+  var w: top.abc_t width 2
+-- specializations --
+top: 1

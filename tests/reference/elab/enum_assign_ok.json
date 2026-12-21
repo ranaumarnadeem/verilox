@@ -1,0 +1,83 @@
+{
+  "fixture": "elab/enum_assign_ok",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "START": "2'b1"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "d"
+        },
+        {
+          "direction": "In",
+          "name": "go"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "d",
+          "signed": false,
+          "type": "logic[1:0]",
+          "width": 2
+        },
+        {
+          "kind": "net",
+          "name": "go",
+          "signed": false,
+          "type": "logic",
+          "width": 1
+        },
+        {
+          "kind": "var",
+          "name": "s",
+          "signed": false,
+          "type": "state_t",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "t",
+          "signed": false,
+          "type": "state_t",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "u",
+          "signed": false,
+          "type": "state_t",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "v",
+          "signed": false,
+          "type": "state_t",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "state_t",
+          "width": 2
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -199,6 +199,29 @@ Reports:
 N-PRAGMA-UNKNOWN 5:9 unknown pragma 'verilox_unknown_pragma' ignored
 ```
 
+## `E-RESETALL`
+
+`resetall inside a design element, error.
+
+Example, `tests/fixtures/parse/error_resetall_in_module.sv`:
+
+```systemverilog
+`resetall
+module m;
+`resetall
+  wire w;
+endmodule
+`resetall
+module n;
+endmodule
+```
+
+Reports:
+
+```text
+E-RESETALL 8:1 `resetall inside a design element
+```
+
 ## `E-TRANSLATE-OFF`
 
 translate_off comment without a matching translate_on before the end of the file, error.
@@ -583,6 +606,164 @@ Reports:
 
 ```text
 E-ENUM-DUP 8:48 enum value of 'BLUE' duplicates 'GREEN'
+```
+
+## `E-ENUM-VALUE`
+
+Sized enum value whose size differs from the enum base type, error.
+
+Example, `tests/fixtures/elab/error_enum_value.sv`:
+
+```systemverilog
+module top (output logic [2:0] y);
+  enum logic [2:0] {G = 4'h2, L = 3'h3, M = 5} e;
+  assign y = e;
+endmodule
+```
+
+Reports:
+
+```text
+E-ENUM-VALUE 8:25 value of enum constant 'G' is 4 bits wide, its base type 3
+```
+
+## `E-ENUM-ASSIGN`
+
+Value that is not of the enum type assigned to an enum variable, error.
+
+Example, `tests/fixtures/elab/error_enum_assign.sv`:
+
+```systemverilog
+module top (input logic [1:0] d, output logic [1:0] y);
+  typedef enum logic [1:0] {A, B, C} abc_t;
+  typedef enum logic [1:0] {X, Y, Z} xyz_t;
+  abc_t s, t, u, v, w;
+  always_comb begin
+    s = 1;
+    t = A + 1;
+    u = X;
+    v = B;
+    v += 1;
+    w = C;
+    w++;
+  end
+  assign y = s ^ t ^ u ^ v ^ w;
+endmodule
+```
+
+Reports:
+
+```text
+E-ENUM-ASSIGN 12:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 13:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 14:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 16:5 value assigned to a variable of type 'top.abc_t' is not of that type
+E-ENUM-ASSIGN 18:5 value assigned to a variable of type 'top.abc_t' is not of that type
+```
+
+## `E-REDECLARED`
+
+Name declared twice in one scope, error.
+
+Example, `tests/fixtures/elab/error_redeclared.sv`:
+
+```systemverilog
+module top (input logic a, output logic y);
+  logic v;
+  wire v;
+  logic a;
+  assign v = a;
+  assign y = v;
+endmodule
+```
+
+Reports:
+
+```text
+E-REDECLARED 9:8 'v' is already declared in this scope
+E-REDECLARED 10:9 'a' is already declared in this scope
+```
+
+## `E-VAR-DRIVERS`
+
+Variable with a continuous driver and another driver, error.
+
+Example, `tests/fixtures/elab/error_var_drivers.sv`:
+
+```systemverilog
+module src (output logic [3:0] o);
+  assign o = 4'd1;
+endmodule
+
+module top (input logic clk, input logic [3:0] d, output logic [3:0] m, n, p, s);
+  assign m = d;
+  always_ff @(posedge clk) m <= ~d;
+  assign n = d;
+  assign n = ~d;
+  src u (.o(p));
+  always_comb p = d;
+  assign s[1:0] = d[1:0];
+  always_comb s[3:2] = d[3:2];
+endmodule
+```
+
+Reports:
+
+```text
+E-VAR-DRIVERS 12:10 variable 'm' has a continuous driver and another driver
+E-VAR-DRIVERS 14:10 variable 'n' has a continuous driver and another driver
+E-VAR-DRIVERS 16:10 variable 'p' has a continuous driver and another driver
+```
+
+## `E-PROC-NET`
+
+Procedural assignment to a net, error.
+
+Example, `tests/fixtures/elab/error_proc_net.sv`:
+
+```systemverilog
+module top (input logic a, output wire w, output logic v);
+  wire [3:0] c;
+  initial w = 1'b0;
+  always @* begin
+    v = a;
+    c[0] = a;
+  end
+  initial c++;
+endmodule
+```
+
+Reports:
+
+```text
+E-PROC-NET 9:11 net 'w' is assigned in procedural code
+E-PROC-NET 12:5 net 'c' is assigned in procedural code
+E-PROC-NET 14:11 net 'c' is assigned in procedural code
+```
+
+## `E-VOID-RETURN`
+
+Return with a value from a void function, error.
+
+Example, `tests/fixtures/elab/error_void_return.sv`:
+
+```systemverilog
+module top (input int a, output int y);
+  function void show(int x);
+    if (x < 0) return;
+    return x;
+  endfunction
+  function int twice(int x);
+    return 2 * x;
+  endfunction
+  assign y = twice(a);
+endmodule
+```
+
+Reports:
+
+```text
+E-VOID-RETURN 10:5 void function 'show' returns a value
 ```
 
 ## `E-WIDTH-LIMIT`

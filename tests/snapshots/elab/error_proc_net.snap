@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a net assigned in an initial block, an always block or with ++ is an error; a variable is not"
+input_file: tests/fixtures/elab/error_proc_net.sv
+---
+== diagnostics ==
+N-NONSYNTH 9:3 initial block is kept but ignored by analysis
+E-PROC-NET 9:11 net 'w' is assigned in procedural code
+E-PROC-NET 12:5 net 'c' is assigned in procedural code
+E-PROC-NET 14:11 net 'c' is assigned in procedural code
+== output ==
+top (module top)
+  port input a: logic
+  port output w: logic
+  port output v: logic
+  net a: logic width 1
+  net w: logic width 1
+  var v: logic width 1
+  net c: logic[3:0] width 4
+-- specializations --
+top: 1

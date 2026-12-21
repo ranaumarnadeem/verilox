@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use rowan::{GreenNode, GreenToken, NodeOrToken};
-use verilox_diag::Diagnostic;
+use verilox_diag::{Code, Diagnostic};
 use verilox_span::{FileId, SourceDb, Span};
 
 use crate::kind::SyntaxKind;
 use crate::parser::{self, Event, Input, Parser};
-use crate::preprocess::{Preprocessed, Role};
+use crate::preprocess::{EventKind, Preprocessed, Role};
 
 /// The rowan language of verilox syntax trees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -87,9 +87,52 @@ pub fn parse(db: &SourceDb, pp: &Preprocessed, options: &ParseOptions) -> Parse 
     let mut p = Parser::new(&input, options.strict);
     parser::source_file(&mut p);
     let green = build(db, pp, &significant, p.events);
-    Parse {
-        green,
-        diagnostics: p.diags,
+    let mut diagnostics = p.diags;
+    resetall_inside(&green, pp, &mut diagnostics);
+    Parse { green, diagnostics }
+}
+
+/// LRM 22.3: `` `resetall`` is not allowed inside a design element.
+fn resetall_inside(green: &GreenNode, pp: &Preprocessed, out: &mut Vec<Diagnostic>) {
+    let at: Vec<(usize, Span)> = pp
+        .events
+        .iter()
+        .filter(|e| e.kind == EventKind::ResetAll)
+        .filter_map(|e| {
+            let i = (0..e.token)
+                .rev()
+                .find(|&i| pp.tokens.get(i).is_some_and(|t| t.span == e.span))?;
+            Some((i, e.span))
+        })
+        .collect();
+    if at.is_empty() {
+        return;
+    }
+    let root = crate::SyntaxNode::new_root(green.clone());
+    let tokens: Vec<_> = root
+        .descendants_with_tokens()
+        .filter_map(|t| t.into_token())
+        .collect();
+    for (i, span) in at {
+        let inside = tokens.get(i).is_some_and(|t| {
+            t.parent_ancestors().any(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::ModuleDecl
+                        | SyntaxKind::InterfaceDecl
+                        | SyntaxKind::PackageDecl
+                        | SyntaxKind::PrimitiveDecl
+                        | SyntaxKind::ConfigDecl
+                )
+            })
+        });
+        if inside {
+            out.push(Diagnostic::new(
+                Code::ResetAll,
+                span,
+                "`resetall inside a design element",
+            ));
+        }
     }
 }
 

@@ -9,10 +9,10 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::elab::{Conn, DeclFrom, Elab};
 use crate::eval::{is_assign_op, select_elem};
-use crate::ir::SignalId;
+use crate::ir::{Expr, ExprKind, ProcessKind, SignalId, Stmt};
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
-use crate::ty::{Ty, Value};
-use crate::{Direction, InstanceId, Port, SignalKind};
+use crate::ty::{Base, Ty, Value};
+use crate::{Direction, InstanceId, InstanceKind, Port, SignalKind};
 
 /// What a name or hierarchical reference denotes.
 pub(crate) enum Res {
@@ -41,6 +41,55 @@ fn push_names(env: &mut Env, names: Vec<(String, Ty)>) {
         frame.names.insert(n, Sym::Signal { ty, id: None });
     }
     env.locals.push(frame);
+}
+
+/// The bits an assignment target writes, by its longest static prefix
+/// (LRM 6.5): a run-time select writes all of the signal.
+fn written(e: &Expr, width: &impl Fn(SignalId) -> u32) -> Option<(SignalId, u32, u32)> {
+    match &e.kind {
+        ExprKind::Signal { signal, lsb } => Some((*signal, *lsb, e.width)),
+        ExprKind::Dynamic { signal, .. } => Some((*signal, 0, width(*signal))),
+        ExprKind::Slice { base, lsb } => {
+            let (s, l, _) = written(base, width)?;
+            Some((s, l.saturating_add(*lsb), e.width))
+        }
+        ExprKind::Select { base, .. } => written(base, width),
+        _ => None,
+    }
+}
+
+fn targets<'s>(s: &'s Stmt, out: &mut Vec<(&'s Expr, verilox_span::Span)>) {
+    match s {
+        Stmt::Assign { lhs, span, .. } => out.extend(lhs.iter().map(|e| (e, *span))),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            targets(then_branch, out);
+            if let Some(e) = else_branch {
+                targets(e, out);
+            }
+        }
+        Stmt::Case { items, default, .. } => {
+            for i in items {
+                targets(&i.body, out);
+            }
+            if let Some(d) = default {
+                targets(d, out);
+            }
+        }
+        Stmt::Block(v) => v.iter().for_each(|s| targets(s, out)),
+        Stmt::Loop { body, .. } => targets(body, out),
+        Stmt::Call(..) | Stmt::Return(_) | Stmt::Null => {}
+    }
+}
+
+fn concat_parts(e: &Expr) -> Vec<&Expr> {
+    match &e.kind {
+        ExprKind::Concat(parts) => parts.iter().flat_map(concat_parts).collect(),
+        _ => vec![e],
+    }
 }
 
 fn res_of(sym: Sym) -> Res {
@@ -294,6 +343,7 @@ impl Elab<'_> {
                 let declared = ast::name_of(node).and_then(|n| self.lookup(env, &n));
                 if let (Some(r), Some(Sym::Signal { ty, .. })) = (checked, declared) {
                     let span = self.lib.span(node);
+                    self.enum_assign(env, &ty, &r, false, span);
                     self.width_check(env, &ty, &r, span);
                 }
             }
@@ -347,6 +397,7 @@ impl Elab<'_> {
                 Ty::logic(s.width, s.signed)
             }
         };
+        self.enum_assign(env, &lty, r, false, span);
         self.width_check(env, &lty, r, span);
     }
 
@@ -540,6 +591,199 @@ impl Elab<'_> {
             span,
             format!("undeclared identifier '{name}'"),
         );
+    }
+
+    /// LRM 10.3 (Table 10-1): nets are not assigned in procedural code.
+    fn proc_net(&mut self, env: &Env, l: &SyntaxNode) {
+        use SyntaxKind::*;
+        match l.kind() {
+            ConcatExpr | ParenExpr => {
+                for x in ast::exprs(l) {
+                    self.proc_net(env, &x);
+                }
+            }
+            NameExpr | MemberExpr | SelectExpr => {
+                let Some(root) = Self::root_name(l) else {
+                    return;
+                };
+                if let Some(Res::Signal { id: Some(sig), .. }) = self.resolve(env, &root) {
+                    let signal = self.instances[sig.instance()].signals.get(sig.index());
+                    if let Some(s) = signal.filter(|s| s.kind == SignalKind::Net) {
+                        let message = format!("net '{}' is assigned in procedural code", s.name);
+                        let span = self.lib.span(l);
+                        self.diag(Code::ProcNet, span, message);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// LRM 6.19.3: an enum variable is assigned only values of its type:
+    /// its constants, variables of the type and casts to it.
+    fn enum_assign(
+        &mut self,
+        env: &Env,
+        lty: &Ty,
+        r: &SyntaxNode,
+        compound: bool,
+        span: Option<verilox_span::Span>,
+    ) {
+        // A select through packed dimensions drops the enum values, and with
+        // them the type.
+        if lty.base != Base::Enum || !lty.unpacked.is_empty() || lty.enum_values.is_empty() {
+            return;
+        }
+        if compound || self.enum_value(env, r, lty) == Some(false) {
+            let name = lty.name.clone().unwrap_or_else(|| "enum".to_string());
+            let message =
+                format!("value assigned to a variable of type '{name}' is not of that type");
+            self.diag(Code::EnumAssign, span, message);
+        }
+    }
+
+    /// LRM 6.19.4: `++` and `--` on an enum variable give an integer.
+    fn enum_step(&mut self, env: &Env, t: &SyntaxNode, x: &SyntaxNode) {
+        if let Some(lty) = self.expr_ty(env, t) {
+            let span = self.lib.span(x);
+            self.enum_assign(env, &lty, x, true, span);
+        }
+    }
+
+    /// Whether `r` is of the enum type `ty`; `None` when that is not known.
+    fn enum_value(&mut self, env: &Env, r: &SyntaxNode, ty: &Ty) -> Option<bool> {
+        use SyntaxKind::*;
+        let same = |t: &Ty| {
+            t.base == Base::Enum
+                && t.unpacked.is_empty()
+                && t.enum_origin == ty.enum_origin
+                && t.enum_values == ty.enum_values
+        };
+        match r.kind() {
+            ParenExpr => self.enum_value(env, ast::exprs(r).first()?, ty),
+            ConditionalExpr => {
+                let sub = ast::exprs(r);
+                let a = self.enum_value(env, sub.get(1)?, ty);
+                let b = self.enum_value(env, sub.get(2)?, ty);
+                match (a, b) {
+                    (Some(false), _) | (_, Some(false)) => Some(false),
+                    (Some(true), Some(true)) => Some(true),
+                    _ => None,
+                }
+            }
+            CastExpr => {
+                let to = r.children().next()?;
+                match to.kind() {
+                    DataType => Some(same(&self.resolve_type(env, &to))),
+                    NameExpr => match self.lookup_expr(env, &to) {
+                        Some(Sym::Type(t)) => Some(same(&t)),
+                        _ => None,
+                    },
+                    _ => Some(false),
+                }
+            }
+            NameExpr | MemberExpr | SelectExpr | CallExpr => self
+                .expr_ty(env, r)
+                .filter(|t| t.base != Base::Enum || !t.enum_values.is_empty())
+                .map(|t| same(&t)),
+            LiteralExpr | BinaryExpr | UnaryExpr | ConcatExpr | ReplicationExpr | InsideExpr => {
+                Some(false)
+            }
+            _ => None,
+        }
+    }
+
+    /// LRM 6.5: a variable written by a continuous assignment or an output
+    /// port has no other driver.
+    pub(crate) fn check_var_drivers(&mut self, id: InstanceId) {
+        let inst = &self.instances[id];
+        let width = |s: SignalId| {
+            self.instances[s.instance()]
+                .signals
+                .get(s.index())
+                .map_or(0, |x| x.ty.width())
+        };
+        // (signal, low bit, high bit, continuous, span, source)
+        let mut writes = Vec::new();
+        for (k, p) in inst.processes.iter().enumerate() {
+            if matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
+                continue;
+            }
+            let continuous = p.kind == ProcessKind::Continuous;
+            let mut out = Vec::new();
+            targets(&p.body, &mut out);
+            for (e, span) in out {
+                if let Some((s, lo, w)) = written(e, &width).filter(|w| w.0.instance() == id) {
+                    writes.push((s.index(), lo, lo.saturating_add(w), continuous, span, k));
+                }
+            }
+        }
+        let base = inst.processes.len();
+        for (j, &c) in inst.children.iter().enumerate() {
+            let child = &self.instances[c];
+            if child.kind == InstanceKind::Blackbox {
+                continue;
+            }
+            for conn in &child.connections {
+                let out = child
+                    .port(&conn.port)
+                    .is_some_and(|p| matches!(p.direction, Direction::Out | Direction::InOut));
+                let Some(e) = conn.expr.as_ref().filter(|_| out) else {
+                    continue;
+                };
+                for part in concat_parts(e) {
+                    if let Some((s, lo, w)) = written(part, &width).filter(|w| w.0.instance() == id)
+                    {
+                        writes.push((
+                            s.index(),
+                            lo,
+                            lo.saturating_add(w),
+                            true,
+                            conn.span,
+                            base + j,
+                        ));
+                    }
+                }
+            }
+        }
+        writes.sort_by_key(|w| (w.0, w.1));
+        let mut found = Vec::new();
+        for (i, a) in writes.iter().enumerate() {
+            let var = inst.signals.get(a.0).filter(|s| s.kind == SignalKind::Var);
+            let Some(var) = var else { continue };
+            let clash = writes[i + 1..]
+                .iter()
+                .take_while(|b| b.0 == a.0)
+                .find(|b| b.1 < a.2 && b.5 != a.5 && (a.3 || b.3));
+            if let Some(b) = clash {
+                let at = if a.3 { a.4 } else { b.4 };
+                found.push((at, var.name.clone()));
+            }
+        }
+        for (span, name) in found {
+            let message = format!("variable '{name}' has a continuous driver and another driver");
+            self.diag(Code::VarDrivers, Some(span), message);
+        }
+    }
+
+    /// LRM 13.4.1: a void function returns no value.
+    pub(crate) fn void_return(&mut self, f: &SyntaxNode) {
+        let void = ast::child(f, SyntaxKind::DataType)
+            .and_then(|dt| ast::first_token(&dt))
+            .is_some_and(|t| t.kind() == SyntaxKind::KwVoid);
+        if !void {
+            return;
+        }
+        let returns: Vec<SyntaxNode> = f
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::ReturnStmt && !ast::exprs(n).is_empty())
+            .collect();
+        let name = ast::name_of(f).unwrap_or_default();
+        for r in returns {
+            let span = self.lib.span(&r);
+            let message = format!("void function '{name}' returns a value");
+            self.diag(Code::VoidReturn, span, message);
+        }
     }
 
     fn missing(&mut self, e: &SyntaxNode, msg: String) {
@@ -919,10 +1163,17 @@ impl Elab<'_> {
                 let op = ast::tokens(s).map(|t| t.kind()).find(|k| is_assign_op(*k));
                 let lok = self.lvalue(env, l, false);
                 let rok = self.rvalue(env, r);
-                if lok && rok && matches!(op, Some(Eq | Le)) {
+                if lok {
+                    self.proc_net(env, l);
+                }
+                if lok && rok {
                     if let Some(lty) = self.expr_ty(env, l) {
                         let span = self.lib.span(s);
-                        self.width_check(env, &lty, r, span);
+                        let compound = !matches!(op, Some(Eq | Le));
+                        self.enum_assign(env, &lty, r, compound, span);
+                        if !compound {
+                            self.width_check(env, &lty, r, span);
+                        }
                     }
                 }
             }
@@ -1070,16 +1321,26 @@ impl Elab<'_> {
         match x.kind() {
             SyntaxKind::IncDecExpr => {
                 if let Some(t) = ast::exprs(x).first() {
-                    self.lvalue(env, t, false);
+                    if self.lvalue(env, t, false) {
+                        self.proc_net(env, t);
+                        self.enum_step(env, t, x);
+                    }
                 }
             }
             SyntaxKind::AssignExpr => {
                 let ex = ast::exprs(x);
-                if let Some(l) = ex.first() {
-                    self.lvalue(env, l, false);
-                }
+                let lok = ex.first().is_some_and(|l| self.lvalue(env, l, false));
+                let mut rok = true;
                 for r in ex.iter().skip(1) {
-                    self.rvalue(env, r);
+                    rok &= self.rvalue(env, r);
+                }
+                if let (true, Some(l), Some(r)) = (lok, ex.first(), ex.get(1)) {
+                    self.proc_net(env, l);
+                    if let (true, Some(lty)) = (rok, self.expr_ty(env, l)) {
+                        let op = ast::tokens(x).map(|t| t.kind()).find(|k| is_assign_op(*k));
+                        let span = self.lib.span(x);
+                        self.enum_assign(env, &lty, r, !matches!(op, Some(SyntaxKind::Eq)), span);
+                    }
                 }
             }
             _ => {

@@ -67,6 +67,7 @@ codes! {
     StrayDirective => "E-STRAY-DIRECTIVE", "`else, `elsif or `endif without `ifdef";
     BadDirective => "E-BAD-DIRECTIVE", "Malformed compiler directive";
     PragmaUnknown => "N-PRAGMA-UNKNOWN", "Unknown `pragma ignored";
+    ResetAll => "E-RESETALL", "`resetall inside a design element";
     TranslateOff => "E-TRANSLATE-OFF", "translate_off comment without a matching translate_on before the end of the file";
     BadDigit => "E-BAD-DIGIT", "Digit not valid for the literal's base";
     BadLiteralSize => "E-BAD-LITERAL-SIZE", "Literal size of zero, or wider than 2^24 - 1 bits";
@@ -85,6 +86,12 @@ codes! {
     ParamUnknown => "E-PARAM-UNKNOWN", "Override of a parameter that does not exist";
     PortUnknown => "E-PORT-UNKNOWN", "Connection to a port that does not exist";
     EnumDup => "E-ENUM-DUP", "Duplicate enum value";
+    EnumValue => "E-ENUM-VALUE", "Sized enum value whose size differs from the enum base type";
+    EnumAssign => "E-ENUM-ASSIGN", "Value that is not of the enum type assigned to an enum variable";
+    Redeclared => "E-REDECLARED", "Name declared twice in one scope";
+    VarDrivers => "E-VAR-DRIVERS", "Variable with a continuous driver and another driver";
+    ProcNet => "E-PROC-NET", "Procedural assignment to a net";
+    VoidReturn => "E-VOID-RETURN", "Return with a value from a void function";
     WidthLimit => "E-WIDTH-LIMIT", "Dimension or packed type wider than 2^24 - 1 bits";
     ElabLimit => "E-ELAB-LIMIT", "Instance array, generate loop, design or constant function over the supported size";
     RecursiveInst => "E-RECURSIVE-INST", "Unbounded recursive instantiation";

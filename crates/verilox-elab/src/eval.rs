@@ -2314,6 +2314,29 @@ impl Elab<'_> {
         t
     }
 
+    /// LRM 6.19: a sized literal enum value must have the size of the base.
+    fn enum_value_size(&mut self, env: &Env, x: &SyntaxNode, name: &str, width: u32) {
+        let sized = x.kind() == SyntaxKind::LiteralExpr
+            && ast::first_token(x).is_some_and(|t| t.kind() == SyntaxKind::IntLiteral)
+            && ast::has_token(x, SyntaxKind::IntegerBase);
+        if !sized {
+            return;
+        }
+        let Some(size) = flatten(&self.eval_self(env, x)).map(|v| v.width()) else {
+            return;
+        };
+        if size != width {
+            let span = self.lib.span(x);
+            self.diag(
+                Code::EnumValue,
+                span,
+                format!(
+                    "value of enum constant '{name}' is {size} bits wide, its base type {width}"
+                ),
+            );
+        }
+    }
+
     fn enum_type(&mut self, env: &Env, et: &SyntaxNode) -> Ty {
         let mut base = match ast::child(et, SyntaxKind::DataType) {
             Some(dt) => self.resolve_type(env, &dt),
@@ -2361,6 +2384,9 @@ impl Elab<'_> {
                 vec![name.clone()]
             };
             for (k, n) in names.into_iter().enumerate() {
+                if let (0, Some(x)) = (k, value_expr) {
+                    self.enum_value_size(env, x, &n, width);
+                }
                 let v = match (k, value_expr) {
                     (0, Some(x)) => match self.eval_to(env, x, &base) {
                         Value::Logic(v) => v,
@@ -2385,6 +2411,7 @@ impl Elab<'_> {
         }
         base.base = Base::Enum;
         base.enum_values = values;
+        base.enum_origin = self.lib.span(et);
         base.name = None;
         base
     }

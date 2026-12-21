@@ -108,6 +108,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 5.8 | Time literals | 1 |
 | 5.9 | String literals | 1 |
 | 5.12 | Attributes | 1 |
+| 6.5 | Nets and variables | 2 |
 | 6.6 | Net types | 1 |
 | 6.7 | Net declarations | 1 |
 | 6.8 | Variable declarations | 1 |
@@ -383,6 +384,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-137 | `parse/nettype_decl` | 6.6.7 | 1 | nettype declarations with a data type, a resolution function, a package-qualified function and another nettype; N-NONSYNTH |
 | PA-138 | `parse/tagged_union_expr` | 7.3.2, 11.9 | 1 | tagged union types; tagged expressions without a value, with a value, a pattern and a nested tagged value |
 | PA-139 | `parse/pattern_matching` | 12.6.1, 12.6.2, 12.6.3 | 1 | patterns in case matches items with &&& guards, if conditions and conditional operators |
+| PA-140 | `parse/error_resetall_in_module` | 22.3 | 1 | `resetall inside a module is an error, before and between modules it is not; E-RESETALL |
 
 ### 8.4 Elaboration
 
@@ -476,6 +478,14 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-099 | `elab/type_op_compare` | 6.23, 6.22.1 | 2 | type() of a data type, a type parameter and an expression; equality operators fold to whether the types match |
 | EL-100 | `elab/nettype_decl` | 6.6.7 | 2 | nets declared with a nettype, and with a nettype naming another, are nets of its data type; N-NONSYNTH |
 | EL-101 | `elab/tagged_union_layout` | 7.3.2, 11.9 | 2 | tagged union widths with tag bits for the member count, and constant tagged values with the tag above the right-justified member |
+| EL-102 | `elab/error_redeclared` | 6.5, 23.2.2 | 2 | a variable declared again as a net and an ANSI port declared again in the body; E-REDECLARED |
+| EL-103 | `elab/nonansi_port_redeclare` | 23.2.2 | 2 | a non-ANSI port declaration completed by one net or variable declaration, before or after it, is no redeclaration |
+| EL-104 | `elab/error_var_drivers` | 6.5 | 2 | a variable with continuous and procedural drivers, two continuous drivers, or an output port and a procedural driver; separate bits are fine; E-VAR-DRIVERS |
+| EL-105 | `elab/error_proc_net` | 10.3, 10.4 | 2 | a net assigned in initial and always blocks and with ++; E-PROC-NET |
+| EL-106 | `elab/error_void_return` | 13.4.1 | 2 | a return with a value from a void function, called or not; E-VOID-RETURN |
+| EL-107 | `elab/error_enum_assign` | 6.19.3, 6.19.4 | 2 | integers, arithmetic, another enum type, compound assignments and ++ on an enum variable; E-ENUM-ASSIGN |
+| EL-108 | `elab/enum_assign_ok` | 6.19.3 | 2 | enum constants, same-type variables, casts, conditional operators and enum parameters assign without errors |
+| EL-109 | `elab/error_enum_value` | 6.19 | 2 | a sized enum value whose size differs from the base type; E-ENUM-VALUE |
 
 ### 8.5 Dataflow
 

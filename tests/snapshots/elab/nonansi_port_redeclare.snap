@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a non-ANSI port declaration completed by one net or variable declaration, before or after it, is not a redeclaration"
+input_file: tests/fixtures/elab/nonansi_port_redeclare.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic
+  port input b: logic[3:0]
+  port output q: reg
+  port output r: logic[3:0]
+  net a: logic width 1
+  net b: logic[3:0] width 4
+  var q: reg width 1
+  var r: logic[3:0] width 4
+-- specializations --
+top: 1

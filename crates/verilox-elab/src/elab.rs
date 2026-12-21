@@ -81,6 +81,8 @@ pub(crate) struct InstState {
     port_dirs: HashMap<String, Direction>,
     blackboxes: Vec<(Env, SyntaxNode, Vec<InstanceId>)>,
     signal_index: HashMap<String, usize>,
+    /// Declarations seen of each signal, as `DECL_*` bits.
+    decls: HashMap<String, u8>,
 }
 
 impl InstState {
@@ -104,6 +106,7 @@ impl InstState {
             port_dirs: HashMap::new(),
             blackboxes: Vec::new(),
             signal_index: HashMap::new(),
+            decls: HashMap::new(),
         }
     }
 }
@@ -138,6 +141,7 @@ pub(crate) struct Conn {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeclFrom {
     Port,
+    AnsiPort,
     Data,
     Net,
     Implicit,
@@ -527,6 +531,7 @@ impl<'a> Elab<'a> {
             port_order: Vec::new(),
             port_dirs: HashMap::new(),
             signal_index: HashMap::new(),
+            decls: HashMap::new(),
         });
         env
     }
@@ -718,6 +723,7 @@ impl<'a> Elab<'a> {
                 SyntaxKind::TypedefDecl => self.typedef(env, item),
                 SyntaxKind::NettypeDecl => self.nettype(env, item),
                 SyntaxKind::FunctionDecl => {
+                    self.void_return(item);
                     if let Some(n) = ast::name_of(item) {
                         let sym = Sym::Func {
                             node: item.clone(),
@@ -1235,6 +1241,14 @@ impl<'a> Elab<'a> {
             return;
         };
         let span = span.unwrap_or_else(|| self.own_span(id));
+        if self.redeclared(&rel, from) {
+            self.diag(
+                Code::Redeclared,
+                Some(span),
+                format!("'{name}' is already declared in this scope"),
+            );
+            return;
+        }
         let inst = &mut self.instances[id];
         let next = inst.signals.len();
         let index = match self.stack.last_mut() {
@@ -1246,10 +1260,11 @@ impl<'a> Elab<'a> {
                 match from {
                     DeclFrom::Data => s.kind = SignalKind::Var,
                     DeclFrom::Net => s.kind = SignalKind::Net,
-                    DeclFrom::Port | DeclFrom::Implicit => {}
+                    DeclFrom::Port | DeclFrom::AnsiPort | DeclFrom::Implicit => {}
                 }
                 if ty.width() > s.ty.width()
-                    || (from != DeclFrom::Port && ty.width() == s.ty.width())
+                    || (!matches!(from, DeclFrom::Port | DeclFrom::AnsiPort)
+                        && ty.width() == s.ty.width())
                 {
                     s.ty = ty;
                 }
@@ -1275,6 +1290,26 @@ impl<'a> Elab<'a> {
                 id: Some(sig),
             },
         );
+    }
+
+    /// LRM 6.5, 23.2.2: a name has one declaration, except that a non-ANSI
+    /// port declaration may be completed by one net or variable declaration.
+    fn redeclared(&mut self, rel: &str, from: DeclFrom) -> bool {
+        const PORT: u8 = 1;
+        const ANSI: u8 = 2;
+        const BODY: u8 = 4;
+        let Some(st) = self.stack.last_mut() else {
+            return false;
+        };
+        let seen = st.decls.entry(rel.to_string()).or_insert(0);
+        let (clash, bit) = match from {
+            DeclFrom::Port => (*seen & (PORT | ANSI) != 0, PORT),
+            DeclFrom::AnsiPort => (*seen != 0, ANSI),
+            DeclFrom::Data | DeclFrom::Net => (*seen & (BODY | ANSI) != 0, BODY),
+            DeclFrom::Implicit => (false, 0),
+        };
+        *seen |= bit;
+        clash
     }
 
     fn add_port(&mut self, name: String, direction: Direction, ty: Option<Ty>, span: Option<Span>) {
@@ -1345,7 +1380,7 @@ impl<'a> Elab<'a> {
             }
             prev = Some((dir, kind, ty.clone()));
             let ty = self.with_unpacked(env, &p, ty);
-            self.declare_signal(env, &name, kind, ty.clone(), span, DeclFrom::Port);
+            self.declare_signal(env, &name, kind, ty.clone(), span, DeclFrom::AnsiPort);
             self.note_wired(env, &name, last_wired);
             let default = ast::exprs(&p).into_iter().last();
             if default.is_some() && dir != Direction::In {

@@ -29,9 +29,12 @@ TRANSLATE_OFF = [
     "xilinx,translate_off,translate_on",
 ]
 
-# Errors that are verilox policy, not language errors: slang accepts these.
+# Errors slang does not report as errors: verilox policy, and LRM errors that
+# slang only warns about.
 VERILOX_ONLY_ERRORS = {
     "E-VERIF-SKIP",
+    "E-REDECLARED",
+    "E-VAR-DRIVERS",
     "E-NESTING-DEPTH",
     "E-NOT-EXPANDED",
     "E-RTLIL-UNSUPPORTED",

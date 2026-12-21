@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "enum constants, variables of the same type, casts, conditional operators and enum parameters assign to an enum variable without errors"
+input_file: tests/fixtures/elab/enum_assign_ok.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  param START = 2'b1
+  port input go: logic
+  port input d: logic[1:0]
+  port output y: state_t
+  net go: logic width 1
+  net d: logic[1:0] width 2
+  var y: state_t width 2
+  var s: state_t width 2
+  var t: state_t width 2
+  var u: state_t width 2
+  var v: state_t width 2
+-- specializations --
+top START=2'b1: 1

@@ -175,6 +175,7 @@ impl Elab<'_> {
     /// Keeps the instance `st`, elaborated with the inputs of `s`, for
     /// [`Elab::copy_equal`].
     pub(super) fn finish(&mut self, st: InstState, s: Spawn, loop_blocks: usize) {
+        self.check_var_drivers(st.id);
         if let Some(parent) = self.stack.last_mut() {
             parent.context.include(&st.context);
         }
