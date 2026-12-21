@@ -2993,7 +2993,7 @@ impl Elab<'_> {
             let width = p.ty.as_ref().map_or(0, total_width);
             list.push((
                 Connection {
-                    port: p.name.clone(),
+                    port: self.intern(&p.name),
                     expr,
                     span,
                 },
@@ -3043,6 +3043,7 @@ impl Elab<'_> {
             let expr = ast::exprs(&a)
                 .first()
                 .map(|x| self.lower_expr(env, x, span));
+            let port = self.intern(&port);
             out.push(Connection { port, expr, span });
         }
         for &id in ids {

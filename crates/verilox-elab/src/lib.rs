@@ -22,7 +22,7 @@ use std::fmt;
 use std::ops::{Index, IndexMut};
 use std::path::PathBuf;
 
-use la_arena::{Arena, Idx, RawIdx};
+use la_arena::{Idx, RawIdx};
 use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
 use verilox_hir::Library;
@@ -61,25 +61,42 @@ impl InstanceId {
     }
 }
 
-/// The instances of a design, indexed by [`InstanceId`].
+/// The instances of a design, indexed by [`InstanceId`]. Stored in chunks
+/// so that a large design never moves its instances to grow.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Instances(Arena<Instance>);
+pub(crate) struct Instances {
+    chunks: Vec<Vec<Instance>>,
+    len: usize,
+}
+
+const CHUNK: usize = 1024;
 
 impl Instances {
     pub(crate) fn alloc(&mut self, inst: Instance) -> InstanceId {
-        InstanceId(self.0.alloc(inst))
+        if self.len.is_multiple_of(CHUNK) {
+            self.chunks.push(Vec::with_capacity(CHUNK));
+        }
+        if let Some(chunk) = self.chunks.last_mut() {
+            chunk.push(inst);
+        }
+        self.len += 1;
+        InstanceId::from_slot(self.len - 1)
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.0.len()
+        self.len
     }
 
     pub(crate) fn get(&self, id: InstanceId) -> Option<&Instance> {
-        (id.slot() < self.0.len()).then(|| &self.0[id.0])
+        let slot = id.slot();
+        self.chunks.get(slot / CHUNK)?.get(slot % CHUNK)
     }
 
     pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = (InstanceId, &Instance)> + '_ {
-        self.0.iter().map(|(id, inst)| (InstanceId(id), inst))
+        (0..self.len).map(|slot| {
+            let id = InstanceId::from_slot(slot);
+            (id, &self[id])
+        })
     }
 }
 
@@ -87,13 +104,15 @@ impl Index<InstanceId> for Instances {
     type Output = Instance;
 
     fn index(&self, id: InstanceId) -> &Instance {
-        &self.0[id.0]
+        let slot = id.slot();
+        &self.chunks[slot / CHUNK][slot % CHUNK]
     }
 }
 
 impl IndexMut<InstanceId> for Instances {
     fn index_mut(&mut self, id: InstanceId) -> &mut Instance {
-        &mut self.0[id.0]
+        let slot = id.slot();
+        &mut self.chunks[slot / CHUNK][slot % CHUNK]
     }
 }
 

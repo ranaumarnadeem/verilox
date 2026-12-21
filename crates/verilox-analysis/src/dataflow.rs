@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use verilox_diag::{Code, Diagnostic};
 use verilox_elab::ir::{Edge, ExprKind, ProcessKind};
@@ -31,7 +32,7 @@ pub enum Origin {
         /// Child instance.
         instance: InstanceId,
         /// Port name.
-        port: String,
+        port: Arc<str>,
     },
     /// A signal of the parent driven by output `port` of `inst`.
     #[non_exhaustive]
@@ -39,7 +40,7 @@ pub enum Origin {
         /// Child instance.
         instance: InstanceId,
         /// Port name.
-        port: String,
+        port: Arc<str>,
     },
     /// A signal driven by output `port` of black-box cell `inst`.
     #[non_exhaustive]
@@ -47,7 +48,7 @@ pub enum Origin {
         /// Cell instance.
         instance: InstanceId,
         /// Port name.
-        port: String,
+        port: Arc<str>,
     },
     /// Writes to a memory, from the processes in [`Dataflow::memories`].
     MemoryWrite,
@@ -603,7 +604,7 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
         let Some(port) = inst.port(&c.port) else {
             continue;
         };
-        let Some(index) = inst.signals.iter().position(|s| s.name == c.port) else {
+        let Some(index) = inst.signals.iter().position(|s| *s.name == *c.port) else {
             continue;
         };
         let child_sig = SignalId::new(id, index);

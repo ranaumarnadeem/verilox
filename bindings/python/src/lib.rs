@@ -234,7 +234,7 @@ impl Instance {
         self.read(py, |c, inst| {
             let all = inst.connections.iter();
             all.map(|x| Connection {
-                port: x.port.clone(),
+                port: x.port.to_string(),
                 value: x.expr.as_ref().map(|e| text(&c.design, &Node::from(e))),
             })
             .collect()
@@ -320,21 +320,23 @@ fn port(db: &SourceDb, p: &elab::Port) -> Port {
 #[pyclass(module = "verilox", unsendable)]
 struct Design {
     c: Compiled,
-    instances: OnceCell<HashMap<String, InstanceId>>,
-    /// Signals by name, of the instances signals were looked up in.
-    signals: RefCell<HashMap<InstanceId, HashMap<String, usize>>>,
+    /// Instances sorted by path, then in creation order.
+    instances: OnceCell<Vec<InstanceId>>,
+    /// Signal indices sorted by name, of the instances signals were looked
+    /// up in.
+    signals: RefCell<HashMap<InstanceId, Vec<usize>>>,
 }
 
 impl Design {
     fn instance_id(&self, path: &str) -> Option<InstanceId> {
+        let d = &self.c.design;
         let by_path = self.instances.get_or_init(|| {
-            let mut by_path = HashMap::new();
-            for (id, inst) in self.c.design.instances() {
-                by_path.entry(inst.path.clone()).or_insert(id);
-            }
-            by_path
+            let mut ids: Vec<InstanceId> = d.instances().map(|(id, _)| id).collect();
+            ids.sort_by(|a, b| d[*a].path.cmp(&d[*b].path));
+            ids
         });
-        by_path.get(path).copied()
+        let at = by_path.partition_point(|id| d[*id].path.as_str() < path);
+        by_path.get(at).copied().filter(|id| d[*id].path == path)
     }
 
     fn signal_id(&self, path: &str) -> PyResult<SignalId> {
@@ -342,12 +344,17 @@ impl Design {
         path.rmatch_indices('.')
             .find_map(|(dot, _)| {
                 let id = self.instance_id(&path[..dot])?;
+                let all = &self.c.design[id].signals;
                 let by_name = signals.entry(id).or_insert_with(|| {
-                    let all = self.c.design[id].signals.iter().enumerate();
-                    all.map(|(i, s)| (s.name.clone(), i)).collect()
+                    let mut order: Vec<usize> = (0..all.len()).collect();
+                    order.sort_by(|a, b| all[*a].name.cmp(&all[*b].name));
+                    order
                 });
-                let index = by_name.get(&path[dot + 1..])?;
-                Some(SignalId::new(id, *index))
+                // Of signals with the same name, the last one.
+                let name = &path[dot + 1..];
+                let after = by_name.partition_point(|i| all[*i].name.as_str() <= name);
+                let index = *by_name.get(after.checked_sub(1)?)?;
+                (all[index].name == name).then(|| SignalId::new(id, index))
             })
             .ok_or_else(|| PyKeyError::new_err(format!("no signal '{path}' in the design")))
     }

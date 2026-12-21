@@ -334,7 +334,7 @@ fn is_truncated(raw: &Raw, width: u32) -> bool {
 fn build(raw: &Raw, width: u32, signed: bool) -> LogicVec {
     let mut value = LogicVec::fill(width, raw.pad).with_signed(signed);
     let keep = raw.len.min(u64::from(value.width));
-    words::copy(&mut value.aval, 0, &raw.aval, 0, keep);
-    words::copy(&mut value.bval, 0, &raw.bval, 0, keep);
+    words::copy(value.aval_mut(), 0, &raw.aval, 0, keep);
+    words::copy(value.bval_mut(), 0, &raw.bval, 0, keep);
     value
 }

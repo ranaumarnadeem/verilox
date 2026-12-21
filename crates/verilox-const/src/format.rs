@@ -11,8 +11,8 @@ impl LogicVec {
         let offset = u64::from(digit) * 4;
         let mask = words::low_mask(u64::from(self.width).saturating_sub(offset).min(4));
         (
-            words::window(&self.aval, offset) & mask,
-            words::window(&self.bval, offset) & mask,
+            words::window(self.aval(), offset) & mask,
+            words::window(self.bval(), offset) & mask,
             mask,
         )
     }
@@ -57,10 +57,10 @@ impl LogicVec {
         if let Some(value) = self.to_bigint() {
             return value.to_string();
         }
-        let n = self.aval.len();
+        let n = self.aval().len();
         let top = words::top_mask(self.width);
         let (mut all_x, mut all_z, mut any_x) = (true, true, false);
-        for (i, (&a, &b)) in self.aval.iter().zip(&self.bval).enumerate() {
+        for (i, (&a, &b)) in self.aval().iter().zip(self.bval()).enumerate() {
             let mask = if i + 1 == n { top } else { u64::MAX };
             let x = a & b & mask;
             let z = !a & b & mask;

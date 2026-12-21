@@ -254,7 +254,7 @@ fn build(
                 let mut idx = i;
                 let mut fp = forward_parent;
                 while let Some(offset) = fp {
-                    idx += offset;
+                    idx += offset.get() as usize;
                     fp = match events
                         .get_mut(idx)
                         .map(|e| std::mem::replace(e, Event::Tombstone))

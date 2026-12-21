@@ -4,6 +4,7 @@ mod share;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use verilox_const::LogicVec;
 use verilox_diag::{Code, Diagnostic};
@@ -147,6 +148,8 @@ pub(crate) struct Elab<'a> {
     pub(crate) opts: &'a Options,
     pub diags: Vec<Diagnostic>,
     pub instances: Instances,
+    /// Port names, one copy of each.
+    pub(crate) names: HashSet<Arc<str>>,
     pub frames: Vec<Frame>,
     pub unit: FrameId,
     packages: HashMap<String, Option<FrameId>>,
@@ -209,6 +212,15 @@ pub(crate) struct Elab<'a> {
 }
 
 impl<'a> Elab<'a> {
+    pub(crate) fn intern(&mut self, name: &str) -> Arc<str> {
+        if let Some(n) = self.names.get(name) {
+            return n.clone();
+        }
+        let n: Arc<str> = Arc::from(name);
+        self.names.insert(n.clone());
+        n
+    }
+
     pub fn new(lib: &'a Library, opts: &'a Options, share: bool) -> Elab<'a> {
         Elab {
             lib,
@@ -249,6 +261,7 @@ impl<'a> Elab<'a> {
             fn_result: None,
             loop_exits: HashMap::new(),
             loop_exit: None,
+            names: HashSet::new(),
             roots: lib
                 .units
                 .iter()
@@ -1231,7 +1244,7 @@ impl<'a> Elab<'a> {
                 ty
             }
         };
-        let sig = SignalId { inst: id, index };
+        let sig = SignalId::new(id, index);
         self.define(
             env,
             name.to_string(),

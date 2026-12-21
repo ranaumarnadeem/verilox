@@ -20,8 +20,8 @@ use crate::words;
 pub struct LogicVec {
     pub(crate) width: u32,
     pub(crate) signed: bool,
-    pub(crate) aval: Vec<u64>,
-    pub(crate) bval: Vec<u64>,
+    /// The aval words, then as many bval words.
+    words: Box<[u64]>,
 }
 
 impl LogicVec {
@@ -37,12 +37,30 @@ impl LogicVec {
         bval.resize(n, 0);
         words::mask_top(&mut aval, width);
         words::mask_top(&mut bval, width);
+        aval.append(&mut bval);
         LogicVec {
             width,
             signed,
-            aval,
-            bval,
+            words: aval.into_boxed_slice(),
         }
+    }
+
+    pub(crate) fn aval(&self) -> &[u64] {
+        &self.words[..self.words.len() / 2]
+    }
+
+    pub(crate) fn bval(&self) -> &[u64] {
+        &self.words[self.words.len() / 2..]
+    }
+
+    pub(crate) fn aval_mut(&mut self) -> &mut [u64] {
+        let n = self.words.len() / 2;
+        &mut self.words[..n]
+    }
+
+    pub(crate) fn bval_mut(&mut self) -> &mut [u64] {
+        let n = self.words.len() / 2;
+        &mut self.words[n..]
     }
 
     /// Returns an unsigned vector of `width` bits that are all `bit`, as in `'0`, `'1`, `'x`
@@ -132,7 +150,7 @@ impl LogicVec {
             return Bit::X;
         }
         let i = u64::from(index);
-        Bit::from_planes(words::bit(&self.aval, i), words::bit(&self.bval, i))
+        Bit::from_planes(words::bit(self.aval(), i), words::bit(self.bval(), i))
     }
 
     /// Sets bit `index`, counted from the least significant bit; does nothing when out of range.
@@ -142,13 +160,13 @@ impl LogicVec {
         }
         let (a, b) = bit.planes();
         let i = u64::from(index);
-        words::put(&mut self.aval, i, 1, u64::from(a));
-        words::put(&mut self.bval, i, 1, u64::from(b));
+        words::put(self.aval_mut(), i, 1, u64::from(a));
+        words::put(self.bval_mut(), i, 1, u64::from(b));
     }
 
     /// Returns true when no bit is x or z.
     pub fn is_known(&self) -> bool {
-        words::is_zero(&self.bval)
+        words::is_zero(self.bval())
     }
 
     /// Returns the truth value used by conditions and logical operators: true if any bit
@@ -162,7 +180,12 @@ impl LogicVec {
     }
 
     pub(crate) fn truth(&self) -> Bit {
-        if self.aval.iter().zip(&self.bval).any(|(a, b)| a & !b != 0) {
+        if self
+            .aval()
+            .iter()
+            .zip(self.bval())
+            .any(|(a, b)| a & !b != 0)
+        {
             Bit::One
         } else if self.is_known() {
             Bit::Zero
@@ -202,8 +225,8 @@ impl LogicVec {
         let width = width.max(1);
         let n = words::word_count(width);
         let (fa, fb) = self.fill_words();
-        let aval = (0..n).map(|i| self.ext_word(&self.aval, i, fa)).collect();
-        let bval = (0..n).map(|i| self.ext_word(&self.bval, i, fb)).collect();
+        let aval = (0..n).map(|i| self.ext_word(self.aval(), i, fa)).collect();
+        let bval = (0..n).map(|i| self.ext_word(self.bval(), i, fb)).collect();
         LogicVec::from_planes(width, self.signed, aval, bval)
     }
 
@@ -228,7 +251,7 @@ impl LogicVec {
         if !self.is_known() || self.is_negative() {
             return None;
         }
-        let (&first, rest) = self.aval.split_first()?;
+        let (&first, rest) = self.aval().split_first()?;
         words::is_zero(rest).then_some(first)
     }
 
@@ -241,8 +264,8 @@ impl LogicVec {
         }
         let negative = self.is_negative();
         let fill = words::splat(negative);
-        let first = self.ext_word(&self.aval, 0, fill) as i64;
-        let rest_fits = (1..self.aval.len()).all(|i| self.ext_word(&self.aval, i, fill) == fill);
+        let first = self.ext_word(self.aval(), 0, fill) as i64;
+        let rest_fits = (1..self.aval().len()).all(|i| self.ext_word(self.aval(), i, fill) == fill);
         (rest_fits && (first < 0) == negative).then_some(first)
     }
 
@@ -253,7 +276,7 @@ impl LogicVec {
         if !self.is_known() || self.is_negative() {
             return None;
         }
-        Some(words::to_biguint(&self.aval))
+        Some(words::to_biguint(self.aval()))
     }
 
     /// Returns the value as a [`BigInt`], reading it as signed when the vector is signed.
@@ -264,7 +287,7 @@ impl LogicVec {
             return None;
         }
         if self.is_negative() {
-            let mut magnitude = words::neg(&self.aval);
+            let mut magnitude = words::neg(self.aval());
             words::mask_top(&mut magnitude, self.width);
             Some(BigInt::from_biguint(
                 Sign::Minus,
@@ -273,7 +296,7 @@ impl LogicVec {
         } else {
             Some(BigInt::from_biguint(
                 Sign::Plus,
-                words::to_biguint(&self.aval),
+                words::to_biguint(self.aval()),
             ))
         }
     }

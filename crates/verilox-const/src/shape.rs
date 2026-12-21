@@ -8,7 +8,7 @@ impl LogicVec {
         if !self.is_known() {
             return None;
         }
-        let (&first, rest) = self.aval.split_first()?;
+        let (&first, rest) = self.aval().split_first()?;
         Some(if words::is_zero(rest) {
             first
         } else {
@@ -28,8 +28,8 @@ impl LogicVec {
         LogicVec::from_planes(
             self.width,
             self.signed,
-            words::shl(&self.aval, n),
-            words::shl(&self.bval, n),
+            words::shl(self.aval(), n),
+            words::shl(self.bval(), n),
         )
     }
 
@@ -60,7 +60,7 @@ impl LogicVec {
             (0, 0)
         };
         if n >= u64::from(self.width) {
-            let count = self.aval.len();
+            let count = self.aval().len();
             return LogicVec::from_planes(
                 self.width,
                 self.signed,
@@ -78,8 +78,8 @@ impl LogicVec {
         LogicVec::from_planes(
             self.width,
             self.signed,
-            shift(&self.aval, fa),
-            shift(&self.bval, fb),
+            shift(self.aval(), fa),
+            shift(self.bval(), fb),
         )
     }
 
@@ -101,8 +101,8 @@ impl LogicVec {
         let mut offset = 0u64;
         for part in parts.iter().rev() {
             let len = u64::from(part.width);
-            words::copy(&mut aval, offset, &part.aval, 0, len);
-            words::copy(&mut bval, offset, &part.bval, 0, len);
+            words::copy(&mut aval, offset, part.aval(), 0, len);
+            words::copy(&mut bval, offset, part.bval(), 0, len);
             offset += len;
         }
         Some(LogicVec::from_planes(width, false, aval, bval))
@@ -121,8 +121,8 @@ impl LogicVec {
         let mut aval = vec![0; n];
         let mut bval = vec![0; n];
         for k in 0..u64::from(count) {
-            words::copy(&mut aval, k * len, &self.aval, 0, len);
-            words::copy(&mut bval, k * len, &self.bval, 0, len);
+            words::copy(&mut aval, k * len, self.aval(), 0, len);
+            words::copy(&mut bval, k * len, self.bval(), 0, len);
         }
         Some(LogicVec::from_planes(width, false, aval, bval))
     }
@@ -149,8 +149,8 @@ impl LogicVec {
         ) else {
             return out;
         };
-        words::copy(&mut out.aval, dst, &self.aval, src, len);
-        words::copy(&mut out.bval, dst, &self.bval, src, len);
+        words::copy(out.aval_mut(), dst, self.aval(), src, len);
+        words::copy(out.bval_mut(), dst, self.bval(), src, len);
         out
     }
 
@@ -175,10 +175,10 @@ impl LogicVec {
                 let a = a.extended(width);
                 let b = b.extended(width);
                 let (aval, bval) = a
-                    .aval
+                    .aval()
                     .iter()
-                    .zip(&a.bval)
-                    .zip(b.aval.iter().zip(&b.bval))
+                    .zip(a.bval())
+                    .zip(b.aval().iter().zip(b.bval()))
                     .map(|((&a1, &b1), (&a2, &b2))| {
                         let unknown = b1 | b2 | (a1 ^ a2);
                         (a1 | unknown, unknown)

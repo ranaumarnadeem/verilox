@@ -4,6 +4,8 @@ mod items;
 mod stmt;
 mod types;
 
+use std::num::NonZeroU32;
+
 use verilox_diag::{Code, Diagnostic};
 use verilox_span::{SourceDb, Span};
 
@@ -12,10 +14,11 @@ use crate::preprocess::{ExpansionId, Preprocessed};
 
 pub(crate) use items::source_file;
 
+/// Kept to eight bytes: a large file has one event per token and node.
 pub(crate) enum Event {
     Start {
         kind: SyntaxKind,
-        forward_parent: Option<usize>,
+        forward_parent: Option<NonZeroU32>,
     },
     Finish,
     Token,
@@ -92,7 +95,9 @@ impl CompletedMarker {
     pub(crate) fn precede(self, p: &mut Parser) -> Marker {
         let m = p.start();
         if let Some(Event::Start { forward_parent, .. }) = p.events.get_mut(self.pos) {
-            *forward_parent = Some(m.pos - self.pos);
+            *forward_parent = u32::try_from(m.pos - self.pos)
+                .ok()
+                .and_then(NonZeroU32::new);
         }
         m
     }
@@ -617,3 +622,5 @@ pub(crate) fn user_type_then_name(p: &Parser) -> bool {
     let i = skip_dims(p, i);
     is_name_kind(p.nth(i))
 }
+
+const _: () = assert!(std::mem::size_of::<Event>() == 8);

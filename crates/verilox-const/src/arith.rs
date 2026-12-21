@@ -16,7 +16,7 @@ impl LogicVec {
         let a = self.extended(width);
         let b = other.extended(width);
         if a.is_known() && b.is_known() {
-            if let Some(aval) = op(&a.aval, &b.aval, width, signed) {
+            if let Some(aval) = op(a.aval(), b.aval(), width, signed) {
                 return LogicVec::from_planes(width, signed, aval, Vec::new());
             }
         }
@@ -63,7 +63,7 @@ impl LogicVec {
         if !self.is_known() {
             return LogicVec::xs(self.width).with_signed(self.signed);
         }
-        LogicVec::from_planes(self.width, self.signed, words::neg(&self.aval), Vec::new())
+        LogicVec::from_planes(self.width, self.signed, words::neg(self.aval()), Vec::new())
     }
 
     /// Returns `self ** exponent` (LRM 11.4.3) with the width and signedness of `self`.
@@ -86,19 +86,19 @@ impl LogicVec {
                 } else {
                     one
                 }
-            } else if self.aval == one.aval {
+            } else if self.aval() == one.aval() {
                 one
-            } else if words::is_zero(&self.aval) {
+            } else if words::is_zero(self.aval()) {
                 LogicVec::xs(width).with_signed(signed)
             } else {
                 LogicVec::zeros(width).with_signed(signed)
             };
         }
-        let exp_bits = words::bit_len(&exponent.aval);
-        let mut result = one.aval;
-        let mut base = self.aval.clone();
+        let exp_bits = words::bit_len(exponent.aval());
+        let mut result = one.aval().to_vec();
+        let mut base = self.aval().to_vec();
         for i in 0..exp_bits {
-            if words::bit(&exponent.aval, i) {
+            if words::bit(exponent.aval(), i) {
                 result = words::mul(&result, &base);
             }
             if i + 1 == exp_bits {

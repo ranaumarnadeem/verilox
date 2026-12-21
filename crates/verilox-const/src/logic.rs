@@ -22,10 +22,10 @@ impl LogicVec {
         let a = self.extended(width);
         let b = other.extended(width);
         let (aval, bval) = a
-            .aval
+            .aval()
             .iter()
-            .zip(&a.bval)
-            .zip(b.aval.iter().zip(&b.bval))
+            .zip(a.bval())
+            .zip(b.aval().iter().zip(b.bval()))
             .map(|((&a1, &b1), (&a2, &b2))| op(a1, b1, a2, b2))
             .unzip();
         LogicVec::from_planes(width, signed, aval, bval)
@@ -66,25 +66,25 @@ impl LogicVec {
     /// Returns the bitwise negation `~self` (LRM 11.4.8) with the same width and signedness.
     pub fn not(&self) -> LogicVec {
         let aval = self
-            .aval
+            .aval()
             .iter()
-            .zip(&self.bval)
+            .zip(self.bval())
             .map(|(&a, &b)| !a | b)
             .collect();
-        LogicVec::from_planes(self.width, self.signed, aval, self.bval.clone())
+        LogicVec::from_planes(self.width, self.signed, aval, self.bval().to_vec())
     }
 
     fn valid_masks(&self) -> impl Iterator<Item = u64> {
-        let n = self.aval.len();
+        let n = self.aval().len();
         let top = words::top_mask(self.width);
         (0..n).map(move |i| if i + 1 == n { top } else { u64::MAX })
     }
 
     fn reduce_and_bit(&self) -> Bit {
         let any_zero = self
-            .aval
+            .aval()
             .iter()
-            .zip(&self.bval)
+            .zip(self.bval())
             .zip(self.valid_masks())
             .any(|((&a, &b), m)| !a & !b & m != 0);
         if any_zero {
@@ -100,7 +100,7 @@ impl LogicVec {
         if !self.is_known() {
             return Bit::X;
         }
-        let ones: u32 = self.aval.iter().map(|w| w.count_ones()).sum();
+        let ones: u32 = self.aval().iter().map(|w| w.count_ones()).sum();
         Bit::from(ones % 2 == 1)
     }
 
@@ -176,7 +176,7 @@ impl LogicVec {
                 });
             }
         }
-        Some(a.aval.iter().rev().cmp(b.aval.iter().rev()))
+        Some(a.aval().iter().rev().cmp(b.aval().iter().rev()))
     }
 
     fn relation(&self, other: &LogicVec, test: impl Fn(Ordering) -> bool) -> LogicVec {
@@ -215,7 +215,12 @@ impl LogicVec {
         let a = self.extended(width);
         let b = other.extended(width);
         let mut unknown = false;
-        for ((&a1, &b1), (&a2, &b2)) in a.aval.iter().zip(&a.bval).zip(b.aval.iter().zip(&b.bval)) {
+        for ((&a1, &b1), (&a2, &b2)) in a
+            .aval()
+            .iter()
+            .zip(a.bval())
+            .zip(b.aval().iter().zip(b.bval()))
+        {
             if (a1 ^ a2) & !(b1 | b2) != 0 {
                 return Bit::Zero;
             }
@@ -244,7 +249,7 @@ impl LogicVec {
         let width = self.width.max(other.width);
         let a = self.extended(width);
         let b = other.extended(width);
-        a.aval == b.aval && a.bval == b.bval
+        a.aval() == b.aval() && a.bval() == b.bval()
     }
 
     /// Returns the 1-bit case equality `self === other` (LRM 11.4.5): 1 when every bit
@@ -263,7 +268,12 @@ impl LogicVec {
         let a = self.extended(width);
         let b = other.extended(width);
         let mut unknown = false;
-        for ((&a1, &b1), (&a2, &b2)) in a.aval.iter().zip(&a.bval).zip(b.aval.iter().zip(&b.bval)) {
+        for ((&a1, &b1), (&a2, &b2)) in a
+            .aval()
+            .iter()
+            .zip(a.bval())
+            .zip(b.aval().iter().zip(b.bval()))
+        {
             // LRM 11.4.6: x and z bits of the right operand match anything.
             let care = !b2;
             if care & !b1 & (a1 ^ a2) != 0 {

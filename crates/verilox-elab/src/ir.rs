@@ -2,6 +2,8 @@
 //! Elaborated IR: processes, statements and expressions with resolved
 //! references, constant selects folded to bit ranges
 
+use std::sync::Arc;
+
 use verilox_const::LogicVec;
 use verilox_span::Span;
 
@@ -12,7 +14,7 @@ use crate::InstanceId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SignalId {
     pub(crate) inst: InstanceId,
-    pub(crate) index: usize,
+    pub(crate) index: u32,
 }
 
 impl SignalId {
@@ -20,7 +22,7 @@ impl SignalId {
     pub fn new(instance: InstanceId, index: usize) -> SignalId {
         SignalId {
             inst: instance,
-            index,
+            index: u32::try_from(index).unwrap_or(u32::MAX),
         }
     }
 
@@ -31,7 +33,7 @@ impl SignalId {
 
     /// Index in the instance's signals.
     pub fn index(self) -> usize {
-        self.index
+        self.index as usize
     }
 }
 
@@ -603,7 +605,7 @@ impl Process {
 #[non_exhaustive]
 pub struct Connection {
     /// Port name; the position for unnamed black-box connections.
-    pub port: String,
+    pub port: Arc<str>,
     /// Connected expression; `None` when left open.
     pub expr: Option<Expr>,
     /// The connection, or the instantiation when it has none for the port.

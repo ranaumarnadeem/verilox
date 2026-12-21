@@ -122,7 +122,7 @@ fn input_source(design: &Design, reader: InstanceId, sig: SignalId) -> Option<So
         if !input {
             break;
         }
-        let conn = inst.connections.iter().find(|c| c.port == s.name)?;
+        let conn = inst.connections.iter().find(|c| *c.port == *s.name)?;
         let e = conn.expr.as_ref()?;
         let whole = match e.kind {
             ExprKind::Signal { signal, lsb: 0, .. } => {
@@ -1098,7 +1098,7 @@ impl<'a> Module<'a> {
         let c = &self.design[child];
         for conn in &c.connections {
             let Some(e) = &conn.expr else { continue };
-            let k = c.signals.iter().position(|s| s.name == conn.port);
+            let k = c.signals.iter().position(|s| *s.name == *conn.port);
             let wire = k.and_then(|k| self.foreign.get(&SignalId::new(child, k)).copied());
             let input = c
                 .port(&conn.port)
@@ -3086,14 +3086,14 @@ impl<'a> Module<'a> {
         }
         for conn in &c.connections {
             let Some(e) = &conn.expr else { continue };
-            let port = c.ports.iter().find(|p| p.name == conn.port);
+            let port = c.ports.iter().find(|p| *p.name == *conn.port);
             if port.is_some_and(|p| p.direction == Direction::Interface) {
                 continue;
             }
             let width = c
                 .signals
                 .iter()
-                .find(|s| s.name == conn.port)
+                .find(|s| *s.name == *conn.port)
                 .map_or(e.width, total_width);
             let output =
                 port.is_some_and(|p| matches!(p.direction, Direction::Out | Direction::InOut));
