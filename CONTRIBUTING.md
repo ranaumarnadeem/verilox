@@ -7,9 +7,54 @@ in [tests/fixtures/README.md](tests/fixtures/README.md). Everyone taking part
 follows the [code of conduct](CODE_OF_CONDUCT.md). Commits need no
 `Signed-off-by` line.
 
+## Finding something to work on
+
+Issues labeled
+[`help wanted`](https://github.com/ranaumarnadeem/verilox/labels/help%20wanted)
+are open to anyone; those also labeled `good first issue` need no knowledge
+of the parser or elaborator. Most of them build on the public API (the
+`verilox` crate, the Python package or the JSON output) rather than change
+the core.
+
+- Comment on the issue before you start, so two people do not do the same
+  work, and say how you plan to do it. For anything larger than a small fix,
+  wait for a reply: the design is easier to change in the issue than in a
+  finished pull request.
+- If verilox gets a design wrong, an issue with the smallest input that
+  shows it is a welcome contribution on its own. Include the command or
+  script, what you expected and what you got.
+- Changes to the parser, elaborator and dataflow analysis need a
+  maintainer's agreement in an issue first.
+
+## Building on the public API
+
+Tools that use verilox, such as viewers, linters, exporters and reports,
+build on the public API described in [Stability](docs/src/stability.md) and
+must not reach into items hidden from the documentation.
+
+- If the API lacks something your tool needs, open an issue that names
+  the missing information and why you need it, instead of working around it.
+  Such requests shape the API.
+- A new crate in this repository depends only on crates earlier in the
+  dependency order (see Code rules) and nothing in the core depends on it.
+- New public API starts as an experimental surface, documented as outside
+  the stability promise, until it has been used for a release or two.
+- A tool with its own release cycle, or in another language such as a web
+  viewer, may live in its own repository and depend on a released version
+  of verilox. Link it from the issue so it can be listed in the docs.
+
+## Pull requests
+
+- Work on a branch of your fork and open the pull request against `main`.
+- One topic per pull request. Small pull requests are reviewed faster.
+- Describe what changed and why, link the issue, and explain every changed
+  snapshot.
+- CI must pass. A reviewer may ask for changes; push them as new commits.
+
 ## Development setup
 
-Development happens in WSL (Ubuntu). Run all build and test commands there.
+Build and test on Linux or macOS; on Windows use WSL (Ubuntu), because the
+scripts are written for a POSIX shell.
 
 ```sh
 sudo apt-get install -y build-essential git python3 python3-venv
