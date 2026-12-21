@@ -553,6 +553,30 @@ pub(crate) fn skip_dims(p: &Parser, mut i: usize) -> usize {
     i
 }
 
+/// Index after the balanced `open ... close` group starting at `i`, or `i`
+/// when none starts there.
+pub(crate) fn skip_group(p: &Parser, mut i: usize, open: SyntaxKind, close: SyntaxKind) -> usize {
+    if p.nth(i) != open {
+        return i;
+    }
+    let mut depth = 0usize;
+    loop {
+        let k = p.nth(i);
+        if k == Eof {
+            return i;
+        }
+        i += 1;
+        if k == open {
+            depth += 1;
+        } else if k == close {
+            depth -= 1;
+            if depth == 0 {
+                return i;
+            }
+        }
+    }
+}
+
 /// Index after a possibly scoped type name `a::b` starting at `i`.
 pub(crate) fn skip_type_name(p: &Parser, mut i: usize) -> usize {
     if !is_name_kind(p.nth(i)) {

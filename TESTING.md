@@ -371,6 +371,10 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-129 | `parse/param_named_type_dims` | 6.20.1, 7.4.1 | 1 | a parameter of a named type with packed dimensions, next to one with unpacked dimensions |
 | PA-130 | `parse/let_declaration` | 11.12 | 1 | let declarations with typed, untyped and default formals, and without formals |
 | PA-131 | `parse/array_method_keywords` | 7.12 | 1 | array methods named by keywords, methods without parentheses and with clauses |
+| PA-132 | `parse/verif_skip_out_of_block` | VLX-VERIF-SKIP | 1 | a method and a constraint defined outside their class skipped; W-VERIF-SKIP |
+| PA-133 | `parse/verif_skip_random_statements` | VLX-VERIF-SKIP | 1 | randcase and randsequence skipped as statements; W-VERIF-SKIP |
+| PA-134 | `parse/verif_skip_inline_constraint` | VLX-VERIF-SKIP | 1 | inline constraints of randomize calls skipped; W-VERIF-SKIP |
+| PA-135 | `parse/verif_skip_class_handles` | VLX-VERIF-SKIP | 1 | specialized class handles, typed constructors and shallow copies parse |
 
 ### 8.4 Elaboration
 

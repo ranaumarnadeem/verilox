@@ -1965,7 +1965,15 @@ impl Pp<'_> {
             }
         }
         dirs.extend(self.options.include_dirs.iter().cloned());
-        let Some(path) = dirs.iter().map(|d| d.join(&name)).find(|p| p.is_file()) else {
+        let candidates: Vec<PathBuf> = if Path::new(&name).is_absolute() {
+            vec![PathBuf::from(&name)]
+        } else {
+            dirs.iter().map(|d| d.join(&name)).collect()
+        };
+        let found = candidates
+            .into_iter()
+            .find(|p| p.metadata().is_ok_and(|m| !m.is_dir()));
+        let Some(path) = found else {
             let searched: Vec<String> = dirs
                 .iter()
                 .map(|d| {
@@ -2368,6 +2376,19 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert!(pp.diagnostics.is_empty(), "{:?}", pp.diagnostics);
         assert_eq!(pp.expanded_text(&db), "module m; endmodule\n");
+    }
+
+    #[test]
+    fn absolute_include_needs_no_search_directory() {
+        let dir = std::env::temp_dir().join(format!("verilox-abs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("w.vh");
+        std::fs::write(&path, "wire w;\n").unwrap();
+        let name = path.display().to_string().replace('\\', "/");
+        let (db, pp) = run(&format!("`include \"{name}\"\nx\n"), &[]);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(pp.diagnostics.is_empty(), "{:?}", pp.diagnostics);
+        assert_eq!(pp.expanded_text(&db), "wire w;\nx\n");
     }
 
     #[test]

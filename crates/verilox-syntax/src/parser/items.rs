@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::expr::{arg_list, attributes, expect_expr, postfix};
 use super::stmt::{
-    block_items, delay_control, is_assertion, skip_assertion, skip_to_semi, statement, step,
+    block_items, delay_control, is_assertion, skip_assertion, skip_balanced, skip_to_semi,
+    statement, step,
 };
 use super::types::{
     at_strength, at_user_type_decl, data_type, data_type_or_implicit, declarators, is_direction,
     is_net_type, is_type_keyword, strength, unpacked_dims,
 };
-use super::{at_name, end_label, is_name_kind, name, skip_dims, Nest, Parser, END_KEYWORDS};
+use super::{
+    at_name, end_label, is_name_kind, name, skip_dims, skip_group, Nest, Parser, END_KEYWORDS,
+};
 use crate::kind::SyntaxKind::{self, *};
 
 const ITEM_SYNC: &[SyntaxKind] = &[
@@ -234,8 +237,17 @@ pub(crate) fn module_item(p: &mut Parser) {
         KwIf => if_generate(p),
         KwCase => case_generate(p),
         KwBegin => generate_block(p),
+        KwFunction | KwTask if out_of_block_method(p) => {
+            let end = if k == KwFunction {
+                KwEndfunction
+            } else {
+                KwEndtask
+            };
+            skip_region(p, k, end, "class method");
+        }
         KwFunction => function_decl(p),
         KwTask => task_decl(p),
+        KwConstraint => skip_constraint(p),
         KwDefparam => defparam(p),
         KwModport => modport(p),
         KwTimeunit | KwTimeprecision => {
@@ -311,6 +323,8 @@ fn postfix_expr_or_error(p: &mut Parser) -> bool {
 /// with a user-defined type.
 fn ident_item(p: &mut Parser) {
     match p.nth(1) {
+        Hash if class_scope(p) => skip_statement(p, "class scope declaration"),
+        Hash if class_variable(p) => data_decl(p),
         Hash => instantiation(p),
         Ident | EscapedIdent => {
             let after = skip_dims(p, 2);
@@ -1039,9 +1053,58 @@ fn primitive(p: &mut Parser) {
     m.complete(p, PrimitiveDecl);
 }
 
+/// LRM 8.24: `function C::f(...)` defines a method of class `C` outside it.
+fn out_of_block_method(p: &Parser) -> bool {
+    let mut i = 1;
+    while i < 64 {
+        match p.nth(i) {
+            Hash => i = skip_group(p, i + 1, LParen, RParen),
+            LBracket => i = skip_dims(p, i),
+            ColonColon
+                if matches!(p.nth(i + 1), Ident | EscapedIdent | KwNew)
+                    && matches!(p.nth(i + 2), LParen | Semi) =>
+            {
+                return true
+            }
+            LParen | Semi | Eof => return false,
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// `C #(...) x;`: an instance always has a port list, so this declares a
+/// variable of a parameterized class.
+fn class_variable(p: &Parser) -> bool {
+    let i = skip_group(p, 2, LParen, RParen);
+    p.nth(2) == LParen
+        && is_name_kind(p.nth(i))
+        && matches!(p.nth(skip_dims(p, i + 1)), Semi | Comma | Eq)
+}
+
+/// `C #(...)::t x;` names a type inside a class specialization.
+fn class_scope(p: &Parser) -> bool {
+    p.nth(2) == LParen && p.nth(skip_group(p, 2, LParen, RParen)) == ColonColon
+}
+
+/// LRM 18.5.1: a constraint of a class declared outside it.
+fn skip_constraint(p: &mut Parser) {
+    let m = p.start();
+    p.verif_skip("constraint declaration");
+    while !p.at(Eof) && !p.at(LBrace) && !p.at(Semi) {
+        p.bump();
+    }
+    if p.at(LBrace) {
+        skip_balanced(p, LBrace, RBrace);
+    } else {
+        p.eat(Semi);
+    }
+    m.complete(p, VerifSkip);
+}
+
 /// Skips from `begin` to its matching `end`, counting nested pairs, and
 /// warns that the construct was skipped.
-fn skip_region(p: &mut Parser, begin: SyntaxKind, end: SyntaxKind, what: &str) {
+pub(crate) fn skip_region(p: &mut Parser, begin: SyntaxKind, end: SyntaxKind, what: &str) {
     let m = p.start();
     while p.at_any(&[KwVirtual, KwInterface, KwDefault, KwGlobal]) && !p.at(begin) {
         p.bump();

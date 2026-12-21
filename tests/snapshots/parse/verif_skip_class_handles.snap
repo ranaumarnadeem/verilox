@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "class handles of a specialization, typed constructors and shallow copies parse in a module"
+input_file: tests/fixtures/parse/verif_skip_class_handles.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 6:1 skipped class declaration
+W-VERIF-SKIP 10:1 skipped class declaration
+N-NONSYNTH 20:3 initial block is kept but ignored by analysis
+== output ==
+SourceFile
+  VerifSkip `class item; int v; endclass`
+  VerifSkip
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    DataDecl `item i, j;`
+      DataType `item`
+        TypeName `item`
+      Declarator `i`
+        Name `i`
+      Declarator `j`
+        Name `j`
+    DataDecl `box #(4) b4;`
+      DataType `box #(4)`
+        TypeName `box #(4)`
+          ParamValueAssign `#(4)`
+            ArgList `(4)`
+              OrderedArg `4`
+                LiteralExpr `4`
+      Declarator `b4`
+        Name `b4`
+    InitialConstruct
+      SeqBlock
+        AssignStmt `i = item::new;`
+          NameExpr `i`
+          NameExpr `item::new`
+            ScopedName `item::new`
+        AssignStmt `b4 = box#(.W(4))::new(3);`
+          NameExpr `b4`
+          CallExpr `box#(.W(4))::new(3)`
+            NameExpr `box#(.W(4))::new`
+              ScopedName `box#(.W(4))::new`
+            ArgList `(3)`
+              OrderedArg `3`
+                LiteralExpr `3`
+        AssignStmt `j = new i;`
+          NameExpr `j`
+          NewExpr `new i`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

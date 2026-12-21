@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a method and a constraint defined outside their class are skipped like the class
+input_file: tests/fixtures/parse/verif_skip_out_of_block.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 6:1 skipped class declaration
+W-VERIF-SKIP 13:1 skipped class method
+W-VERIF-SKIP 17:1 skipped constraint declaration
+== output ==
+SourceFile
+  VerifSkip
+  VerifSkip `function void txn::bump(int n); count += n; endfunction`
+  VerifSkip `constraint txn::c_small { data < 8'd16; }`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

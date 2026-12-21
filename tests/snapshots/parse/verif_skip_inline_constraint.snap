@@ -1,0 +1,68 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: inline constraints after randomize calls are skipped inside the expression
+input_file: tests/fixtures/parse/verif_skip_inline_constraint.sv
+---
+== diagnostics ==
+W-VERIF-SKIP 6:1 skipped class declaration
+N-NONSYNTH 13:3 initial block is kept but ignored by analysis
+W-VERIF-SKIP 15:24 skipped inline constraint
+W-VERIF-SKIP 16:24 skipped inline constraint
+W-VERIF-SKIP 17:30 skipped inline constraint
+== output ==
+SourceFile
+  VerifSkip `class txn; rand int data; endclass`
+  ModuleDecl
+    Name `m`
+    PortList `(input logic a, output logic y)`
+      AnsiPort `input logic a`
+        DataType `logic`
+        Name `a`
+      AnsiPort `output logic y`
+        DataType `logic`
+        Name `y`
+    DataDecl `txn t;`
+      DataType `txn`
+        TypeName `txn`
+      Declarator `t`
+        Name `t`
+    DataDecl `int lim, ok;`
+      DataType `int`
+      Declarator `lim`
+        Name `lim`
+      Declarator `ok`
+        Name `ok`
+    InitialConstruct
+      SeqBlock
+        AssignStmt `t = new;`
+          NameExpr `t`
+          NewExpr `new`
+        AssignStmt `ok = t.randomize() with { data < lim; };`
+          NameExpr `ok`
+          CallExpr `t.randomize() with { data < lim; }`
+            MemberExpr `t.randomize`
+              NameExpr `t`
+              Name `randomize`
+            ArgList `()`
+            VerifSkip `with { data < lim; }`
+        AssignStmt `ok = t.randomize() with (data) { data > 0; };`
+          NameExpr `ok`
+          CallExpr `t.randomize() with (data) { data > 0; }`
+            MemberExpr `t.randomize`
+              NameExpr `t`
+              Name `randomize`
+            ArgList `()`
+            VerifSkip `with (data) { data > 0; }`
+        AssignStmt `ok = std::randomize(lim) with { lim < 10; };`
+          NameExpr `ok`
+          CallExpr `std::randomize(lim) with { lim < 10; }`
+            NameExpr `std::randomize`
+              ScopedName `std::randomize`
+            ArgList `(lim)`
+              OrderedArg `lim`
+                NameExpr `lim`
+            VerifSkip `with { lim < 10; }`
+    ContinuousAssign `assign y = a;`
+      AssignItem `y = a`
+        NameExpr `y`
+        NameExpr `a`

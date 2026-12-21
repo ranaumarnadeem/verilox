@@ -9,3 +9,4 @@
 - [Diagnostics](diagnostics.md)
 - [JSON output](json.md)
 - [Stability](stability.md)
+- [Conformance](conformance.md)

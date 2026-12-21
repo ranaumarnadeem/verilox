@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::expr::{attributes, expect_expr, expr, postfix, range};
-use super::items::{block_decl, is_decl_start};
+use super::items::{block_decl, is_decl_start, skip_region};
 use super::types::data_type;
 use super::{at_name, end_label, is_name_kind, name, Nest, Parser, END_KEYWORDS};
 use crate::kind::SyntaxKind::{self, *};
@@ -91,6 +91,8 @@ pub(crate) fn statement(p: &mut Parser) {
         }
         KwBegin => seq_block(p),
         KwFork => par_block(p),
+        KwRandcase => skip_randcase(p),
+        KwRandsequence => skip_region(p, KwRandsequence, KwEndsequence, "randsequence"),
         KwIf => if_stmt(p),
         KwUnique | KwUnique0 | KwPriority => match p.nth(1) {
             KwIf => if_stmt(p),
@@ -529,6 +531,28 @@ pub(crate) fn delay_control(p: &mut Parser) {
         p.error_expected("delay value");
     }
     m.complete(p, DelayControl);
+}
+
+/// LRM 18.16: `randcase` up to its `endcase`, with any case in its arms.
+fn skip_randcase(p: &mut Parser) {
+    let m = p.start();
+    p.verif_skip("randcase");
+    let mut depth = 0usize;
+    while !p.at(Eof) {
+        let k = p.current();
+        p.bump();
+        match k {
+            KwRandcase | KwCase | KwCasex | KwCasez => depth += 1,
+            KwEndcase => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    m.complete(p, VerifSkip);
 }
 
 pub(crate) fn is_assertion(k: SyntaxKind) -> bool {

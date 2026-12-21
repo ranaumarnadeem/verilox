@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+use super::stmt::skip_balanced;
 use super::types::{data_type, is_type_keyword};
-use super::{is_name_kind, CompletedMarker, Nest, Parser};
+use super::{is_name_kind, skip_group, CompletedMarker, Nest, Parser};
 use crate::kind::SyntaxKind::{self, *};
 
 const UNARY_BP: u8 = 27;
@@ -213,7 +214,12 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
                 }
                 lhs = m.complete(p, MemberExpr);
                 member = true;
-                if at_with_clause(p) {
+                if at_inline_constraint(p) {
+                    let m = lhs.precede(p);
+                    inline_constraint(p);
+                    lhs = m.complete(p, CallExpr);
+                    member = false;
+                } else if at_with_clause(p) {
                     let m = lhs.precede(p);
                     with_clause(p);
                     lhs = m.complete(p, CallExpr);
@@ -223,7 +229,9 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
             LParen if was_member => {
                 let m = lhs.precede(p);
                 arg_list(p);
-                if at_with_clause(p) {
+                if at_inline_constraint(p) {
+                    inline_constraint(p);
+                } else if at_with_clause(p) {
                     with_clause(p);
                 }
                 lhs = m.complete(p, CallExpr);
@@ -250,6 +258,20 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
 /// LRM 7.12: array methods named by a keyword.
 fn is_method_keyword(k: SyntaxKind) -> bool {
     matches!(k, KwAnd | KwOr | KwXor | KwUnique)
+}
+
+/// LRM 18.7: `with {...}` or `with (names) {...}` after `randomize`.
+fn at_inline_constraint(p: &Parser) -> bool {
+    p.at(KwWith) && p.nth(skip_group(p, 1, LParen, RParen)) == LBrace
+}
+
+fn inline_constraint(p: &mut Parser) {
+    let m = p.start();
+    p.verif_skip("inline constraint");
+    p.bump();
+    skip_balanced(p, LParen, RParen);
+    skip_balanced(p, LBrace, RBrace);
+    m.complete(p, VerifSkip);
 }
 
 fn at_with_clause(p: &Parser) -> bool {
@@ -352,7 +374,10 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
         KwNew => {
             let m = p.start();
             p.bump();
-            if p.at(LParen) {
+            // LRM 8.12: `new h` copies the object `h`.
+            if is_name_kind(p.current()) {
+                p.bump();
+            } else if p.at(LParen) {
                 arg_list(p);
             }
             m.complete(p, NewExpr)
@@ -377,12 +402,18 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
 /// A name, scoped name or call: `a`, `pkg::a`, `f(x)`, `pkg::f(x)`.
 fn name_ref(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    if p.nth(1) == ColonColon {
+    // LRM 8.25.1: `C #(...)::name` names a member of a class specialization.
+    let class_params = p.nth(1) == Hash && p.nth(skip_group(p, 2, LParen, RParen)) == ColonColon;
+    if p.nth(1) == ColonColon || class_params {
         let s = p.start();
         p.bump();
+        if class_params {
+            p.bump();
+            skip_balanced(p, LParen, RParen);
+        }
         while p.at(ColonColon) {
             p.bump();
-            if is_name_kind(p.current()) {
+            if is_name_kind(p.current()) || p.at(KwNew) {
                 p.bump();
             } else {
                 p.error_expected("identifier");
@@ -397,6 +428,9 @@ fn name_ref(p: &mut Parser) -> CompletedMarker {
     if p.at(LParen) {
         let c = done.precede(p);
         arg_list(p);
+        if at_inline_constraint(p) {
+            inline_constraint(p);
+        }
         return c.complete(p, CallExpr);
     }
     done
