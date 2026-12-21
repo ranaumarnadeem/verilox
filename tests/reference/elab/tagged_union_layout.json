@@ -1,0 +1,39 @@
+{
+  "fixture": "elab/tagged_union_layout",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "P1": "8'd85",
+        "P2": "8'd138",
+        "Q": "11'd515",
+        "R": "11'd0",
+        "W1": "6",
+        "W2": "8",
+        "W5": "11"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

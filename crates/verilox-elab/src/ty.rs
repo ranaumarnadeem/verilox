@@ -76,6 +76,9 @@ pub struct Ty {
     /// Has a queue, dynamic or associative dimension, which `unpacked`
     /// leaves out.
     pub(crate) resizable: bool,
+    /// Tag bits of a tagged union, above its members (LRM 7.3.2); 0 for
+    /// every other type.
+    pub tag_width: u32,
 }
 
 /// LRM 6.22.1: whether two types match. Typedef names do not matter, and
@@ -127,6 +130,7 @@ impl Ty {
                     | Base::Enum
             ),
             resizable: false,
+            tag_width: 0,
         }
     }
 

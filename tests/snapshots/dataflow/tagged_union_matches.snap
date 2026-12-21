@@ -1,0 +1,33 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "tagged values put the tag above the right-justified member; case matches, if matches with &&& and ?: matches test the tag and constants and bind pattern variables to member bits"
+input_file: tests/fixtures/dataflow/tagged_union_matches.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.o1, top.o2
+top.i
+  comb input
+  read by top.y, top.z, top.w
+top.o1
+  comb always_comb @13:3 <- {2'b1, 4'bxxxx, top.a}
+top.o2
+  comb always_comb @13:3 <- {2'b10, {2'b1, {2'b0, top.a}}}
+top.y
+  comb always_comb @13:3 <- ((top.i[9:8] === 2'b1) ? {4'b0, top.i[3:0]} : (((top.i[9:8] === 2'b10) && (top.i[7:6] === 2'b11)) ? {2'b0, top.i[5:0]} : (((top.i[9:8] === 2'b10) && (top.i[7:6] == 2'b1)) ? {top.i[7:6], top.i[5:0]} : 8'd255)))
+top.z
+  comb always_comb @13:3 <- (((top.i[9:8] === 2'b1) && (top.i[3:0] != 4'b0)) ? {top.i[3:0], top.i[3:0]} : 8'd0)
+top.w
+  comb always_comb @13:3 <- ((top.i[9:8] === 2'b1) ? top.i[0] : 1'b0)
+-- cones --
+fan-out of top.a: top.o1, top.o2
+fan-out of top.i: top.y, top.z, top.w
+fan-in of top.o1: top.a
+fan-in of top.o2: top.a
+fan-in of top.y: top.i
+fan-in of top.z: top.i
+fan-in of top.w: top.i

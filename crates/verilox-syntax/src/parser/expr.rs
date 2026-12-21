@@ -107,6 +107,37 @@ fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
             lhs = m.complete(p, ConditionalExpr);
             continue;
         }
+        // LRM 12.6: `e matches pattern` and `&&&` form the condition of an
+        // if statement or of a conditional operator.
+        if k == KwMatches {
+            if COND_BP < min_bp {
+                break;
+            }
+            let m = lhs.precede(p);
+            p.bump();
+            pattern(p);
+            lhs = m.complete(p, MatchesExpr);
+            continue;
+        }
+        if k == AmpAmpAmp {
+            if COND_BP < min_bp {
+                break;
+            }
+            let m = lhs.precede(p);
+            p.bump();
+            match expr_bp(p, COND_BP + 1) {
+                Some(rhs) if p.at(KwMatches) => {
+                    let r = rhs.precede(p);
+                    p.bump();
+                    pattern(p);
+                    r.complete(p, MatchesExpr);
+                }
+                Some(_) => {}
+                None => missing_expr(p),
+            }
+            lhs = m.complete(p, BinaryExpr);
+            continue;
+        }
         if matches!(k, KwInside | KwDist) {
             if 17 < min_bp {
                 break;
@@ -371,6 +402,16 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
         }
         LBrace => concat(p),
         ApostropheBrace => assignment_pattern(p),
+        // LRM 11.9: `tagged member` with an optional value.
+        KwTagged => {
+            let m = p.start();
+            p.bump();
+            super::name(p);
+            if starts_tagged_value(p.current()) && unary(p).is_none() {
+                missing_expr(p);
+            }
+            m.complete(p, TaggedExpr)
+        }
         // LRM 6.23: `type(...)` as an operand of a type comparison.
         KwType if p.nth(1) == LParen => {
             let m = p.start();
@@ -406,6 +447,91 @@ fn primary(p: &mut Parser) -> Option<CompletedMarker> {
 }
 
 /// A name, scoped name or call: `a`, `pkg::a`, `f(x)`, `pkg::f(x)`.
+fn starts_tagged_value(k: SyntaxKind) -> bool {
+    matches!(
+        k,
+        LParen
+            | LBrace
+            | ApostropheBrace
+            | KwTagged
+            | IntLiteral
+            | IntegerBase
+            | UnbasedUnsized
+            | RealLiteral
+            | StringLiteral
+            | Ident
+            | EscapedIdent
+    )
+}
+
+/// LRM 12.6: `.name`, `.*`, `tagged member [pattern]`, `'{p, ...}`,
+/// `'{member: p, ...}` or a constant expression.
+pub(crate) fn pattern(p: &mut Parser) {
+    match p.current() {
+        DotStar => {
+            let m = p.start();
+            p.bump();
+            m.complete(p, WildcardPattern);
+        }
+        Dot if p.nth(1) == Star => {
+            let m = p.start();
+            p.bump();
+            p.bump();
+            m.complete(p, WildcardPattern);
+        }
+        Dot => {
+            let m = p.start();
+            p.bump();
+            if !super::name(p) {
+                p.error_expected("pattern variable name");
+            }
+            m.complete(p, VarPattern);
+        }
+        KwTagged => {
+            let m = p.start();
+            p.bump();
+            if !super::name(p) {
+                p.error_expected("member name");
+            }
+            if matches!(p.current(), Dot | DotStar | KwTagged | ApostropheBrace)
+                || starts_tagged_value(p.current())
+            {
+                pattern(p);
+            }
+            m.complete(p, TaggedPattern);
+        }
+        ApostropheBrace => {
+            let m = p.start();
+            p.bump();
+            while !p.at_any(&[RBrace, Eof, Semi]) {
+                let before = p.position();
+                if is_name_kind(p.current()) && p.nth(1) == Colon {
+                    let item = p.start();
+                    super::name(p);
+                    p.bump();
+                    pattern(p);
+                    item.complete(p, MemberPattern);
+                } else {
+                    pattern(p);
+                }
+                if !p.eat(Comma) {
+                    break;
+                }
+                if p.position() == before {
+                    break;
+                }
+            }
+            p.expect(RBrace);
+            m.complete(p, StructPattern);
+        }
+        _ => {
+            if expr_bp(p, COND_BP + 1).is_none() {
+                missing_expr(p);
+            }
+        }
+    }
+}
+
 fn name_ref(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     // LRM 8.25.1: `C #(...)::name` names a member of a class specialization.

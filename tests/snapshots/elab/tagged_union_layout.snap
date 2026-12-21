@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "tagged union widths, with tag bits for the member count and none for one member, and constant tagged values with the tag above the right-justified member"
+input_file: tests/fixtures/elab/tagged_union_layout.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam P1 = 8'd85
+  localparam P2 = 8'd138
+  localparam Q = 11'd515
+  localparam R = 11'd0
+  localparam W2 = 8
+  localparam W5 = 11
+  localparam W1 = 6
+  port output y: int
+  var y: int width 32 signed
+-- specializations --
+top: 1

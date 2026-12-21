@@ -258,9 +258,9 @@ pub(crate) fn flatten(v: &Value) -> Option<LogicVec> {
 
 /// Whether the value of `e` can be an assignment pattern, which then takes
 /// its type from the assignment: the pattern itself, or a `?:` branch.
-fn yields_pattern(e: &SyntaxNode) -> bool {
+pub(crate) fn yields_pattern(e: &SyntaxNode) -> bool {
     match e.kind() {
-        SyntaxKind::AssignPatternExpr => true,
+        SyntaxKind::AssignPatternExpr | SyntaxKind::TaggedExpr => true,
         SyntaxKind::ParenExpr => ast::exprs(e).first().is_some_and(yields_pattern),
         SyntaxKind::ConditionalExpr => ast::exprs(e).iter().skip(1).any(yields_pattern),
         _ => false,
@@ -809,7 +809,7 @@ pub(crate) fn is_dollar(e: &SyntaxNode) -> bool {
         && ast::first_token(e).is_some_and(|t| t.kind() == SyntaxKind::Dollar)
 }
 
-fn qualifier(node: &SyntaxNode) -> Qualifier {
+pub(crate) fn qualifier(node: &SyntaxNode) -> Qualifier {
     if ast::has_token(node, SyntaxKind::KwUnique) {
         Qualifier::Unique
     } else if ast::has_token(node, SyntaxKind::KwUnique0) {
@@ -829,7 +829,7 @@ impl Elab<'_> {
         }
     }
 
-    fn span_or(&self, n: &SyntaxNode, dflt: Span) -> Span {
+    pub(crate) fn span_or(&self, n: &SyntaxNode, dflt: Span) -> Span {
         self.span_of(n).unwrap_or(dflt)
     }
 
@@ -837,7 +837,7 @@ impl Elab<'_> {
         self.span_of(n).unwrap_or_else(|| self.own_span(cur))
     }
 
-    fn opaque(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Expr {
+    pub(crate) fn opaque(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Expr {
         fn operands(n: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
             for c in n.children() {
                 match c.kind() {
@@ -1047,6 +1047,12 @@ impl Elab<'_> {
                 }
                 _ => self.opaque(env, e, dflt),
             },
+            ConditionalExpr if sub.first().is_some_and(crate::pattern::has_matches) => {
+                match self.lower_cond_matches(env, e, dflt) {
+                    Some(x) => x,
+                    None => self.opaque(env, e, dflt),
+                }
+            }
             ConditionalExpr => match (sub.first(), sub.get(1), sub.get(2)) {
                 (Some(c), Some(a), Some(b)) => {
                     let c = self.lower_expr(env, c, dflt);
@@ -1330,6 +1336,11 @@ impl Elab<'_> {
 
     fn target(&mut self, env: &Env, e: &SyntaxNode, dflt: Span) -> Option<Target> {
         use SyntaxKind::*;
+        if let Some(ItemUse::Elem(a)) = crate::scope::item_use(env, e) {
+            if let Some(place) = a.expr {
+                return Some(Target::Run { place, ty: a.ty });
+            }
+        }
         match e.kind() {
             NameExpr => match self.resolve(env, e) {
                 Some(Res::Signal { ty, id, .. }) => {
@@ -1976,6 +1987,7 @@ impl Elab<'_> {
     pub(crate) fn lower_to(&mut self, env: &Env, x: &SyntaxNode, ty: &Ty, dflt: Span) -> Expr {
         let width = total_width(ty).max(1);
         match x.kind() {
+            SyntaxKind::TaggedExpr => return self.lower_tagged(env, x, ty, dflt),
             SyntaxKind::AssignPatternExpr => {
                 return match self.lower_typed_pattern(env, x, ty, dflt) {
                     Some(e) => e,
@@ -2747,6 +2759,9 @@ impl Elab<'_> {
                     .filter(|c| !ast::is_expr(c.kind()) && c.kind() != Attribute)
                     .collect();
                 let Some(cond) = cond else { return Stmt::Null };
+                if let Some(stmt) = self.lower_if_matches(env, s, &cond, span) {
+                    return stmt;
+                }
                 if let Some(taken) = self.decided(env, &cond) {
                     let taken = branches.get(usize::from(!taken));
                     return taken.map_or(Stmt::Null, |b| self.lower_stmt(env, b, span));
@@ -2775,6 +2790,9 @@ impl Elab<'_> {
                 };
                 if selector.kind() == TypeRefExpr {
                     return self.lower_type_case(env, s, &selector, span);
+                }
+                if ast::has_token(s, KwMatches) {
+                    return self.lower_case_matches(env, s, span);
                 }
                 let labels = ast::children(s, CaseItem).flat_map(|i| ast::exprs(&i));
                 let operands: Vec<SyntaxNode> =

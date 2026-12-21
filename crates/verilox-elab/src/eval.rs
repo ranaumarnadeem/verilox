@@ -408,6 +408,9 @@ impl Elab<'_> {
         if e.kind() == SyntaxKind::AssignPatternExpr {
             return self.eval_pattern(env, e, ty);
         }
+        if e.kind() == SyntaxKind::TaggedExpr {
+            return self.eval_tagged(env, e, ty);
+        }
         if !ty.unpacked.is_empty() || ty.is_real() || ty.is_string() || !ty.is_integral() {
             return crate::elab::convert(self.eval_self(env, e), ty);
         }
@@ -2296,7 +2299,16 @@ impl Elab<'_> {
             offset
         };
         let base = if union { Base::Union } else { Base::Struct };
+        // LRM 7.3.2: the tag holds the index of any member.
+        let tag_width = if union && ast::has_token(st, SyntaxKind::KwTagged) {
+            u32::try_from(members.len().saturating_sub(1))
+                .map_or(32, |n| u32::BITS - n.leading_zeros())
+        } else {
+            0
+        };
+        let width = width.saturating_add(tag_width);
         let mut t = Ty::simple(base, width, ast::has_token(st, SyntaxKind::KwSigned));
+        t.tag_width = tag_width;
         t.four_state = members.iter().any(|m| m.ty.four_state);
         t.members = members;
         t

@@ -98,6 +98,8 @@ pub fn is_expr(kind: SyntaxKind) -> bool {
             | AssignPatternExpr
             | CastExpr
             | TypeRefExpr
+            | TaggedExpr
+            | MatchesExpr
             | NewExpr
             | IncDecExpr
             | AssignExpr

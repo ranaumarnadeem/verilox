@@ -1,0 +1,198 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "RTLIL of a 2-state tagged union: tagged values as concatenations with zero padding, case matches, if matches and ?: matches as compares of the tag and member bits"
+input_file: tests/fixtures/codegen/rtlil_tagged_matches.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 \a
+  wire width 10 input 2 \i
+  wire width 10 output 3 \o1
+  wire width 10 output 4 \o2
+  wire width 8 output 5 \y
+  wire width 8 output 6 \z
+  wire output 7 \w
+  wire $eqx$1_Y
+  wire width 8 $2\y
+  wire $eqx$3_Y
+  wire $eqx$4_Y
+  wire $logic_and$5_Y
+  wire width 8 $6\y
+  wire $eqx$7_Y
+  wire $eq$8_Y
+  wire $logic_and$9_Y
+  wire width 8 $10\y
+  wire $eqx$11_Y
+  wire $ne$12_Y
+  wire $logic_and$13_Y
+  wire width 8 $14\z
+  wire $eqx$15_Y
+  wire $mux$16_Y
+  wire width 10 $0\o1
+  wire width 10 $0\o2
+  wire width 8 $0\y
+  wire width 8 $0\z
+  wire $0\w
+  cell $eqx $eqx$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i [9:8]
+    connect \B 1'1
+    connect \Y $eqx$1_Y
+  end
+  cell $eqx $eqx$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \i [9:8]
+    connect \B 2'10
+    connect \Y $eqx$3_Y
+  end
+  cell $eqx $eqx$4
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \i [7:6]
+    connect \B 2'11
+    connect \Y $eqx$4_Y
+  end
+  cell $logic_and $logic_and$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eqx$3_Y
+    connect \B $eqx$4_Y
+    connect \Y $logic_and$5_Y
+  end
+  cell $eqx $eqx$7
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 1
+    connect \A \i [9:8]
+    connect \B 2'10
+    connect \Y $eqx$7_Y
+  end
+  cell $eq $eq$8
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i [7:6]
+    connect \B 1'1
+    connect \Y $eq$8_Y
+  end
+  cell $logic_and $logic_and$9
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eqx$7_Y
+    connect \B $eq$8_Y
+    connect \Y $logic_and$9_Y
+  end
+  cell $eqx $eqx$11
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i [9:8]
+    connect \B 1'1
+    connect \Y $eqx$11_Y
+  end
+  cell $ne $ne$12
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 4
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i [3:0]
+    connect \B 1'0
+    connect \Y $ne$12_Y
+  end
+  cell $logic_and $logic_and$13
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A $eqx$11_Y
+    connect \B $ne$12_Y
+    connect \Y $logic_and$13_Y
+  end
+  cell $eqx $eqx$15
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \i [9:8]
+    connect \B 1'1
+    connect \Y $eqx$15_Y
+  end
+  cell $mux $mux$16
+    parameter \WIDTH 1
+    connect \A 1'0
+    connect \B \i [0]
+    connect \S $eqx$15_Y
+    connect \Y $mux$16_Y
+  end
+  process $proc$17
+    assign $2\y \y
+    assign $14\z \z
+    assign $0\o1 { 6'010000 \a }
+    assign $0\o2 { 6'100100 \a }
+    assign $0\y $2\y
+    assign $0\z $14\z
+    assign $0\w $mux$16_Y
+    switch $eqx$1_Y
+      case 1'1
+        assign $2\y { 4'0000 \i [3:0] }
+      case 
+        assign $6\y \y
+        assign $2\y $6\y
+        switch $logic_and$5_Y
+          case 1'1
+            assign $6\y { 2'00 \i [5:0] }
+          case 
+            assign $10\y \y
+            assign $6\y $10\y
+            switch $logic_and$9_Y
+              case 1'1
+                assign $10\y \i [7:0]
+              case 
+                assign $10\y 8'11111111
+            end
+        end
+    end
+    switch $logic_and$13_Y
+      case 1'1
+        assign $14\z { \i [3:0] \i [3:0] }
+      case 
+        assign $14\z 8'00000000
+    end
+    sync always
+      update \o1 $0\o1
+      update \o2 $0\o2
+      update \y $0\y
+      update \z $0\z
+      update \w $0\w
+  end
+end

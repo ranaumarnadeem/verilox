@@ -34,6 +34,15 @@ pub(crate) enum Res {
     Opaque,
 }
 
+/// A scope holding pattern variables.
+fn push_names(env: &mut Env, names: Vec<(String, Ty)>) {
+    let mut frame = Frame::default();
+    for (n, ty) in names {
+        frame.names.insert(n, Sym::Signal { ty, id: None });
+    }
+    env.locals.push(frame);
+}
+
 fn res_of(sym: Sym) -> Res {
     match sym {
         Sym::Const { .. } => Res::Const,
@@ -545,6 +554,19 @@ impl Elab<'_> {
         if crate::scope::item_use(env, e).is_some() {
             return true;
         }
+        if e.kind() == ConditionalExpr {
+            let sub = ast::exprs(e);
+            if let (Some(c), Some(a), Some(b)) = (sub.first(), sub.get(1), sub.get(2)) {
+                if crate::pattern::has_matches(c) {
+                    let names = self.bound_names(env, c);
+                    let mut inner = env.clone();
+                    push_names(&mut inner, names);
+                    let ok = self.rvalue(&inner, c);
+                    let ok = self.rvalue(&inner, a) && ok;
+                    return self.rvalue(env, b) && ok;
+                }
+            }
+        }
         if e.kind() == CallExpr {
             if let Some((base, at, with)) = self
                 .method_call(env, e)
@@ -976,6 +998,58 @@ impl Elab<'_> {
                         DelayControl => {}
                         _ => self.stmt(env, &c),
                     }
+                }
+            }
+            IfStmt
+                if ast::exprs(s)
+                    .first()
+                    .is_some_and(crate::pattern::has_matches) =>
+            {
+                let cond = ast::exprs(s).into_iter().next();
+                let names = cond
+                    .as_ref()
+                    .map(|c| self.bound_names(env, c))
+                    .unwrap_or_default();
+                push_names(env, names);
+                if let Some(c) = &cond {
+                    self.rvalue(env, c);
+                }
+                let mut branches = s
+                    .children()
+                    .filter(|c| !ast::is_expr(c.kind()) && c.kind() != Attribute);
+                if let Some(then) = branches.next() {
+                    self.stmt(env, &then);
+                }
+                env.locals.pop();
+                for b in branches {
+                    self.stmt(env, &b);
+                }
+            }
+            CaseStmt if ast::has_token(s, KwMatches) => {
+                let Some(sel) = ast::exprs(s).into_iter().next() else {
+                    return;
+                };
+                self.rvalue(env, &sel);
+                let ty = self.selector_ty(env, &sel);
+                for item in ast::children(s, CaseItem) {
+                    let mut names = Vec::new();
+                    let mut parts = item
+                        .children()
+                        .filter(|c| crate::pattern::is_pattern(c.kind()));
+                    if let Some(p) = parts.next() {
+                        self.pattern_vars(&p, &ty, &mut names);
+                    }
+                    push_names(env, names);
+                    for g in parts {
+                        self.rvalue(env, &g);
+                    }
+                    for c in item
+                        .children()
+                        .filter(|c| !crate::pattern::is_pattern(c.kind()) && c.kind() != Attribute)
+                    {
+                        self.stmt(env, &c);
+                    }
+                    env.locals.pop();
                 }
             }
             IfStmt | CaseStmt | WhileStmt | DoWhileStmt | RepeatStmt | ForeverStmt | WaitStmt

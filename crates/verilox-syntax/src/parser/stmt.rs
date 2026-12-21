@@ -321,16 +321,37 @@ fn case_stmt(p: &mut Parser) {
     p.bump();
     paren_expr(p);
     let inside = p.eat(KwInside);
-    p.eat(KwMatches);
+    let matches = p.eat(KwMatches);
     while !p.at(KwEndcase) && !p.at(Eof) && !p.at_any(END_KEYWORDS) {
         let before = p.position();
-        case_item(p, inside);
+        if matches {
+            case_pattern_item(p);
+        } else {
+            case_item(p, inside);
+        }
         if p.position() == before {
             p.error_bump("case item");
         }
     }
     p.expect(KwEndcase);
     m.complete(p, CaseStmt);
+}
+
+/// LRM 12.6.1: `pattern [&&& expression] : statement` or `default`.
+fn case_pattern_item(p: &mut Parser) {
+    let m = p.start();
+    attributes(p);
+    if p.eat(KwDefault) {
+        p.eat(Colon);
+    } else {
+        super::expr::pattern(p);
+        if p.eat(AmpAmpAmp) {
+            expect_expr(p);
+        }
+        p.expect(Colon);
+    }
+    statement_or_null(p);
+    m.complete(p, CaseItem);
 }
 
 fn case_item(p: &mut Parser, inside: bool) {

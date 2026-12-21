@@ -1,0 +1,139 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "patterns in case matches items with &&& guards, if conditions and conditional operators: variables, wildcards, constants, tagged and struct patterns"
+input_file: tests/fixtures/parse/pattern_matching.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input logic [9:0] sel, output logic [7:0] y)`
+      AnsiPort `input logic [9:0] sel`
+        DataType `logic [9:0]`
+          PackedDim `[9:0]`
+            LiteralExpr `9`
+            LiteralExpr `0`
+        Name `sel`
+      AnsiPort `output logic [7:0] y`
+        DataType `logic [7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `y`
+    TypedefDecl
+      DataType
+        StructType
+          StructMember `logic [3:0] A;`
+            DataType `logic [3:0]`
+              PackedDim `[3:0]`
+                LiteralExpr `3`
+                LiteralExpr `0`
+            Declarator `A`
+              Name `A`
+          StructMember `struct packed { logic [1:0] hi; logic [5:0] lo; } B;`
+            DataType `struct packed { logic [1:0] hi; logic [5:0] lo; }`
+              StructType `struct packed { logic [1:0] hi; logic [5:0] lo; }`
+                StructMember `logic [1:0] hi;`
+                  DataType `logic [1:0]`
+                    PackedDim `[1:0]`
+                      LiteralExpr `1`
+                      LiteralExpr `0`
+                  Declarator `hi`
+                    Name `hi`
+                StructMember `logic [5:0] lo;`
+                  DataType `logic [5:0]`
+                    PackedDim `[5:0]`
+                      LiteralExpr `5`
+                      LiteralExpr `0`
+                  Declarator `lo`
+                    Name `lo`
+            Declarator `B`
+              Name `B`
+      Name `u_t`
+    DataDecl `u_t u;`
+      DataType `u_t`
+        TypeName `u_t`
+      Declarator `u`
+        Name `u`
+    ContinuousAssign `assign u = sel;`
+      AssignItem `u = sel`
+        NameExpr `u`
+        NameExpr `sel`
+    AlwaysConstruct
+      SeqBlock
+        CaseStmt
+          NameExpr `u`
+          CaseItem `tagged A .a &&& a != 0: y = {4'b0, a};`
+            TaggedPattern `tagged A .a`
+              Name `A`
+              VarPattern `.a`
+                Name `a`
+            BinaryExpr `a != 0`
+              NameExpr `a`
+              LiteralExpr `0`
+            AssignStmt `y = {4'b0, a};`
+              NameExpr `y`
+              ConcatExpr `{4'b0, a}`
+                LiteralExpr `4'b0`
+                NameExpr `a`
+          CaseItem `tagged B '{hi: 2'b1?, lo: .*}: y = 8'd1;`
+            TaggedPattern `tagged B '{hi: 2'b1?, lo: .*}`
+              Name `B`
+              StructPattern `'{hi: 2'b1?, lo: .*}`
+                MemberPattern `hi: 2'b1?`
+                  Name `hi`
+                  LiteralExpr `2'b1?`
+                MemberPattern `lo: .*`
+                  Name `lo`
+                  WildcardPattern `.*`
+            AssignStmt `y = 8'd1;`
+              NameExpr `y`
+              LiteralExpr `8'd1`
+          CaseItem `tagged B '{.h, .l}: y = {h, l};`
+            TaggedPattern `tagged B '{.h, .l}`
+              Name `B`
+              StructPattern `'{.h, .l}`
+                VarPattern `.h`
+                  Name `h`
+                VarPattern `.l`
+                  Name `l`
+            AssignStmt `y = {h, l};`
+              NameExpr `y`
+              ConcatExpr `{h, l}`
+                NameExpr `h`
+                NameExpr `l`
+          CaseItem `default: y = '0;`
+            AssignStmt `y = '0;`
+              NameExpr `y`
+              LiteralExpr `'0`
+        IfStmt `if (u matches tagged A .a &&& a[0]) y = 8'd2;`
+          BinaryExpr `u matches tagged A .a &&& a[0]`
+            MatchesExpr `u matches tagged A .a`
+              NameExpr `u`
+              TaggedPattern `tagged A .a`
+                Name `A`
+                VarPattern `.a`
+                  Name `a`
+            SelectExpr `a[0]`
+              NameExpr `a`
+              LiteralExpr `0`
+          AssignStmt `y = 8'd2;`
+            NameExpr `y`
+            LiteralExpr `8'd2`
+        AssignStmt `y = u matches tagged B '{2'd0, .l} ? {2'b0, l} : y;`
+          NameExpr `y`
+          ConditionalExpr `u matches tagged B '{2'd0, .l} ? {2'b0, l} : y`
+            MatchesExpr `u matches tagged B '{2'd0, .l}`
+              NameExpr `u`
+              TaggedPattern `tagged B '{2'd0, .l}`
+                Name `B`
+                StructPattern `'{2'd0, .l}`
+                  LiteralExpr `2'd0`
+                  VarPattern `.l`
+                    Name `l`
+            ConcatExpr `{2'b0, l}`
+              LiteralExpr `2'b0`
+              NameExpr `l`
+            NameExpr `y`

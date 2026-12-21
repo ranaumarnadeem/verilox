@@ -1,0 +1,84 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "tagged union types and tagged expressions without a value, with a parenthesized value, a pattern value and a nested tagged value"
+input_file: tests/fixtures/parse/tagged_union_expr.sv
+---
+== diagnostics ==
+N-NONSYNTH 9:3 initial block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    TypedefDecl `typedef union tagged { void Invalid; int Valid; } u_int;`
+      DataType `union tagged { void Invalid; int Valid; }`
+        StructType `union tagged { void Invalid; int Valid; }`
+          StructMember `void Invalid;`
+            DataType `void`
+            Declarator `Invalid`
+              Name `Invalid`
+          StructMember `int Valid;`
+            DataType `int`
+            Declarator `Valid`
+              Name `Valid`
+      Name `u_int`
+    TypedefDecl
+      DataType `union tagged { u_int Inner; struct { int x, y; } Pt; }`
+        StructType `union tagged { u_int Inner; struct { int x, y; } Pt; }`
+          StructMember `u_int Inner;`
+            DataType `u_int`
+              TypeName `u_int`
+            Declarator `Inner`
+              Name `Inner`
+          StructMember `struct { int x, y; } Pt;`
+            DataType `struct { int x, y; }`
+              StructType `struct { int x, y; }`
+                StructMember `int x, y;`
+                  DataType `int`
+                  Declarator `x`
+                    Name `x`
+                  Declarator `y`
+                    Name `y`
+            Declarator `Pt`
+              Name `Pt`
+      Name `outer_t`
+    DataDecl `u_int a, b;`
+      DataType `u_int`
+        TypeName `u_int`
+      Declarator `a`
+        Name `a`
+      Declarator `b`
+        Name `b`
+    DataDecl `outer_t o, p;`
+      DataType `outer_t`
+        TypeName `outer_t`
+      Declarator `o`
+        Name `o`
+      Declarator `p`
+        Name `p`
+    InitialConstruct
+      SeqBlock
+        AssignStmt `a = tagged Invalid;`
+          NameExpr `a`
+          TaggedExpr `tagged Invalid`
+            Name `Invalid`
+        AssignStmt `b = tagged Valid (42);`
+          NameExpr `b`
+          TaggedExpr `tagged Valid (42)`
+            Name `Valid`
+            ParenExpr `(42)`
+              LiteralExpr `42`
+        AssignStmt `o = tagged Inner tagged Valid (7);`
+          NameExpr `o`
+          TaggedExpr `tagged Inner tagged Valid (7)`
+            Name `Inner`
+            TaggedExpr `tagged Valid (7)`
+              Name `Valid`
+              ParenExpr `(7)`
+                LiteralExpr `7`
+        AssignStmt `p = tagged Pt '{1, 2};`
+          NameExpr `p`
+          TaggedExpr `tagged Pt '{1, 2}`
+            Name `Pt`
+            AssignPatternExpr `'{1, 2}`
+              LiteralExpr `1`
+              LiteralExpr `2`

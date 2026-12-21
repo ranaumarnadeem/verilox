@@ -133,9 +133,11 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 11.3 | Operators and precedence | 1 |
 | 11.4 | Operator descriptions | 1 |
 | 11.5 | Operands and selects | 1 |
+| 11.9 | Tagged union expressions and member access | 1 |
 | 11.12 | Let construct | 1 |
 | 12.4 | Conditional if | 1 |
 | 12.5 | Case statements | 1 |
+| 12.6 | Pattern matching conditional statements | 1 |
 | 12.7 | Loop statements | 1 |
 | 12.8 | Jump statements | 1 |
 | 13.3 | Tasks | 1 |
@@ -379,6 +381,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-135 | `parse/verif_skip_class_handles` | VLX-VERIF-SKIP | 1 | specialized class handles, typed constructors and shallow copies parse |
 | PA-136 | `parse/type_op_compare` | 6.23 | 1 | type() operands of equality operators, as a case selector and as case items |
 | PA-137 | `parse/nettype_decl` | 6.6.7 | 1 | nettype declarations with a data type, a resolution function, a package-qualified function and another nettype; N-NONSYNTH |
+| PA-138 | `parse/tagged_union_expr` | 7.3.2, 11.9 | 1 | tagged union types; tagged expressions without a value, with a value, a pattern and a nested tagged value |
+| PA-139 | `parse/pattern_matching` | 12.6.1, 12.6.2, 12.6.3 | 1 | patterns in case matches items with &&& guards, if conditions and conditional operators |
 
 ### 8.4 Elaboration
 
@@ -471,6 +475,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-098 | `elab/array_reduction_with_params` | 7.12.3 | 2 | constant reductions with with clauses, at the type of the with expression |
 | EL-099 | `elab/type_op_compare` | 6.23, 6.22.1 | 2 | type() of a data type, a type parameter and an expression; equality operators fold to whether the types match |
 | EL-100 | `elab/nettype_decl` | 6.6.7 | 2 | nets declared with a nettype, and with a nettype naming another, are nets of its data type; N-NONSYNTH |
+| EL-101 | `elab/tagged_union_layout` | 7.3.2, 11.9 | 2 | tagged union widths with tag bits for the member count, and constant tagged values with the tag above the right-justified member |
 
 ### 8.5 Dataflow
 
@@ -567,6 +572,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-91 | `dataflow/array_reductions` | VLX-DATAFLOW, 7.12.3 | 3 | array reduction methods combine the elements at the width of an element, also on a constant array |
 | DF-92 | `dataflow/array_reductions_with` | VLX-DATAFLOW, 7.12.3, 7.12.4 | 3 | a with clause maps each element before the reduction, at the type of the with expression; item.index |
 | DF-93 | `dataflow/loop_while_continues` | VLX-DATAFLOW, 12.7.4 | 3 | a while loop starts from the counter value a fully unrolled loop before it leaves |
+| DF-94 | `dataflow/tagged_union_matches` | VLX-DATAFLOW, 7.3.2, 11.9, 12.6.1, 12.6.2, 12.6.3 | 3 | tagged values and case, if and ?: pattern matching as compares of the tag and member bits, with pattern variables as member bits |
 
 ### 8.6 Codegen
 
@@ -632,3 +638,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-58 | `codegen/rtlil_bit_functions` | VLX-RTLIL, 20.8.1, 20.9 | 3 | $countones, $onehot, $onehot0, $clog2 and $isunknown of signals become cells |
 | CG-59 | `codegen/rtlil_array_reductions_with` | VLX-RTLIL, 7.12.3, 7.12.4 | 3 | reductions with with clauses become cells over the mapped elements |
 | CG-60 | `codegen/rtlil_deep_input_read` | VLX-RTLIL, 23.6 | 3 | an input port two or three levels down connected to an expression is read through ports on the way up |
+| CG-61 | `codegen/rtlil_tagged_matches` | VLX-RTLIL, 7.3.2, 11.9, 12.6 | 3 | RTLIL of a 2-state tagged union with case, if and ?: pattern matching |
