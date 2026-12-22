@@ -139,6 +139,12 @@ becomes the source of truth and this table is generated from it.
 | `E-ENUM-DUP` | elab | Duplicate enum value |
 | `E-ENUM-VALUE` | elab | Sized enum value whose size differs from the enum base type |
 | `E-ENUM-ASSIGN` | elab | Value that is not of the enum type assigned to an enum variable |
+| `E-UNKNOWN-TYPE` | elab | Type name that nothing declares, or a forward typedef that is never completed |
+| `E-SPECPARAM` | elab | Specparam used in the value of a parameter |
+| `E-PACKED-INIT` | elab | Default value on a member of a packed structure |
+| `E-SELECT-WIDTH` | elab | Indexed part-select whose width is not positive |
+| `E-STREAM-WIDTH` | elab | Stream wider than the value it is assigned to |
+| `E-PATTERN-COUNT` | elab | Positional assignment pattern with the wrong number of values |
 | `E-REDECLARED` | elab | Name declared twice in one scope |
 | `E-VAR-DRIVERS` | elab | Variable with a continuous driver and another driver |
 | `E-PROC-NET` | elab | Procedural assignment to a net |

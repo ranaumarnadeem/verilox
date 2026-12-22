@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a type name that nothing declares, in a typedef and in a declaration, and a forward typedef that is never completed are errors; a completed forward typedef is not"
+input_file: tests/fixtures/elab/error_unknown_type.sv
+---
+== diagnostics ==
+E-UNKNOWN-TYPE 8:11 unknown type 'missing_t'
+E-UNKNOWN-TYPE 9:3 forward typedef 'never_t' is never completed
+E-UNKNOWN-TYPE 12:3 unknown type 'other_t'
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var v: logic width 1
+  var w: top.later_t width 4
+-- specializations --
+top: 1

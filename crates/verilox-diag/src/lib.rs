@@ -88,6 +88,12 @@ codes! {
     EnumDup => "E-ENUM-DUP", "Duplicate enum value";
     EnumValue => "E-ENUM-VALUE", "Sized enum value whose size differs from the enum base type";
     EnumAssign => "E-ENUM-ASSIGN", "Value that is not of the enum type assigned to an enum variable";
+    UnknownType => "E-UNKNOWN-TYPE", "Type name that nothing declares, or a forward typedef that is never completed";
+    Specparam => "E-SPECPARAM", "Specparam used in the value of a parameter";
+    PackedInit => "E-PACKED-INIT", "Default value on a member of a packed structure";
+    SelectWidth => "E-SELECT-WIDTH", "Indexed part-select whose width is not positive";
+    StreamWidth => "E-STREAM-WIDTH", "Stream wider than the value it is assigned to";
+    PatternCount => "E-PATTERN-COUNT", "Positional assignment pattern with the wrong number of values";
     Redeclared => "E-REDECLARED", "Name declared twice in one scope";
     VarDrivers => "E-VAR-DRIVERS", "Variable with a continuous driver and another driver";
     ProcNet => "E-PROC-NET", "Procedural assignment to a net";

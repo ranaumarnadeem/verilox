@@ -17,13 +17,13 @@ SV_TESTS=path/to/sv-tests cargo test --release -p verilox-testkit \
 
 | Directory | Tests | Correct | Invalid code accepted | Valid code rejected |
 |-----------|------:|--------:|----------------------:|--------------------:|
-| chapter-5 | 48 | 47 | 1 | 0 |
-| chapter-6 | 71 | 70 | 1 | 0 |
-| chapter-7 | 73 | 71 | 2 | 0 |
+| chapter-5 | 48 | 48 | 0 | 0 |
+| chapter-6 | 71 | 71 | 0 | 0 |
+| chapter-7 | 73 | 73 | 0 | 0 |
 | chapter-8 | 9 | 7 | 2 | 0 |
 | chapter-9 | 19 | 19 | 0 | 0 |
 | chapter-10 | 10 | 10 | 0 | 0 |
-| chapter-11 | 85 | 83 | 2 | 0 |
+| chapter-11 | 85 | 84 | 1 | 0 |
 | chapter-12 | 25 | 25 | 0 | 0 |
 | chapter-13 | 11 | 11 | 0 | 0 |
 | chapter-15 | 2 | 2 | 0 | 0 |
@@ -35,14 +35,13 @@ SV_TESTS=path/to/sv-tests cargo test --release -p verilox-testkit \
 | chapter-23 | 3 | 3 | 0 | 0 |
 | chapter-25 | 1 | 1 | 0 | 0 |
 | chapter-26 | 2 | 2 | 0 | 0 |
-| generic | 167 | 164 | 3 | 0 |
+| generic | 167 | 167 | 0 | 0 |
 | sanity | 1 | 1 | 0 | 0 |
-| **Total** | **708** | **689** | **19** | **0** |
+| **Total** | **708** | **697** | **11** | **0** |
 
-Invalid code accepted: rules that verilox does not check, such as the rules
-of constraints inside skipped classes, typedef misuse, a default value in a
-packed structure and a zero-width variable slice. One test reads the wrong
-member of a tagged union, which is an error only when the design runs.
+Invalid code accepted: the rules of constraints and of class inheritance
+inside skipped classes, which verilox does not check. One test reads the
+wrong member of a tagged union, which is an error only when the design runs.
 
 ## Other tests
 

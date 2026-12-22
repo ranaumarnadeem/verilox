@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a default value on a member of a packed structure is an error; on a member of an unpacked structure it is not
+input_file: tests/fixtures/elab/error_packed_init.sv
+---
+== diagnostics ==
+E-PACKED-INIT 9:22 member 'hi' of a packed structure has a default value
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[7:0]
+  net a: logic[3:0] width 4
+  var y: logic[7:0] width 8
+  var b: top.bad_t width 8
+  var g: top.good_t width 8
+-- specializations --
+top: 1

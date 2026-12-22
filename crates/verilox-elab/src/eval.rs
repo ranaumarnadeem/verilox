@@ -2127,8 +2127,12 @@ impl Elab<'_> {
                 [pkg, name] => self.package_sym(pkg, name),
                 _ => None,
             };
-            match found {
-                Some(Sym::Type(t)) => t,
+            match (found, segs.as_slice()) {
+                (Some(Sym::Type(t)), _) => t,
+                (None, [name]) => {
+                    self.unknown_type(&tn, name);
+                    Ty::logic(1, false)
+                }
                 _ => Ty::logic(1, false),
             }
         } else {
@@ -2244,6 +2248,9 @@ impl Elab<'_> {
     /// constant or is wider than [`MAX_WIDTH`].
     pub(crate) fn dim_range(&mut self, env: &Env, d: &SyntaxNode) -> Option<(i64, i64)> {
         let sub = ast::exprs(d);
+        for x in &sub {
+            self.const_names(env, x, false);
+        }
         let l = self.eval_self(env, sub.first()?).as_i64()?;
         let range = match sub.get(1) {
             Some(r) => (l, self.eval_self(env, r).as_i64()?),
@@ -2268,6 +2275,7 @@ impl Elab<'_> {
 
     fn struct_type(&mut self, env: &Env, st: &SyntaxNode) -> Ty {
         let union = ast::has_token(st, SyntaxKind::KwUnion);
+        let packed = ast::has_token(st, SyntaxKind::KwPacked);
         let mut members = Vec::new();
         for m in ast::children(st, SyntaxKind::StructMember) {
             let ty = match ast::child(&m, SyntaxKind::DataType) {
@@ -2276,6 +2284,14 @@ impl Elab<'_> {
             };
             for d in ast::children(&m, SyntaxKind::Declarator) {
                 if let Some(name) = ast::name_of(&d) {
+                    // LRM 7.2.2: only unpacked structures give members a default.
+                    let init = ast::exprs(&d).into_iter().last().filter(|_| packed);
+                    let at = init.and_then(|x| self.lib.span(&x));
+                    if let Some(span) = at.filter(|s| self.const_seen.insert(*s)) {
+                        let message =
+                            format!("member '{name}' of a packed structure has a default value");
+                        self.diag(Code::PackedInit, Some(span), message);
+                    }
                     members.push(Member {
                         name,
                         ty: self.with_unpacked(env, &d, ty.clone()),

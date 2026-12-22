@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a specparam in the value of a parameter or localparam is an error; in another specparam it is not
+input_file: tests/fixtures/elab/error_specparam.sv
+---
+== diagnostics ==
+E-SPECPARAM 10:17 specparam 'delay' is used in a parameter
+E-SPECPARAM 11:22 specparam 'twice' is used in a parameter
+== output ==
+top (module top)
+  param delay = 50
+  param twice = 100
+  param p = 52
+  localparam q = 101
+  localparam r = 3
+  param s = 4
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top delay=50 twice=100 p=52 s=4: 1

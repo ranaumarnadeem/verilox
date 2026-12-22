@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an undeclared name in a dimension, in a member of a structure type and in the value of a parameter is an error; declared names, member names in a pattern and constant function calls are not"
+input_file: tests/fixtures/elab/error_undeclared_const.sv
+---
+== diagnostics ==
+E-UNDECLARED 8:22 undeclared identifier 'NOPE'
+E-UNDECLARED 9:10 undeclared identifier 'WIDE'
+E-UNDECLARED 11:12 undeclared identifier 'DEEP'
+== output ==
+top (module top)
+  param W = 4
+  localparam P = 0
+  localparam K = 5'b1111
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var r: logic width 1
+  var d: logic[7:0] width 8
+-- specializations --
+top W=4: 1

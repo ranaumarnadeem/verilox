@@ -661,6 +661,166 @@ E-ENUM-ASSIGN 16:5 value assigned to a variable of type 'top.abc_t' is not of th
 E-ENUM-ASSIGN 18:5 value assigned to a variable of type 'top.abc_t' is not of that type
 ```
 
+## `E-UNKNOWN-TYPE`
+
+Type name that nothing declares, or a forward typedef that is never completed, error.
+
+Example, `tests/fixtures/elab/error_unknown_type.sv`:
+
+```systemverilog
+module top (input logic [3:0] a, output logic [3:0] y);
+  typedef missing_t alias_t;
+  typedef never_t;
+  typedef later_t;
+  typedef logic [3:0] later_t;
+  other_t v;
+  later_t w;
+  assign w = a;
+  assign y = w;
+endmodule
+```
+
+Reports:
+
+```text
+E-UNKNOWN-TYPE 8:11 unknown type 'missing_t'
+E-UNKNOWN-TYPE 9:3 forward typedef 'never_t' is never completed
+E-UNKNOWN-TYPE 12:3 unknown type 'other_t'
+```
+
+## `E-SPECPARAM`
+
+Specparam used in the value of a parameter, error.
+
+Example, `tests/fixtures/elab/error_specparam.sv`:
+
+```systemverilog
+module top (input logic a, output logic y);
+  specparam delay = 50;
+  specparam twice = 2 * delay;
+  parameter p = delay + 2;
+  localparam q = 1 + twice;
+  localparam r = 3;
+  parameter s = r + 1;
+  assign y = a;
+endmodule
+```
+
+Reports:
+
+```text
+E-SPECPARAM 10:17 specparam 'delay' is used in a parameter
+E-SPECPARAM 11:22 specparam 'twice' is used in a parameter
+```
+
+## `E-PACKED-INIT`
+
+Default value on a member of a packed structure, error.
+
+Example, `tests/fixtures/elab/error_packed_init.sv`:
+
+```systemverilog
+module top (input logic [3:0] a, output logic [7:0] y);
+  typedef struct packed {
+    logic [3:0] hi = 4'h5;
+    logic [3:0] lo;
+  } bad_t;
+  typedef struct {
+    logic [3:0] hi = 4'h5;
+    logic [3:0] lo;
+  } good_t;
+  bad_t b;
+  good_t g;
+  assign b = {a, a};
+  assign y = b;
+endmodule
+```
+
+Reports:
+
+```text
+E-PACKED-INIT 9:22 member 'hi' of a packed structure has a default value
+```
+
+## `E-SELECT-WIDTH`
+
+Indexed part-select whose width is not positive, error.
+
+Example, `tests/fixtures/elab/error_select_width.sv`:
+
+```systemverilog
+module top #(parameter int Z = 0) (input logic [7:0] a, output logic [7:0] y);
+  localparam int N = -2;
+  logic [7:0] t;
+  assign t[4+:Z] = a[1+:Z];
+  assign t[3:0] = a[7-:N];
+  assign y = {a[4+:4], t[3-:4]};
+endmodule
+```
+
+Reports:
+
+```text
+E-SELECT-WIDTH 10:15 width of an indexed part-select is 0, it must be positive
+E-SELECT-WIDTH 10:25 width of an indexed part-select is 0, it must be positive
+E-SELECT-WIDTH 11:24 width of an indexed part-select is -2, it must be positive
+```
+
+## `E-STREAM-WIDTH`
+
+Stream wider than the value it is assigned to, error.
+
+Example, `tests/fixtures/elab/error_stream_width.sv`:
+
+```systemverilog
+module top (input logic [7:0] a, input logic [7:0] b, output logic [15:0] y, output logic [7:0] z);
+  logic [7:0] init = {<<{a, b}};
+  logic [7:0] narrow;
+  assign z = {<<4{a, b}};
+  always_comb narrow = {>>{a, b}};
+  assign y = {<<8{a, b}};
+endmodule
+```
+
+Reports:
+
+```text
+E-STREAM-WIDTH 8:15 stream of 16 bits does not fit the 8-bit value it is assigned to
+E-STREAM-WIDTH 10:10 stream of 16 bits does not fit the 8-bit value it is assigned to
+E-STREAM-WIDTH 11:15 stream of 16 bits does not fit the 8-bit value it is assigned to
+```
+
+## `E-PATTERN-COUNT`
+
+Positional assignment pattern with the wrong number of values, error.
+
+Example, `tests/fixtures/elab/error_pattern_count.sv`:
+
+```systemverilog
+module top (input logic [7:0] a, output logic [7:0] y);
+  typedef struct {
+    logic [7:0] lo;
+    logic [7:0] hi;
+  } pair_t;
+  pair_t two[1:0] = '{0, 0, 1, 1};
+  pair_t one = '{a, a, a};
+  logic [7:0] m[3:0] = '{a, a, a};
+  pair_t ok1 = '{a, 8'd1};
+  logic [7:0] ok2[3:0] = '{4{a}};
+  logic [7:0] ok3[3:0] = '{default: a};
+  pair_t ok4[1:0] = '{'{a, a}, '{a, a}};
+  assign y = ok1.lo ^ ok2[0] ^ ok3[1] ^ ok4[0].hi;
+endmodule
+```
+
+Reports:
+
+```text
+E-PATTERN-COUNT 12:10 assignment pattern has 4 values for 2 elements
+E-PATTERN-COUNT 13:10 assignment pattern has 3 values for 2 members
+E-PATTERN-COUNT 14:15 assignment pattern has 3 values for 4 elements
+```
+
 ## `E-REDECLARED`
 
 Name declared twice in one scope, error.

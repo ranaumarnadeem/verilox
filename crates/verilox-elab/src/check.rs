@@ -339,8 +339,12 @@ impl Elab<'_> {
             }
             SyntaxKind::Declarator | SyntaxKind::AnsiPort => {
                 let value = ast::exprs(node).into_iter().last();
-                let checked = value.filter(|r| self.rvalue(env, r));
                 let declared = ast::name_of(node).and_then(|n| self.lookup(env, &n));
+                if let (Some(r), Some(Sym::Signal { ty, .. })) = (&value, &declared) {
+                    let span = self.lib.span(node);
+                    self.shape_check(env, ty, r, span);
+                }
+                let checked = value.filter(|r| self.rvalue(env, r));
                 if let (Some(r), Some(Sym::Signal { ty, .. })) = (checked, declared) {
                     let span = self.lib.span(node);
                     self.enum_assign(env, &ty, &r, false, span);
@@ -387,6 +391,11 @@ impl Elab<'_> {
     ) {
         let lok = self.lvalue(env, l, continuous);
         let rok = self.rvalue(env, r);
+        if lok {
+            if let Some(t) = self.expr_ty(env, l) {
+                self.shape_check(env, &t, r, span);
+            }
+        }
         if !(lok && rok) {
             return;
         }
@@ -642,6 +651,63 @@ impl Elab<'_> {
         }
     }
 
+    /// LRM 6.19.3 with 13.5: an input argument is assigned to its formal.
+    fn enum_args(&mut self, env: &Env, call: &SyntaxNode) {
+        let Some(list) = ast::child(call, SyntaxKind::ArgList) else {
+            return;
+        };
+        let args: Vec<SyntaxNode> = list.children().collect();
+        if args.iter().any(|a| a.kind() == SyntaxKind::NamedArg) {
+            return;
+        }
+        let Some(callee) = self.callee(env, call) else {
+            return;
+        };
+        let def_env = Env {
+            frames: callee.frames.clone(),
+            ..Env::default()
+        };
+        let formals = self.formals(&def_env, &callee.node);
+        for (f, a) in formals.iter().zip(&args) {
+            let Some(x) = ast::exprs(a).into_iter().next() else {
+                continue;
+            };
+            if f.dir == Direction::In {
+                let span = self.lib.span(&x);
+                self.enum_assign(env, &f.ty, &x, false, span);
+            }
+        }
+    }
+
+    /// LRM 6.19.3 with 23.3.3: a port connection is a continuous assignment
+    /// to the port, or from it.
+    fn enum_port(&mut self, env: &Env, x: &SyntaxNode, p: &Port, span: Option<verilox_span::Span>) {
+        let Some(pty) = &p.ty else { return };
+        match p.direction {
+            Direction::In => self.enum_assign(env, pty, x, false, span),
+            Direction::Out => {
+                let Some(lty) = self.expr_ty(env, x) else {
+                    return;
+                };
+                let is_enum = |t: &Ty| {
+                    t.base == Base::Enum && t.unpacked.is_empty() && !t.enum_values.is_empty()
+                };
+                let same = pty.base == Base::Enum
+                    && pty.unpacked.is_empty()
+                    && pty.enum_origin == lty.enum_origin
+                    && pty.enum_values == lty.enum_values;
+                if is_enum(&lty) && !same {
+                    let name = lty.name.clone().unwrap_or_else(|| "enum".to_string());
+                    let message = format!(
+                        "value assigned to a variable of type '{name}' is not of that type"
+                    );
+                    self.diag(Code::EnumAssign, span, message);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// LRM 6.19.4: `++` and `--` on an enum variable give an integer.
     fn enum_step(&mut self, env: &Env, t: &SyntaxNode, x: &SyntaxNode) {
         if let Some(lty) = self.expr_ty(env, t) {
@@ -690,6 +756,256 @@ impl Elab<'_> {
                 Some(false)
             }
             _ => None,
+        }
+    }
+
+    /// Reports the plain names in a constant expression that nothing
+    /// declares and, in the value of a parameter, the specparams (LRM 6.20.5).
+    pub(crate) fn const_names(&mut self, env: &Env, x: &SyntaxNode, param: bool) {
+        // A with clause and a pattern declare names of their own.
+        let binds = x
+            .descendants_with_tokens()
+            .any(|e| matches!(e.kind(), SyntaxKind::WithClause | SyntaxKind::KwMatches));
+        if binds {
+            return;
+        }
+        let names: Vec<SyntaxNode> = x
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::NameExpr)
+            .collect();
+        for n in names {
+            let first_of = |k: SyntaxKind| {
+                n.parent()
+                    .is_some_and(|p| p.kind() == k && p.children().next().as_ref() == Some(&n))
+            };
+            // The key of a pattern item names a member, not a value.
+            let key = n.parent().is_some_and(|p| {
+                p.kind() == SyntaxKind::PatternItem
+                    && ast::has_token(&p, SyntaxKind::Colon)
+                    && ast::exprs(&p).last() != Some(&n)
+            });
+            if key
+                || first_of(SyntaxKind::CallExpr)
+                || first_of(SyntaxKind::MemberExpr)
+                || crate::scope::item_use(env, &n).is_some()
+            {
+                continue;
+            }
+            let segs = ast::path_segments(&n);
+            let [name] = segs.as_slice() else { continue };
+            let Some(span) = self.lib.span(&n) else {
+                continue;
+            };
+            match self.lookup(env, name) {
+                Some(_) => {
+                    let owner = env
+                        .frames
+                        .iter()
+                        .rev()
+                        .find(|f| self.frames[**f].names.contains_key(name));
+                    let spec = param
+                        && env.locals.iter().all(|f| !f.names.contains_key(name))
+                        && owner.is_some_and(|f| self.specparams.contains(&(*f, name.clone())));
+                    if spec && self.const_seen.insert(span) {
+                        let message = format!("specparam '{name}' is used in a parameter");
+                        self.diag(Code::Specparam, Some(span), message);
+                    }
+                }
+                None => {
+                    if !self.is_opaque(name) && self.const_seen.insert(span) {
+                        let message = format!("undeclared identifier '{name}'");
+                        self.diag(Code::Undeclared, Some(span), message);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `name` is a class, a covergroup or a forward typedef
+    /// somewhere in the sources.
+    fn is_opaque(&mut self, name: &str) -> bool {
+        let (classes, forwards) = self.opaque_names();
+        classes.contains(name) || forwards.contains(name)
+    }
+
+    fn opaque_names(
+        &mut self,
+    ) -> &(
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
+    ) {
+        let lib = self.lib;
+        self.opaque.get_or_insert_with(|| {
+            let mut classes = std::collections::HashSet::new();
+            let mut forwards = std::collections::HashSet::new();
+            for unit in &lib.units {
+                let mut pending = false;
+                for el in unit.root.descendants_with_tokens() {
+                    let Some(t) = el.as_token() else {
+                        let forward = el.as_node().filter(|n| {
+                            n.kind() == SyntaxKind::TypedefDecl
+                                && ast::child(n, SyntaxKind::DataType).is_none()
+                        });
+                        if let Some(name) = forward.and_then(ast::name_of) {
+                            forwards.insert(name);
+                        }
+                        continue;
+                    };
+                    let k = t.kind();
+                    if k.is_trivia() {
+                        continue;
+                    }
+                    if pending {
+                        match k {
+                            SyntaxKind::Ident | SyntaxKind::EscapedIdent => {
+                                classes.insert(t.text().to_string());
+                                pending = false;
+                            }
+                            SyntaxKind::KwAutomatic | SyntaxKind::KwStatic => {}
+                            _ => pending = false,
+                        }
+                    }
+                    if matches!(k, SyntaxKind::KwClass | SyntaxKind::KwCovergroup) {
+                        pending = true;
+                    }
+                }
+            }
+            (classes, forwards)
+        })
+    }
+
+    /// LRM 6.18: a type name is declared before it is used.
+    pub(crate) fn unknown_type(&mut self, tn: &SyntaxNode, name: &str) {
+        // LRM 15.3, 15.4, 9.7: classes of the built-in std package.
+        let std = matches!(name, "mailbox" | "semaphore" | "process");
+        if std || self.lib.find(name).is_some() || self.is_opaque(name) {
+            return;
+        }
+        if let Some(span) = self.lib.span(tn).filter(|s| self.const_seen.insert(*s)) {
+            self.diag(
+                Code::UnknownType,
+                Some(span),
+                format!("unknown type '{name}'"),
+            );
+        }
+    }
+
+    /// LRM 6.18: a forward typedef is completed in the scope that has it.
+    pub(crate) fn forward_typedefs(&mut self, env: &Env, nodes: &[SyntaxNode]) {
+        let Some(&frame) = env.frames.last() else {
+            return;
+        };
+        for n in nodes {
+            if n.kind() != SyntaxKind::TypedefDecl || ast::child(n, SyntaxKind::DataType).is_some()
+            {
+                continue;
+            }
+            let Some(name) = ast::name_of(n) else {
+                continue;
+            };
+            if self.frames[frame].names.contains_key(&name) || self.opaque_names().0.contains(&name)
+            {
+                continue;
+            }
+            if let Some(span) = self.lib.span(n).filter(|s| self.const_seen.insert(*s)) {
+                let message = format!("forward typedef '{name}' is never completed");
+                self.diag(Code::UnknownType, Some(span), message);
+            }
+        }
+    }
+
+    /// LRM 11.5.1: the width of an indexed part-select is a positive constant.
+    fn select_width(&mut self, env: &Env, e: &SyntaxNode) {
+        if !(ast::has_token(e, SyntaxKind::PlusColon) || ast::has_token(e, SyntaxKind::MinusColon))
+        {
+            return;
+        }
+        let Some(w) = ast::exprs(e).into_iter().nth(2) else {
+            return;
+        };
+        let Some(v) = self.try_const(env, &w) else {
+            return;
+        };
+        if let Some(n) = v.as_i64().filter(|n| *n <= 0) {
+            let span = self.lib.span(&w);
+            let message = format!("width of an indexed part-select is {n}, it must be positive");
+            self.diag(Code::SelectWidth, span, message);
+        }
+    }
+
+    /// Bits of a streaming concatenation whose operands are all integral.
+    fn stream_width(&mut self, env: &Env, e: &SyntaxNode) -> Option<u32> {
+        let start = e
+            .children_with_tokens()
+            .filter(|t| t.kind() == SyntaxKind::LBrace)
+            .last()?
+            .text_range()
+            .start();
+        let mut total = 0u32;
+        for x in e.children().filter(|c| c.text_range().start() > start) {
+            if !ast::is_expr(x.kind()) || x.kind() == SyntaxKind::StreamingExpr {
+                return None;
+            }
+            let integral = self
+                .expr_ty(env, &x)
+                .is_none_or(|t| t.is_integral() && t.unpacked.is_empty());
+            if !integral {
+                return None;
+            }
+            total = total.saturating_add(self.shape(env, &x).width);
+        }
+        Some(total)
+    }
+
+    /// LRM 11.4.14.3: a stream is not wider than the target it is assigned
+    /// to. LRM 10.9.1: a positional pattern has one value per element or
+    /// member.
+    fn shape_check(
+        &mut self,
+        env: &Env,
+        lty: &Ty,
+        r: &SyntaxNode,
+        span: Option<verilox_span::Span>,
+    ) {
+        if lty.resizable {
+            return;
+        }
+        match r.kind() {
+            SyntaxKind::StreamingExpr => {
+                if !lty.is_integral() || !lty.unpacked.is_empty() {
+                    return;
+                }
+                let lw = lty.width();
+                if let Some(w) = self.stream_width(env, r).filter(|w| *w > lw) {
+                    let message = format!(
+                        "stream of {w} bits does not fit the {lw}-bit value it is assigned to"
+                    );
+                    self.diag(Code::StreamWidth, span, message);
+                }
+            }
+            SyntaxKind::AssignPatternExpr => {
+                if r.children().any(|c| !ast::is_expr(c.kind())) {
+                    return;
+                }
+                let given = r.children().count();
+                let commas = ast::tokens(r)
+                    .filter(|t| t.kind() == SyntaxKind::Comma)
+                    .count();
+                if given == 0 || given != commas + 1 {
+                    return;
+                }
+                let (want, what) = match lty.unpacked.first() {
+                    Some(d) => (d.0.abs_diff(d.1).saturating_add(1), "elements"),
+                    None if lty.base == Base::Struct => (lty.members.len() as u64, "members"),
+                    None => return,
+                };
+                if given as u64 != want {
+                    let message =
+                        format!("assignment pattern has {given} values for {want} {what}");
+                    self.diag(Code::PatternCount, span, message);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -829,6 +1145,7 @@ impl Elab<'_> {
                     for x in ast::exprs(e).iter().skip(1) {
                         ok &= self.rvalue(env, x);
                     }
+                    self.select_width(env, e);
                 }
                 if let Some(base) = ast::exprs(e).into_iter().next() {
                     if e.kind() != NameExpr && crate::scope::item_use(env, &base).is_some() {
@@ -852,7 +1169,7 @@ impl Elab<'_> {
                 let mut ok = true;
                 match e.children().next() {
                     Some(callee) if callee.kind() == NameExpr => match self.resolve(env, &callee) {
-                        Some(Res::Func) => {}
+                        Some(Res::Func) => self.enum_args(env, e),
                         None => {
                             let segs = ast::path_segments(&callee);
                             if let [name] = segs.as_slice() {
@@ -937,6 +1254,7 @@ impl Elab<'_> {
                     for x in ast::exprs(e).iter().skip(1) {
                         ok &= self.rvalue(env, x);
                     }
+                    self.select_width(env, e);
                 }
                 match self.resolve(env, e) {
                     None => {
@@ -1061,6 +1379,9 @@ impl Elab<'_> {
                 Some(c) => match (&c.expr, c.implicit) {
                     (Some(x), _) => {
                         if self.connection_expr(env, x) {
+                            if count == 1 {
+                                self.enum_port(env, x, p, c.span);
+                            }
                             self.port_width(env, x, p, count, inst, c.span);
                         }
                     }
@@ -1165,6 +1486,10 @@ impl Elab<'_> {
                 let rok = self.rvalue(env, r);
                 if lok {
                     self.proc_net(env, l);
+                    if let (Some(Eq | Le), Some(t)) = (op, self.expr_ty(env, l)) {
+                        let span = self.lib.span(s);
+                        self.shape_check(env, &t, r, span);
+                    }
                 }
                 if lok && rok {
                     if let Some(lty) = self.expr_ty(env, l) {
@@ -1376,6 +1701,10 @@ impl Elab<'_> {
             }
             let Some(n) = ast::name_of(&d) else { continue };
             let t = self.with_unpacked(env, &d, ty.clone());
+            if let Some(r) = ast::exprs(&d).into_iter().last() {
+                let span = self.lib.span(&d);
+                self.shape_check(env, &t, &r, span);
+            }
             if let Some(f) = env.locals.last_mut() {
                 f.names.insert(n, Sym::Signal { ty: t, id: None });
             }

@@ -190,6 +190,13 @@ pub(crate) struct Elab<'a> {
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
     pub jumps: crate::unroll::Jumps,
+    /// Spans already reported by the checks of constant expressions and
+    /// type names, which see one node several times.
+    pub(crate) const_seen: HashSet<Span>,
+    /// Names of classes and covergroups, and of forward typedefs, in all
+    /// files. Filled on first use.
+    pub(crate) opaque: Option<(HashSet<String>, HashSet<String>)>,
+    pub(crate) specparams: HashSet<(FrameId, String)>,
     pub inlining: crate::inline::Inlining,
     pub call_effects: crate::inline::EffectsCache,
     /// Finished constant function calls by function and argument hash.
@@ -257,6 +264,9 @@ impl<'a> Elab<'a> {
             cur_unit: None,
             unroll_left: None,
             jumps: crate::unroll::Jumps::default(),
+            const_seen: HashSet::new(),
+            opaque: None,
+            specparams: HashSet::new(),
             inlining: crate::inline::Inlining::default(),
             call_effects: HashMap::new(),
             calls: HashMap::new(),
@@ -774,6 +784,7 @@ impl<'a> Elab<'a> {
                 _ => {}
             }
         }
+        self.forward_typedefs(env, &nodes);
     }
 
     fn unit_index(&self, node: &SyntaxNode) -> Option<usize> {
@@ -948,6 +959,7 @@ impl<'a> Elab<'a> {
             || !top
             || (!in_port_list && has_port_list);
         let is_type = ast::has_token(decl, SyntaxKind::KwType);
+        let specparam = ast::has_token(decl, SyntaxKind::KwSpecparam);
         let dt = ast::child(decl, SyntaxKind::DataType);
         let declared = match &dt {
             Some(d) if is_implicit_signing_only(d) => None,
@@ -1006,16 +1018,22 @@ impl<'a> Elab<'a> {
                     None => signed_as(v, vty, force_signed),
                 },
                 _ => match ast::exprs(&pa).last() {
-                    Some(e) => match &declared {
-                        Some(t) => (self.eval_to(env, e, t), t.clone()),
-                        None => {
-                            let (v, t) = self.eval_typed(env, e);
-                            signed_as(v, t, force_signed)
+                    Some(e) => {
+                        self.const_names(env, e, !specparam);
+                        match &declared {
+                            Some(t) => (self.eval_to(env, e, t), t.clone()),
+                            None => {
+                                let (v, t) = self.eval_typed(env, e);
+                                signed_as(v, t, force_signed)
+                            }
                         }
-                    },
+                    }
                     None => (Value::Logic(LogicVec::xs(32)), Ty::integer()),
                 },
             };
+            if let Some(&f) = env.frames.last().filter(|_| specparam) {
+                self.specparams.insert((f, name.clone()));
+            }
             self.define(
                 env,
                 name.clone(),

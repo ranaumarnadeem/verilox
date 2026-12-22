@@ -1,0 +1,46 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an integer connected to an enum input port, a non-enum output port connected to an enum variable and an integer passed for an enum argument are errors; values of the type and casts are not"
+input_file: tests/fixtures/elab/error_enum_assign_port.sv
+---
+== diagnostics ==
+E-ENUM-ASSIGN 22:16 value assigned to a variable of type 'p::abc_t' is not of that type
+E-ENUM-ASSIGN 23:32 value assigned to a variable of type 'p::abc_t' is not of that type
+E-ENUM-ASSIGN 25:29 value assigned to a variable of type 'p::abc_t' is not of that type
+== output ==
+top (module top)
+  port input d: logic[1:0]
+  port output y: logic[1:0]
+  net d: logic[1:0] width 2
+  var y: logic[1:0] width 2
+  var s: p::abc_t width 2
+  var t1: p::abc_t width 2
+  var t2: p::abc_t width 2
+  var t3: p::abc_t width 2
+  var r: p::abc_t width 2
+  var w1: logic[1:0] width 2
+  var w2: logic[1:0] width 2
+top.bad_in (module leaf)
+  port input s: p::abc_t
+  port output t: p::abc_t
+  port output raw: logic[1:0]
+  net s: p::abc_t width 2
+  var t: p::abc_t width 2
+  var raw: logic[1:0] width 2
+top.bad_out (module leaf)
+  port input s: p::abc_t
+  port output t: p::abc_t
+  port output raw: logic[1:0]
+  net s: p::abc_t width 2
+  var t: p::abc_t width 2
+  var raw: logic[1:0] width 2
+top.good (module leaf)
+  port input s: p::abc_t
+  port output t: p::abc_t
+  port output raw: logic[1:0]
+  net s: p::abc_t width 2
+  var t: p::abc_t width 2
+  var raw: logic[1:0] width 2
+-- specializations --
+top: 1
+leaf: 3

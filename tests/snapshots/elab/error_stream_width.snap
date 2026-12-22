@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a stream wider than the variable it is assigned to is an error, in an initializer, a continuous and a procedural assignment; a stream that fits is not"
+input_file: tests/fixtures/elab/error_stream_width.sv
+---
+== diagnostics ==
+E-STREAM-WIDTH 8:15 stream of 16 bits does not fit the 8-bit value it is assigned to
+E-STREAM-WIDTH 10:10 stream of 16 bits does not fit the 8-bit value it is assigned to
+E-STREAM-WIDTH 11:15 stream of 16 bits does not fit the 8-bit value it is assigned to
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port input b: logic[7:0]
+  port output y: logic[15:0]
+  port output z: logic[7:0]
+  net a: logic[7:0] width 8
+  net b: logic[7:0] width 8
+  var y: logic[15:0] width 16
+  var z: logic[7:0] width 8
+  var init: logic[7:0] width 8
+  var narrow: logic[7:0] width 8
+-- specializations --
+top: 1

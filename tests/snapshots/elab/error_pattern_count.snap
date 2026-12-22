@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a positional assignment pattern with more or fewer values than the array has elements or the structure has members is an error; matching counts, replication and default are not"
+input_file: tests/fixtures/elab/error_pattern_count.sv
+---
+== diagnostics ==
+E-PATTERN-COUNT 12:10 assignment pattern has 4 values for 2 elements
+E-PATTERN-COUNT 13:10 assignment pattern has 3 values for 2 members
+E-PATTERN-COUNT 14:15 assignment pattern has 3 values for 4 elements
+== output ==
+top (module top)
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var two: top.pair_t$[1:0] width 16 unpacked [2]
+  var one: top.pair_t width 16
+  var m: logic[7:0]$[3:0] width 8 unpacked [4]
+  var ok1: top.pair_t width 16
+  var ok2: logic[7:0]$[3:0] width 8 unpacked [4]
+  var ok3: logic[7:0]$[3:0] width 8 unpacked [4]
+  var ok4: top.pair_t$[1:0] width 16 unpacked [2]
+-- specializations --
+top: 1

@@ -486,6 +486,14 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-107 | `elab/error_enum_assign` | 6.19.3, 6.19.4 | 2 | integers, arithmetic, another enum type, compound assignments and ++ on an enum variable; E-ENUM-ASSIGN |
 | EL-108 | `elab/enum_assign_ok` | 6.19.3 | 2 | enum constants, same-type variables, casts, conditional operators and enum parameters assign without errors |
 | EL-109 | `elab/error_enum_value` | 6.19 | 2 | a sized enum value whose size differs from the base type; E-ENUM-VALUE |
+| EL-110 | `elab/error_unknown_type` | 6.18 | 2 | a type name that nothing declares, in a typedef and a declaration, and a forward typedef never completed; a completed forward typedef is accepted; E-UNKNOWN-TYPE |
+| EL-111 | `elab/error_undeclared_const` | 6.20.2, 6.18 | 2 | an undeclared name in a dimension, a structure member and a parameter value; pattern keys and constant function calls are accepted; E-UNDECLARED |
+| EL-112 | `elab/error_specparam` | 6.20.5 | 2 | a specparam in the value of a parameter or localparam, not in another specparam; E-SPECPARAM |
+| EL-113 | `elab/error_packed_init` | 7.2.2 | 2 | a default value on a member of a packed structure, not of an unpacked one; E-PACKED-INIT |
+| EL-114 | `elab/error_select_width` | 11.5.1, 7.4.3 | 2 | an indexed part-select of zero or negative width, read and written; E-SELECT-WIDTH |
+| EL-115 | `elab/error_stream_width` | 11.4.14.3 | 2 | a stream wider than its target in an initializer, a continuous and a procedural assignment; E-STREAM-WIDTH |
+| EL-116 | `elab/error_pattern_count` | 10.9.1, 10.9.2 | 2 | a positional pattern with the wrong number of values for an array or a structure; replication, default and nested patterns are accepted; E-PATTERN-COUNT |
+| EL-117 | `elab/error_enum_assign_port` | 6.19.3, 23.3.3, 13.5 | 2 | an integer on an enum input port, a non-enum output on an enum variable and an integer for an enum argument; casts and values of the type are accepted; E-ENUM-ASSIGN |
 
 ### 8.5 Dataflow
 

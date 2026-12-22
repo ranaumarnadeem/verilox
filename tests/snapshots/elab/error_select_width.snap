@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an indexed part-select whose width is zero or negative is an error, read or written; a positive width is not"
+input_file: tests/fixtures/elab/error_select_width.sv
+---
+== diagnostics ==
+E-SELECT-WIDTH 10:15 width of an indexed part-select is 0, it must be positive
+E-SELECT-WIDTH 10:25 width of an indexed part-select is 0, it must be positive
+E-SELECT-WIDTH 11:24 width of an indexed part-select is -2, it must be positive
+== output ==
+top (module top)
+  param Z = 0
+  localparam N = -2
+  port input a: logic[7:0]
+  port output y: logic[7:0]
+  net a: logic[7:0] width 8
+  var y: logic[7:0] width 8
+  var t: logic[7:0] width 8
+-- specializations --
+top Z=0: 1
