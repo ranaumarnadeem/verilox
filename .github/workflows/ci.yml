@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "17 2 * * *" # nightly corpus job
+    - cron: "17 2 * * *" # nightly corpus, proofs and fuzz jobs
   workflow_dispatch:
 
 env:
@@ -170,8 +170,11 @@ jobs:
           sudo apt-get install -y yosys
           bash bench/make_netlist.sh
           bash bench/make_netlist.sh 8
-      - name: Corpus tests (ignored by default)
-        run: cargo test --workspace -- --ignored
+      - name: Corpus tests and sv-tests verdicts (ignored by default)
+        run: cargo test --workspace --release -- --ignored
+        env:
+          SV_TESTS: ${{ github.workspace }}/corpus/sv-tests
+          SV_TESTS_KNOWN: ${{ github.workspace }}/tests/sv-tests-known.tsv
       - name: Time and peak memory per design
         run: |
           cargo build --release -p verilox-cli
@@ -206,3 +209,76 @@ jobs:
           target/release/verilox emit --rtlil --top ibex_top -I "$PRIM" \
             -I "$I/vendor/lowrisc_ip/dv/sv/dv_utils" "${srcs[@]}" "${libs[@]}" > ibex.il
           yosys -q -p "read_rtlil ibex.il; hierarchy -check -top ibex_top; proc; check -assert; synth -top ibex_top; check -assert"
+
+  proofs:
+    # RTLIL against yosys-slang's reading of the same sources, instance by
+    # instance, with the clock, reset and enable nets of every register.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache corpus
+        uses: actions/cache@v5
+        with:
+          path: corpus
+          key: corpus-${{ hashFiles('scripts/fetch_corpus.sh') }}
+      - run: bash scripts/fetch_corpus.sh
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+      - run: cargo build --release -p verilox-cli
+      - name: SERV
+        run: |
+          python3 scripts/equiv_hier.py --top serv_rf_top --work "$RUNNER_TEMP/serv" \
+            --jobs 2 -- -D SYNTHESIS corpus/serv/rtl/*.v
+      - name: PicoRV32
+        run: |
+          python3 scripts/equiv_hier.py --top picorv32 --work "$RUNNER_TEMP/picorv32" \
+            --jobs 2 -- corpus/picorv32/picorv32.v
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: proofs
+          path: |
+            ${{ runner.temp }}/serv/pairs/*/*.log
+            ${{ runner.temp }}/serv/pairs/*/clk.txt
+            ${{ runner.temp }}/picorv32/pairs/*/*.log
+            ${{ runner.temp }}/picorv32/pairs/*/clk.txt
+
+  fuzz:
+    # Ten minutes per target from the fixtures and the inputs kept from
+    # earlier nights. libFuzzer needs a nightly toolchain.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [lex, preprocess, parse, elab]
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Inputs from earlier nights
+        uses: actions/cache@v5
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target }}-
+      - name: Seed with the fixtures
+        run: |
+          mkdir -p "fuzz/corpus/${{ matrix.target }}"
+          find tests/fixtures -type f \( -name '*.sv' -o -name '*.svh' -o -name '*.v' -o -name '*.vh' \) |
+            while read -r f; do
+              cp -n "$f" "fuzz/corpus/${{ matrix.target }}/$(printf '%s' "${f#tests/fixtures/}" | tr / _)"
+            done
+      - run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=600 -max_len=4096 -timeout=10
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts

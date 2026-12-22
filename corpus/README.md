@@ -7,6 +7,8 @@ Fetch with `scripts/fetch_corpus.sh` (commits pinned in the script).
 |---|---|---|
 | PicoRV32 | Verilog-2005, single file | corpus tests, Pyverilog benchmarks |
 | Ibex | SystemVerilog, multi-file | corpus tests (parse, elaboration) |
+| SERV | Verilog-2005, multi-file | equivalence with yosys-slang (`scripts/equiv_hier.py`) |
+| sv-tests | SystemVerilog, one file per test | conformance (`sv_tests` in `verilox-testkit`) |
 
 Generated from PicoRV32, also git-ignored:
 

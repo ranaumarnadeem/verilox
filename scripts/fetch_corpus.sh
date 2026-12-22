@@ -12,6 +12,8 @@ mkdir -p "$CORPUS"
 REPOS=(
   "picorv32|https://github.com/YosysHQ/picorv32.git|ef203c2b0a3fb793280f5114941416c425c5b461"
   "ibex|https://github.com/lowRISC/ibex.git|741f02acd1a9dddf5d4ce04a7274b97a04b60264"
+  "serv|https://github.com/olofk/serv.git|f200eb2ed7b69ac1c6b8eddd47654522aeee5ce8"
+  "sv-tests|https://github.com/chipsalliance/sv-tests.git|f0c58e94b3ff0091b16d5941c4c6c06f295e136b"
 )
 
 fetch() {

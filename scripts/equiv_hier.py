@@ -44,6 +44,7 @@ Usage: python3 scripts/equiv_hier.py --top T --work DIR [--jobs N] [--limit S]
            [--mem GB] [--slang-opt X] [--clocks-only] -- <files and options for both tools>
 Env:   VERILOX (default target/release/verilox), YOSYS (default yosys),
        SLANG_PLUGIN: yosys-slang's slang.so (default: slang)
+Exit status 1 when a pair is not proven or its clock nets differ.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -502,6 +503,8 @@ sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq {o.bmc_seq} -set
           f"of {sum(len(j['paths']) for j in res)}, {time.time() - start:.0f} s")
     with open(W("result.json"), "w") as f:
         json.dump([{k: v for k, v in j.items() if k != "text"} for j in res], f, indent=1)
+    if any(j["status"] not in ("ok", "ok-2state", "ok-pdr", "clocks") for j in res):
+        sys.exit(1)
 
 
 

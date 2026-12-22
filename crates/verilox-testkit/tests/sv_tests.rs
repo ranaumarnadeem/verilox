@@ -3,8 +3,10 @@
 //! `SV_TESTS=<clone> cargo test --release -p verilox-testkit --test sv_tests -- --ignored --nocapture`.
 //! Each test is parsed, and elaborated when its `:type:` names elaboration
 //! or simulation. `SV_TESTS_OUT=<file>` also writes one line per test.
+//! `SV_TESTS_KNOWN=<file>` fails the run when the tests with a wrong verdict
+//! are not the ones the file lists; `SV_TESTS_KNOWN_UPDATE=1` rewrites it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -192,6 +194,7 @@ fn sv_tests() {
     // unsynthesizable, the rest.
     let mut table: BTreeMap<(String, &str), [usize; 6]> = BTreeMap::new();
     let mut lines = String::new();
+    let mut wrong = String::new();
     for path in files {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -219,6 +222,10 @@ fn sv_tests() {
             Outcome::Error(e) | Outcome::Panic(e) => e.as_str(),
             _ => "",
         };
+        if outcome.column() > 1 {
+            let slashed = rel.to_string_lossy().replace('\\', "/");
+            let _ = writeln!(wrong, "{slashed}\t{}", COLUMNS[outcome.column()]);
+        }
         let _ = writeln!(
             lines,
             "{}\t{}\t{}\t{}\t{}",
@@ -250,4 +257,21 @@ fn sv_tests() {
     if let Some(out) = std::env::var_os("SV_TESTS_OUT") {
         std::fs::write(out, lines).unwrap();
     }
+    let Some(known) = std::env::var_os("SV_TESTS_KNOWN") else {
+        return;
+    };
+    if std::env::var_os("SV_TESTS_KNOWN_UPDATE").is_some() {
+        std::fs::write(&known, &wrong).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&known).unwrap().replace('\r', "");
+    let was: BTreeSet<&str> = expected.lines().collect();
+    let now: BTreeSet<&str> = wrong.lines().collect();
+    let new: Vec<&&str> = now.difference(&was).collect();
+    let gone: Vec<&&str> = was.difference(&now).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "wrong verdicts differ from the known list\nnew: {new:#?}\nno longer wrong: {gone:#?}\n\
+         update the list with SV_TESTS_KNOWN_UPDATE=1"
+    );
 }
