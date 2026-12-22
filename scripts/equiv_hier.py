@@ -20,12 +20,28 @@ Identical cells of both sides are merged (`opt_merge`), so a wide multiplier
 fed the same operands needs no SAT proof.
 
 A pair is "ok" when proven with x modelled, "ok-2state" when proven with x as
-a value on both sides and an 8-cycle run from zero finds no output where
-yosys-slang's value is 0 or 1 and verilox's differs. Power-up values are not
-compared.
+a value on both sides and an N-cycle run from zero (`--bmc-seq`, default 8)
+finds no output where yosys-slang's value is 0 or 1 and verilox's differs.
+Power-up values are not compared.
+
+Induction fails where some register differs in states that cannot be reached.
+With `--engine both` such pairs, and pairs that time out, go to an unbounded
+check on a 2-state miter: yosys-abc `dprove` (register correspondence and
+induction), then `pdr` if that is undecided. Every x becomes 0 before any
+optimization, so x and its negation cannot both read 0. Registers start at
+zero, and with `--reset` the reset port is held active in the first cycle, so
+the check covers every state reachable from reset. Such a pair is "ok-pdr"
+when it is proved and the x-aware N-cycle run from reset agrees.
+
+The equivalence commands step every flip-flop on one global clock, so they do
+not see which clock or asynchronous reset drives a register. A structural
+check covers that: after `proc; flatten`, every flip-flop, latch and memory
+port is keyed by the name of its output, and its clock, reset, enable and
+their polarities are compared by net name. A control net with no name on
+either side is counted as unchecked.
 
 Usage: python3 scripts/equiv_hier.py --top T --work DIR [--jobs N] [--limit S]
-           [--mem GB] [--slang-opt X] -- <files and options for both tools>
+           [--mem GB] [--slang-opt X] [--clocks-only] -- <files and options for both tools>
 Env:   VERILOX (default target/release/verilox), YOSYS (default yosys),
        SLANG_PLUGIN: yosys-slang's slang.so (default: slang)
 """
@@ -34,6 +50,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 PLUG = os.environ.get("SLANG_PLUGIN", "slang")
 YOSYS = os.environ.get("YOSYS", "yosys")
+ABC = os.environ.get("YOSYS_ABC", "yosys-abc")
 
 
 class Module:
@@ -152,6 +169,102 @@ def render(m, new_name, cut, child_ports, rename_types):
     return out
 
 
+CONTROLS = {"CLK": "CLK_POLARITY", "ARST": "ARST_POLARITY", "SET": "SET_POLARITY",
+            "CLR": "CLR_POLARITY", "ALOAD": "ALOAD_POLARITY", "EN": "EN_POLARITY"}
+
+
+def controls(mod):
+    """{output bit name: sorted control description} of a flattened JSON module."""
+    names = {}
+    for n, net in mod["netnames"].items():
+        if net.get("hide_name"):
+            continue
+        for i, b in enumerate(net["bits"]):
+            names.setdefault(b, []).append(n if len(net["bits"]) == 1 else f"{n}[{i}]")
+    ports = {b for p in mod["ports"].values() for b in p["bits"]}
+
+    def net(b):
+        if isinstance(b, str):
+            return "const " + b
+        ns = names.get(b)
+        if not ns:
+            return None
+        return ("port " if b in ports else "") + "|".join(sorted(ns))
+
+    out, unchecked = {}, 0
+    for c in mod["cells"].values():
+        ty, conn, par = c["type"], c["connections"], c["parameters"]
+        if ty in ("$memwr_v2", "$memrd_v2"):
+            if ty == "$memrd_v2" and not int(str(par.get("CLK_ENABLE", "0")), 2):
+                continue
+            outs, kind = [f"{ty} {par['MEMID']}"], ty
+        elif ty.startswith(("$dff", "$adff", "$sdff", "$aldff", "$dlatch")):
+            outs = [n for b in conn["Q"] for n in names.get(b, [])[:1]]
+            kind = next(k for k in ("dffsr", "adff", "aldff", "dlatch", "dff") if k in ty)
+            if kind == "aldff" and all(isinstance(b, str) for b in conn["AD"]):
+                # A constant asynchronous load is an asynchronous reset; the proof compares the value.
+                kind, conn = "adff", {("ARST" if p == "ALOAD" else p): v for p, v in conn.items()}
+                par = {("ARST_POLARITY" if p == "ALOAD_POLARITY" else p): v for p, v in par.items()}
+        else:
+            continue
+        desc = [kind]
+        for p, pol in CONTROLS.items():
+            if p in conn and (p != "EN" or kind == "dlatch"):
+                for b in conn[p][:1]:
+                    n = net(b)
+                    if n is None:
+                        unchecked += 1
+                        n = "unnamed"
+                    desc.append(f"{p}={n}/{int(str(par.get(pol, '1')), 2) & 1}")
+        for o in outs:
+            out.setdefault(o, set()).add(" ".join(desc))
+    return out, unchecked
+
+
+def clock_check(d, run):
+    """Differences in clocking between gold and gate, or None when Yosys fails."""
+    with open(os.path.join(d, "clk.ys"), "w") as f:
+        f.write(f"read_rtlil {d}/pair.il\nproc\nflatten\nopt_clean\nwrite_json {d}/clk.json\n")
+    if run("clk.ys", "clk.log") != 0:
+        return None
+    with open(os.path.join(d, "clk.json")) as f:
+        mods = json.load(f)["modules"]
+    (g, gu), (h, hu) = controls(mods["gold"]), controls(mods["gate"])
+    diffs = [f"{k}: {sorted(g[k])} vs {sorted(h[k])}" for k in sorted(set(g) & set(h)) if g[k] != h[k]]
+    with open(os.path.join(d, "clk.txt"), "w") as f:
+        f.write(f"compared {len(set(g) & set(h))}, gold only {len(set(g) - set(h))}, "
+                f"gate only {len(set(h) - set(g))}, unchecked controls {gu}/{hu}\n")
+        f.write("\n".join(diffs) + "\n")
+    return diffs
+
+
+def reset_wrap(lines, port, level):
+    """The pair with `port` of gold and gate held at `level` in the first cycle, or None."""
+    out, mod, done = [], None, set()
+    for l in lines:
+        if l.startswith("module "):
+            mod = l.split()[1]
+        t = l.split()
+        if mod in ("\\gold", "\\gate") and l.startswith("  wire ") and "input" in t and t[-1] == "\\" + port and "width" not in t:
+            p = "\\" + port
+            gate = "$and" if level == "0" else "$or"
+            started = p + "__started" if level == "0" else p + "__first"
+            out += [l.replace(p, p + "__raw"), f"  wire {p}", "  attribute \\init 1'0", f"  wire {p}__started",
+                    f"  cell $ff ${port}__ff", "    parameter \\WIDTH 1", "    connect \\D 1'1",
+                    f"    connect \\Q {p}__started", "  end"]
+            if level != "0":
+                out += [f"  wire {started}", f"  cell $not ${port}__not", "    parameter \\A_SIGNED 0",
+                        "    parameter \\A_WIDTH 1", "    parameter \\Y_WIDTH 1",
+                        f"    connect \\A {p}__started", f"    connect \\Y {started}", "  end"]
+            out += [f"  cell {gate} ${port}__gate", "    parameter \\A_SIGNED 0", "    parameter \\B_SIGNED 0",
+                    "    parameter \\A_WIDTH 1", "    parameter \\B_WIDTH 1", "    parameter \\Y_WIDTH 1",
+                    f"    connect \\A {p}__raw", f"    connect \\B {started}", f"    connect \\Y {p}", "  end"]
+            done.add(mod)
+            continue
+        out.append(l)
+    return out if done == {"\\gold", "\\gate"} else None
+
+
 def closure(mods, name, seen):
     if name in seen or name not in mods:
         return
@@ -172,6 +285,11 @@ def main():
     ap.add_argument("--only", default="", help="prove only instances whose path contains this")
     ap.add_argument("--gate-il", default="", help="use this RTLIL instead of running verilox")
     ap.add_argument("--dry", action="store_true", help="pair and count, prove nothing")
+    ap.add_argument("--clocks-only", action="store_true", help="run only the clock wiring check")
+    ap.add_argument("--engine", choices=("induct", "pdr", "both"), default="induct",
+                    help="both: PDR where induction fails or times out")
+    ap.add_argument("--reset", default="", help="PORT:LEVEL, the reset held active in the first PDR cycle")
+    ap.add_argument("--bmc-seq", type=int, default=8, help="cycles of the x-aware run from zero or reset")
     ap.add_argument("args", nargs=argparse.REMAINDER)
     o = ap.parse_args()
     start = time.time()
@@ -256,6 +374,45 @@ def main():
             order.append(key)
         jobs[key]["paths"].append(path)
 
+    def pdr(d, j, run, before):
+        """Unbounded 2-state proof from reset by PDR, then the x-aware N-cycle check."""
+        r_il = os.path.join(d, "pair_r.il")
+        il, bmc = (r_il, "bmc_r.ys") if os.path.exists(r_il) else (os.path.join(d, "pair.il"), "bmc.ys")
+        with open(os.path.join(d, "pdr.ys"), "w") as f:
+            f.write(f"""read_rtlil {il}
+proc; flatten; opt_clean; tribuf -formal; memory_collect; memory_map
+setundef -undriven -zero; setundef -zero; opt -keepdc
+async2sync; opt_clean
+setundef -init -zero; setundef -undriven -zero
+miter -equiv -flatten gold gate miter
+hierarchy -top miter
+flatten; setundef -zero; opt -fast; opt_clean
+techmap; opt -fast -nodffe -nosdff; dffunmap; setundef -zero; aigmap; opt_clean
+write_aiger -zinit {d}/m.aig
+""")
+        if run("pdr.ys", "pdr_y.log") != 0:
+            return before + " PDR-ERROR"
+        with open(os.path.join(d, "m.aig"), "rb") as f:
+            latches = int(f.readline().split()[3])
+        abc = lambda cmd: subprocess.run(f"ulimit -v {o.mem * 1000000}; timeout -k 30 {o.limit} {ABC} -c "
+                                         f"'read_aiger {d}/m.aig; {cmd}' > {d}/pdr.log 2>&1", shell=True).returncode
+        r = abc("dprove")
+        out = open(os.path.join(d, "pdr.log")).read()
+        decided = "Networks are equivalent" in out or "not equivalent" in out or "was asserted" in out or re.search(r"\b(UN)?SATISFIABLE\b", out)
+        if not decided and latches:
+            r = abc("fold; pdr")
+            out = open(os.path.join(d, "pdr.log")).read()
+        if "Networks are equivalent" in out or "Property proved" in out or re.search(r"\bUNSATISFIABLE\b", out):
+            rb = run(bmc, "b.log")
+            if rb == 0:
+                return "ok-pdr"
+            if "model found: FAIL" in open(os.path.join(d, "b.log"), errors="replace").read():
+                return "DIFFERS (x-aware bmc)"
+            return "PDR-PROVED X-BMC-" + ("TIMEOUT" if rb == 124 else f"ERROR rc {rb}")
+        if "not equivalent" in out or "was asserted" in out or re.search(r"\bSATISFIABLE\b", out):
+            return "DIFFERS (pdr counterexample)"
+        return before + (" PDR-TIMEOUT" if r == 124 else " PDR-UNDECIDED")
+
     def prove(key):
         j = jobs[key]
         d = W("pairs", key)
@@ -283,29 +440,47 @@ equiv_struct
 proc; flatten; opt_clean; tribuf -formal; memory_map; setundef -init -zero; setundef -undriven -zero; opt; async2sync; opt_clean
 miter -equiv -flatten -make_outputs -ignore_gold_x gold gate miter
 hierarchy -top miter
-sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq 8 -set-init-zero miter
+sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq {o.bmc_seq} -set-init-zero miter
 """)
+        if o.reset:
+            wrapped = reset_wrap(j["text"], *o.reset.split(":"))
+            if wrapped:
+                with open(os.path.join(d, "pair_r.il"), "w") as f:
+                    f.write("\n".join(wrapped) + "\n")
+                with open(os.path.join(d, "bmc_r.ys"), "w") as f:
+                    f.write(open(os.path.join(d, "bmc.ys")).read().replace("pair.il", "pair_r.il"))
         run = lambda ys, log: subprocess.run(
             f"ulimit -v {o.mem * 1000000}; timeout -k 30 {o.limit} {YOSYS} -q -l {d}/{log} {d}/{ys} > /dev/null 2>&1",
             shell=True).returncode
         t = time.time()
-        r = run("eq.ys", "y.log")
-        if r == 0:
+        clk = clock_check(d, run)
+        r = 1 if o.clocks_only or o.engine == "pdr" else run("eq.ys", "y.log")
+        un = 0
+        if o.clocks_only:
+            st = "clocks"
+        elif o.engine == "pdr":
+            st = "-"
+        elif r == 0:
             st = "ok"
         elif r == 124:
             st = "TIMEOUT"
         else:
-            un = 0
             try:
                 un = sum(1 for l in open(f"{d}/y.log") if "Unproven $equiv" in l)
             except OSError:
                 pass
             st = f"DIFFERS ({un} unproven)" if un else "ERROR"
-            if un and run("eq2.ys", "y2.log") == 0 and run("bmc.ys", "b.log") == 0:
+            if un and o.engine == "induct" and run("eq2.ys", "y2.log") == 0 and run("bmc.ys", "b.log") == 0:
                 st = "ok-2state"
+        if r != 0 and not o.clocks_only and o.engine != "induct" and (un or st in ("-", "TIMEOUT")):
+            st = pdr(d, j, run, st)
         el = time.time() - t
         if j["bad"]:
             st += f" PORTS-DIFFER {j['bad']}"
+        if clk is None:
+            st += " CLOCK-CHECK-ERROR"
+        elif clk:
+            st += f" CLOCKS-DIFFER ({len(clk)}, see {d}/clk.txt)"
         j.update(status=st, seconds=round(el, 1))
         print(f"{st:24} {el:7.1f}s {j['gate'][1:]:50} {j['paths'][0]}{' +%d' % (len(j['paths']) - 1) if len(j['paths']) > 1 else ''}", flush=True)
         return j
@@ -323,7 +498,7 @@ sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq 8 -set-init-zero
     for j in res:
         summary[j["status"].split()[0]] = summary.get(j["status"].split()[0], 0) + 1
     count = lambda st: sum(len(j["paths"]) for j in res if j["status"] == st)
-    print(f"SUMMARY {o.top}: {summary}; instances ok {count('ok')}, ok-2state {count('ok-2state')}, "
+    print(f"SUMMARY {o.top}: {summary}; instances ok {count('ok')}, ok-2state {count('ok-2state')}, ok-pdr {count('ok-pdr')}, "
           f"of {sum(len(j['paths']) for j in res)}, {time.time() - start:.0f} s")
     with open(W("result.json"), "w") as f:
         json.dump([{k: v for k, v in j.items() if k != "text"} for j in res], f, indent=1)

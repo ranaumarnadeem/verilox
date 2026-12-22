@@ -71,22 +71,29 @@ closest match to `emit --rtlil`.
 `scripts/equiv_hier.py`: verilox's RTLIL against yosys-slang's reading of the
 same sources, proven one instance at a time with Yosys's `equiv_simple` and
 `equiv_induct`, x modelled. Four proofs at a time, 5 GB and 40 minutes each.
+Every pair also has the same clock, reset and enable nets, with the same
+polarities, on each flip-flop, latch and memory port (in PicoRV32, 68 latch
+enables without a net name are not compared).
 
 | Design | Instances | Proven | Wall time |
 |---|---|---|---|
 | PicoRV32 | 1 | 1 | 67 s |
 | Ibex (`ibex_top`) (6) | 37 | 37 | 1 min |
 | SweRV EH1 (`veer`) | 3,670 | 3,670 | 15 min |
-| CVA6 (`cva6`) (7) | 393 | 386 | 27 min |
+| CVA6 (`cva6`) (7) | 393 | 393 | 27 min |
 
 6. With the unused `unused_scramble_inputs` initializer of `ibex_top.sv`
    removed, which yosys-slang does not read.
-7. With `-D VERILATOR`, which leaves out the instruction tracer. Not proven:
-   `tlb` (two instances), `bht`, `btb` and `lsu_bypass`, where the induction
-   does not close, and `wt_dcache_wbuffer` and `scoreboard`, which time out.
-   Each of the seven, simulated alone in Icarus with 5,000 random cycles
-   after a reset, gives the same outputs as yosys-slang's netlist. The SRAM
-   models are inside `translate_off` text, which both tools skip.
+7. With `-D VERILATOR`, which leaves out the instruction tracer. In `tlb`
+   (two instances), `bht`, `btb` and `lsu_bypass` the induction does not
+   close, and `wt_dcache_wbuffer` and `scoreboard` time out. These seven are
+   proven from reset (`--engine both --reset rst_ni:0`, 22 min more):
+   yosys-abc `dprove` or `pdr` proves the 2-state miter for every reachable
+   state, and the x-aware run from reset agrees for 4 cycles, 2 for
+   `wt_dcache_wbuffer`. For `scoreboard` that run needs more than 18 GB;
+   simulated alone in Icarus with 5,000 random cycles after a reset, it gives
+   the same outputs as yosys-slang's netlist. The SRAM models are inside
+   `translate_off` text, which both tools skip.
 
 Random simulation of whole cores with the same tool: PicoRV32, 20,000 cycles,
 no difference; `ibex_top`, three seeds of 20,000 cycles, no output where the
@@ -114,14 +121,14 @@ Pyverilog parses SERV in 1.82 s and Hazard3 in 2.06 s (verilox 0.018 s and
 | Core | Instances | Proven | Wall time |
 |---|---|---|---|
 | SERV | 14 | 14 | 20 s |
-| Hazard3 | 15 | 14 (8) | 38 s |
+| Hazard3 | 15 | 15 (8) | 38 s |
 | CV32E40P | 25 | 25 | 32 s |
 | CVE2 | 46 | 46 | 20 s |
 | VeeR EL2 with its wrapper (9) | 6,499 | 6,499 | 31 min |
 
-8. Not proven: `hazard3_csr`, where the induction does not close. It gives
-   yosys-slang's outputs in random simulation and for 12 cycles from reset,
-   x modelled.
+8. In `hazard3_csr` the induction does not close. It is proven from reset
+   (`--engine both --reset rst_n:0`) as in note 7, with the x-aware run
+   agreeing for 8 cycles.
 9. A top made for the purpose instantiates the two `el2_mem_if` interfaces
    and `el2_veer_wrapper`, whose interface ports cannot be the ports of a
    top. yosys-slang reads the files as one unit (`--single-unit`), as
