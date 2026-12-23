@@ -242,6 +242,8 @@ jobs:
           key: corpus-${{ hashFiles('scripts/fetch_corpus.sh') }}
       - run: bash scripts/fetch_corpus.sh
       - uses: YosysHQ/setup-oss-cad-suite@v3
+        with:
+          version: "2026-12-22"
       - run: cargo build --release -p verilox-cli
       - name: SERV
         run: |
@@ -262,6 +264,7 @@ jobs:
         with:
           name: proofs
           path: |
+            ${{ runner.temp }}/*/gold.log
             ${{ runner.temp }}/serv/pairs/*/*.log
             ${{ runner.temp }}/serv/pairs/*/clk.txt
             ${{ runner.temp }}/serv-emitted/pairs/*/*.log

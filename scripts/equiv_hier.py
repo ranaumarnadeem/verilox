@@ -331,7 +331,9 @@ def main():
     r = subprocess.run([YOSYS, "-m", PLUG, "-q", "-l", W("gold.log"), "-p", ys], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ts = time.time() - t0
     if r.returncode != 0:
-        print(f"SLANG-ERROR, see {W('gold.log')}"); sys.exit(1)
+        with open(W("gold.log"), errors="replace") as f:
+            print("".join(f.readlines()[-20:]))
+        print(f"SLANG-ERROR exit {r.returncode}, see {W('gold.log')}"); sys.exit(1)
     gold, gate = parse(W("gold.il")), parse(W("gate.il"))
     top = "\\" + o.top
 
