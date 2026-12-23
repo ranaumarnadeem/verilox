@@ -175,7 +175,9 @@ fn render_events(db: &SourceDb, main: FileId, pp: &Preprocessed, body: &mut Stri
     for e in &pp.events {
         let what = match &e.kind {
             EventKind::Include(f) => format!("include {}", db.file(*f).name()),
-            EventKind::Timescale { unit, precision } => format!(
+            EventKind::Timescale {
+                unit, precision, ..
+            } => format!(
                 "timescale {}{} / {}{}",
                 unit.magnitude,
                 unit.unit.as_str(),
@@ -188,7 +190,9 @@ fn render_events(db: &SourceDb, main: FileId, pp: &Preprocessed, body: &mut Stri
             EventKind::EndCellDefine => "endcelldefine".into(),
             EventKind::UnconnectedDrive(p) => format!("unconnected_drive {p}"),
             EventKind::NoUnconnectedDrive => "nounconnected_drive".into(),
-            EventKind::Line { line, name, level } => {
+            EventKind::Line {
+                line, name, level, ..
+            } => {
                 let file = db.file(e.span.file);
                 let next = file.line_start(db.line_col(e.span).line + 1);
                 let shown = file.location(next);
@@ -266,17 +270,19 @@ pub fn elaborate_fixture(fx: &Fixture) -> Elaborated {
     let ids: Vec<_> = files.iter().map(|&(f, _)| f).collect();
     let pps = preprocess_all(&mut db, &ids, &opts);
     let trees: Vec<_> = pps.iter().map(|pp| parse(&db, pp, &parse_opts)).collect();
-    let inputs: Vec<verilox_hir::Input> = files
+    let inputs: Vec<verilox_hir::internal::Input> = files
         .iter()
         .zip(pps.iter().zip(&trees))
-        .map(|(&(file, library), (pp, parse))| verilox_hir::Input {
-            file,
-            pp,
-            parse,
-            library,
-        })
+        .map(
+            |(&(file, library), (pp, parse))| verilox_hir::internal::Input {
+                file,
+                pp,
+                parse,
+                library,
+            },
+        )
         .collect();
-    let lib = verilox_hir::Library::build(&inputs);
+    let lib = verilox_hir::internal::library(&inputs);
     let tops = match fx.directives.top.as_deref() {
         None | Some("auto") => Vec::new(),
         Some(t) => vec![t.to_string()],

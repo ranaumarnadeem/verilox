@@ -21,6 +21,7 @@ pub enum RewriteError {
     /// No module or interface has this name.
     UnknownModule(String),
     /// The module's own scope declares no such name.
+    #[non_exhaustive]
     UnknownName {
         /// The module.
         module: String,
@@ -28,6 +29,7 @@ pub enum RewriteError {
         name: String,
     },
     /// The module has no port of this name.
+    #[non_exhaustive]
     NotAPort {
         /// The module.
         module: String,
@@ -36,6 +38,7 @@ pub enum RewriteError {
     },
     /// The module already declares the name, or a scope in it does where
     /// the renamed name is used.
+    #[non_exhaustive]
     AlreadyDeclared {
         /// The module.
         module: String,
@@ -43,6 +46,7 @@ pub enum RewriteError {
         name: String,
     },
     /// The module already uses the name for something declared outside it.
+    #[non_exhaustive]
     NameInUse {
         /// The module.
         module: String,
@@ -56,6 +60,7 @@ pub enum RewriteError {
     /// The edit would change text that a macro expansion produced.
     InMacro(String),
     /// An instance connects the module's ports by position.
+    #[non_exhaustive]
     PositionalConnection {
         /// The module that contains the instance.
         module: String,
@@ -63,6 +68,7 @@ pub enum RewriteError {
         instance: String,
     },
     /// An instance connects the module's ports with `.*`.
+    #[non_exhaustive]
     WildcardConnection {
         /// The module that contains the instance.
         module: String,

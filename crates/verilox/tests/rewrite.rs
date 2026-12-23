@@ -214,7 +214,7 @@ endmodule
         RewriteError::UnknownName { .. }
     ));
     assert!(
-        matches!(err("m", "a", "b"), RewriteError::AlreadyDeclared { module, name } if (module.clone(), name.clone()) == named("b"))
+        matches!(err("m", "a", "b"), RewriteError::AlreadyDeclared { module, name, .. } if (module.clone(), name.clone()) == named("b"))
     );
     assert!(
         matches!(err("m", "a", "c"), RewriteError::AlreadyDeclared { name, .. } if name == "c")
@@ -230,7 +230,7 @@ endmodule
     ));
     assert!(matches!(
         err("child", "a", "x"),
-        RewriteError::WildcardConnection { module, instance } if module == "m" && instance == "u"
+        RewriteError::WildcardConnection { module, instance, .. } if module == "m" && instance == "u"
     ));
 }
 
@@ -422,13 +422,10 @@ endmodule
 ";
     let (_d, c) = compile("positional", &[("m.sv", src)]).unwrap();
     let mut r = Rewriter::new();
-    assert_eq!(
+    assert!(matches!(
         r.remove_port(&c, "child", "a").unwrap_err(),
-        RewriteError::PositionalConnection {
-            module: "top".into(),
-            instance: "u".into()
-        }
-    );
+        RewriteError::PositionalConnection { module, instance, .. } if module == "top" && instance == "u"
+    ));
     assert!(matches!(
         r.remove_port(&c, "child", "zz").unwrap_err(),
         RewriteError::NotAPort { .. }

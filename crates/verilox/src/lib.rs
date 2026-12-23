@@ -126,7 +126,7 @@ impl std::error::Error for CompileError {}
 /// diagnostics; only unreadable files are an `Err`.
 pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
     let (db, files, pps, trees, design) = on_large_stack(|| front_end(sources))?;
-    let library = hir::Library::build(&inputs(&files, &pps, &trees));
+    let library = hir::internal::library(&inputs(&files, &pps, &trees));
     let mut diagnostics: Vec<Diagnostic> = pps
         .iter()
         .flat_map(|p| p.diagnostics.iter().cloned())
@@ -178,7 +178,7 @@ fn front_end(sources: &Sources) -> Result<FrontEnd, CompileError> {
         .iter()
         .map(|pp| syntax::parse(&db, pp, &parse_options))
         .collect();
-    let library = hir::Library::build(&inputs(&files, &pps, &trees));
+    let library = hir::internal::library(&inputs(&files, &pps, &trees));
     let mut elab_options = elab::Options::default();
     elab_options.tops.clone_from(&sources.tops);
     elab_options.blackbox_unknown = sources.blackbox_unknown;
@@ -196,11 +196,11 @@ fn inputs<'a>(
     files: &[(FileId, bool)],
     pps: &'a [syntax::Preprocessed],
     trees: &'a [syntax::Parse],
-) -> Vec<hir::Input<'a>> {
+) -> Vec<hir::internal::Input<'a>> {
     files
         .iter()
         .zip(pps.iter().zip(trees))
-        .map(|(&(file, library), (pp, parse))| hir::Input {
+        .map(|(&(file, library), (pp, parse))| hir::internal::Input {
             file,
             pp,
             parse,

@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verilox_diag::{Diagnostic, Severity};
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Define, Options, ParseOptions};
 
@@ -119,7 +119,7 @@ fn errors(path: &Path, root: &Path, h: &Header) -> Vec<String> {
         .cloned()
         .collect();
     if h.elaborate {
-        let lib = Library::build(&[Input {
+        let lib = library(&[Input {
             file,
             pp: &pp,
             parse: &tree,

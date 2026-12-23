@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use verilox_diag::{Diagnostic, Severity};
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, preprocess_all, Options, ParseOptions};
 use verilox_testkit::corpus_root;
@@ -103,7 +103,7 @@ fn elab_errors(d: &Design) -> (Vec<String>, usize) {
             library,
         })
         .collect();
-    let lib = Library::build(&inputs);
+    let lib = library(&inputs);
     let mut elab_options = verilox_elab::Options::default();
     elab_options.tops.clone_from(&d.tops);
     elab_options.blackbox_unknown = d.blackbox_unknown;

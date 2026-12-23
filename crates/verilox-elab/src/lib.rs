@@ -203,6 +203,7 @@ impl Direction {
 
 /// Whether a signal is a net or a variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SignalKind {
     /// Net, such as `wire` or an input port.
     Net,

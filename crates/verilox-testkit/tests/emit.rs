@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use verilox_diag::{has_errors, Diagnostic};
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess_all, Options, ParseOptions};
 use verilox_testkit::{corpus_root, discover, Stage};
@@ -44,7 +44,7 @@ fn compile(files: &[(String, String)], top: Option<&str>, include: &[PathBuf]) -
             library: false,
         })
         .collect();
-    let lib = Library::build(&inputs);
+    let lib = library(&inputs);
     let mut elab_options = verilox_elab::Options::default();
     elab_options.tops = top.map(|t| vec![t.to_string()]).unwrap_or_default();
     let design = verilox_elab::elaborate(&lib, &elab_options);

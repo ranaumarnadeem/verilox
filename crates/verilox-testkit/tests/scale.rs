@@ -2,7 +2,7 @@
 //! Long inputs stay within time and stack: a flat chain of operators builds
 //! a tree as deep as the chain is long.
 
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
@@ -20,7 +20,7 @@ fn run_chain(n: usize) {
     let pp = preprocess(&mut db, file, &Options::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
     assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
-    let lib = Library::build(&[Input {
+    let lib = library(&[Input {
         file,
         pp: &pp,
         parse: &tree,
@@ -54,7 +54,7 @@ fn run_case_fsm(n: usize) {
     let pp = preprocess(&mut db, file, &Options::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
     assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
-    let lib = Library::build(&[Input {
+    let lib = library(&[Input {
         file,
         pp: &pp,
         parse: &tree,
@@ -84,7 +84,7 @@ fn many_declarations_in_one_module() {
     let file = db.add("wires.sv".to_string(), text);
     let pp = preprocess(&mut db, file, &Options::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
-    let lib = Library::build(&[Input {
+    let lib = library(&[Input {
         file,
         pp: &pp,
         parse: &tree,
@@ -100,7 +100,7 @@ fn elaborate_text(text: String, options: verilox_elab::Options) -> verilox_elab:
     let file = db.add("limit.sv".to_string(), text);
     let pp = preprocess(&mut db, file, &Options::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
-    let lib = Library::build(&[Input {
+    let lib = library(&[Input {
         file,
         pp: &pp,
         parse: &tree,

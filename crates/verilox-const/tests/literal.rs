@@ -14,6 +14,15 @@ fn bin(size: Option<u32>, signed: bool, base: Base, digits: &str) -> String {
     lit(size, signed, base, digits).value.to_binary_string()
 }
 
+/// The offset of the digit at fault, and the character if it is not a digit.
+fn bad_digit<T>(r: Result<T, LiteralError>) -> Option<(usize, Option<char>)> {
+    match r.err()? {
+        LiteralError::InvalidDigit { offset, ch, .. } => Some((offset, Some(ch))),
+        LiteralError::MixedDecimalUnknown { offset, .. } => Some((offset, None)),
+        _ => None,
+    }
+}
+
 #[test]
 fn lrm_unsized_examples() {
     let v = parse_decimal("659").unwrap();
@@ -146,14 +155,8 @@ fn simple_decimal_stays_non_negative() {
     assert_eq!(v.to_i64(), Some(2_147_483_648));
     let v = parse_decimal("0").unwrap().value;
     assert_eq!(v, LogicVec::zeros(32).with_signed(true));
-    assert_eq!(
-        parse_decimal("1x"),
-        Err(LiteralError::InvalidDigit { offset: 1, ch: 'x' })
-    );
-    assert_eq!(
-        parse_decimal("x"),
-        Err(LiteralError::InvalidDigit { offset: 0, ch: 'x' })
-    );
+    assert_eq!(bad_digit(parse_decimal("1x")), Some((1, Some('x'))));
+    assert_eq!(bad_digit(parse_decimal("x")), Some((0, Some('x'))));
 }
 
 #[test]
@@ -239,39 +242,36 @@ fn errors() {
         Err(LiteralError::NoDigits)
     );
     assert_eq!(
-        parse_literal(Some(4), false, Base::Binary, "1021"),
-        Err(LiteralError::InvalidDigit { offset: 2, ch: '2' })
+        bad_digit(parse_literal(Some(4), false, Base::Binary, "1021")),
+        Some((2, Some('2')))
     );
     assert_eq!(
-        parse_literal(Some(4), false, Base::Octal, "8"),
-        Err(LiteralError::InvalidDigit { offset: 0, ch: '8' })
+        bad_digit(parse_literal(Some(4), false, Base::Octal, "8")),
+        Some((0, Some('8')))
     );
     assert_eq!(
-        parse_literal(Some(4), false, Base::Hex, "fg"),
-        Err(LiteralError::InvalidDigit { offset: 1, ch: 'g' })
+        bad_digit(parse_literal(Some(4), false, Base::Hex, "fg")),
+        Some((1, Some('g')))
     );
     assert_eq!(
-        parse_literal(Some(8), false, Base::Decimal, "-6"),
-        Err(LiteralError::InvalidDigit { offset: 0, ch: '-' })
+        bad_digit(parse_literal(Some(8), false, Base::Decimal, "-6")),
+        Some((0, Some('-')))
     );
     assert_eq!(
-        parse_literal(Some(8), false, Base::Decimal, "1x"),
-        Err(LiteralError::MixedDecimalUnknown { offset: 1 })
+        bad_digit(parse_literal(Some(8), false, Base::Decimal, "1x")),
+        Some((1, None))
     );
     assert_eq!(
-        parse_literal(Some(8), false, Base::Decimal, "xx"),
-        Err(LiteralError::MixedDecimalUnknown { offset: 0 })
+        bad_digit(parse_literal(Some(8), false, Base::Decimal, "xx")),
+        Some((0, None))
     );
     assert_eq!(
-        parse_literal(Some(8), false, Base::Hex, "f f"),
-        Err(LiteralError::InvalidDigit { offset: 1, ch: ' ' })
+        bad_digit(parse_literal(Some(8), false, Base::Hex, "f f")),
+        Some((1, Some(' ')))
     );
     assert_eq!(
-        parse_literal(Some(8), false, Base::Hex, "\u{e9}"),
-        Err(LiteralError::InvalidDigit {
-            offset: 0,
-            ch: '\u{e9}'
-        })
+        bad_digit(parse_literal(Some(8), false, Base::Hex, "\u{e9}")),
+        Some((0, Some('\u{e9}')))
     );
     assert!(!LiteralError::TooWide.to_string().is_empty());
 }

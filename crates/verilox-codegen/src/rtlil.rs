@@ -2798,7 +2798,7 @@ impl<'a> Module<'a> {
             }
             Stmt::Call(name, _) if name.starts_with('$') => {}
             Stmt::Null => {}
-            Stmt::Loop { body, span } => {
+            Stmt::Loop { body, span, .. } => {
                 self.unsupported(*span, "a loop that does not unroll");
                 self.undefine(body);
             }

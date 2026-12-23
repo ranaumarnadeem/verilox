@@ -284,6 +284,7 @@ impl Ty {
 
 /// A constant value.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     /// Integral value.
     Logic(LogicVec),

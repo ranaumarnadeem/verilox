@@ -330,6 +330,7 @@ pub enum Qualifier {
 
 /// Kind of `case` statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CaseKind {
     /// `case`.
     Case,
@@ -405,6 +406,7 @@ pub enum Stmt {
     /// Statements in order.
     Block(Vec<Stmt>),
     /// A loop that could not be unrolled.
+    #[non_exhaustive]
     Loop {
         /// What one iteration does, when its condition holds.
         body: Box<Stmt>,

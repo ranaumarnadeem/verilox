@@ -1733,7 +1733,7 @@ impl Exec<'_> {
                 let complete = *full || (*kind == CaseKind::Case && covers_all(&labels, sel.width));
                 let eq = match kind {
                     CaseKind::Case => "==",
-                    CaseKind::Casez | CaseKind::Casex | CaseKind::Inside => "==?",
+                    _ => "==?",
                 };
                 let parallel = matches!(qualifier, Qualifier::Unique | Qualifier::Unique0);
                 self.case_chain(&s, items, default.as_deref(), eq, parallel, complete);
@@ -1743,7 +1743,7 @@ impl Exec<'_> {
                     self.stmt(x);
                 }
             }
-            Stmt::Loop { body, span } => {
+            Stmt::Loop { body, span, .. } => {
                 self.loops.push(*span);
                 self.any_iterations(body);
             }

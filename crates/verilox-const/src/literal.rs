@@ -50,6 +50,7 @@ pub enum LiteralError {
     /// There were no digits.
     NoDigits,
     /// A character is not a digit of the base.
+    #[non_exhaustive]
     InvalidDigit {
         /// Byte offset of the character in the digit string.
         offset: usize,
@@ -57,6 +58,7 @@ pub enum LiteralError {
         ch: char,
     },
     /// A decimal literal has an x, z or `?` digit together with other digits.
+    #[non_exhaustive]
     MixedDecimalUnknown {
         /// Byte offset of the first x, z or `?` digit.
         offset: usize,

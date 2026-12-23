@@ -6,15 +6,34 @@ mod ast;
 /// Helpers over syntax nodes that sibling crates use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
+    use verilox_span::FileId;
+    use verilox_syntax::{Parse, Preprocessed};
+
     pub use crate::ast::*;
+    use crate::Library;
+
+    /// A parsed file handed to [`library`].
+    pub struct Input<'a> {
+        /// The file.
+        pub file: FileId,
+        /// Its preprocessed tokens.
+        pub pp: &'a Preprocessed,
+        /// Its syntax tree.
+        pub parse: &'a Parse,
+        /// Whether the file is a library file.
+        pub library: bool,
+    }
+
+    /// Indexes the definitions of all inputs.
+    pub fn library(inputs: &[Input]) -> Library {
+        Library::build(inputs)
+    }
 }
 
 use std::collections::HashMap;
 
 use verilox_span::{FileId, Span};
-use verilox_syntax::{
-    EventKind, Expansion, Parse, Preprocessed, SyntaxKind, SyntaxNode, SyntaxToken,
-};
+use verilox_syntax::{EventKind, Expansion, Preprocessed, SyntaxKind, SyntaxNode, SyntaxToken};
 
 /// Kind of a design unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,18 +98,6 @@ impl Unit {
     }
 }
 
-/// A parsed file handed to [`Library::build`].
-pub struct Input<'a> {
-    /// The file.
-    pub file: FileId,
-    /// Its preprocessed tokens.
-    pub pp: &'a Preprocessed,
-    /// Its syntax tree.
-    pub parse: &'a Parse,
-    /// Whether the file is a library file.
-    pub library: bool,
-}
-
 /// Every definition of a compilation, by name.
 #[derive(Clone, Debug, Default)]
 pub struct Library {
@@ -105,7 +112,7 @@ impl Library {
     /// Indexes the definitions of all inputs. A later definition of the same
     /// name replaces an earlier one, except that source files win over
     /// library files.
-    pub fn build(inputs: &[Input]) -> Library {
+    fn build(inputs: &[internal::Input]) -> Library {
         let mut lib = Library::default();
         for input in inputs {
             let root = input.parse.syntax();

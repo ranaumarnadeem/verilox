@@ -14,7 +14,6 @@ fn entry_points_keep_their_signatures() {
     let _: fn(&mut SourceDb, FileId, &syntax::Options) -> syntax::Preprocessed = syntax::preprocess;
     let _: fn(&SourceDb, &syntax::Preprocessed, &syntax::ParseOptions) -> syntax::Parse =
         syntax::parse;
-    let _: fn(&[hir::Input]) -> hir::Library = hir::Library::build;
     let _: fn(&hir::Library, &elab::Options) -> elab::Design = elab::elaborate;
     let _: fn(&elab::Design) -> String = elab::to_json;
     let _: fn(&elab::Design) -> String = elab::to_text;

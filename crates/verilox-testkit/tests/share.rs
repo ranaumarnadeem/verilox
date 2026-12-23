@@ -2,7 +2,8 @@
 //! Copying equal instances gives the design that elaborating each one gives.
 
 use verilox_elab::{Design, Options};
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{self, Input};
+use verilox_hir::Library;
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, ParseOptions};
 use verilox_testkit::invariants::{copies_match, for_each_active};
@@ -16,7 +17,7 @@ fn library(text: &str) -> Library {
     let pp = preprocess(&mut db, file, &Default::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
     assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
-    Library::build(&[Input {
+    internal::library(&[Input {
         file,
         pp: &pp,
         parse: &tree,

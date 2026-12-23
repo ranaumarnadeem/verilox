@@ -180,6 +180,7 @@ pub enum EventKind {
     /// `` `include`` of a file.
     Include(FileId),
     /// `` `timescale``.
+    #[non_exhaustive]
     Timescale {
         /// Time unit.
         unit: TimeValue,
@@ -199,6 +200,7 @@ pub enum EventKind {
     /// `` `nounconnected_drive``.
     NoUnconnectedDrive,
     /// `` `line``.
+    #[non_exhaustive]
     Line {
         /// Line number of the next line.
         line: u32,

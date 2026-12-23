@@ -2,7 +2,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use verilox_hir::{Input, Library};
+use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
@@ -15,7 +15,7 @@ fn run(src: &str) -> String {
     let file = db.add("fuzz.sv", src);
     let pp = preprocess(&mut db, file, &Options::default());
     let tree = parse(&db, &pp, &ParseOptions::default());
-    let lib = Library::build(&[Input {
+    let lib = library(&[Input {
         file,
         pp: &pp,
         parse: &tree,
