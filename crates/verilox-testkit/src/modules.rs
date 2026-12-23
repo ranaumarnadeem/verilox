@@ -131,8 +131,8 @@ pub fn modules_match(lib: &Library, options: &Options) -> Result<Design, String>
         compare(&Side::new(&full), a, &Side::new(&modules), b)?;
     }
     let (x, y) = (
-        verilox_codegen::emit_elaborated(&full, lib),
-        verilox_codegen::emit_elaborated(&modules, lib),
+        verilox_codegen::emit_elaborated(&full, lib).text,
+        verilox_codegen::emit_elaborated(&modules, lib).text,
     );
     if x != y {
         return Err(format!(

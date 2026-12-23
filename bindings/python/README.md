@@ -76,7 +76,7 @@ for path, text in rewriter.finish():
 Write the design with parameters applied and generate blocks unrolled:
 
 ```python
-print(design.emit(elaborated=True))
+print(design.emit_elaborated().text)
 ```
 
 Hand the design to Yosys, which then needs no SystemVerilog support of its

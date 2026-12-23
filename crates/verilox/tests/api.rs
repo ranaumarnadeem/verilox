@@ -28,7 +28,7 @@ fn entry_points_keep_their_signatures() {
         analysis::state_machines;
     let _: fn(&elab::Design, elab::SignalId, u32, u32) -> String = analysis::signal_name;
     let _: fn(&SyntaxNode) -> String = codegen::emit;
-    let _: fn(&elab::Design, &hir::Library) -> String = codegen::emit_elaborated;
+    let _: fn(&elab::Design, &hir::Library) -> codegen::Verilog = codegen::emit_elaborated;
     let _: fn(&syntax::Parse, &syntax::Preprocessed, FileId) -> String = codegen::reprint;
     let _: Finish = verilox::rewrite::Rewriter::finish;
 }

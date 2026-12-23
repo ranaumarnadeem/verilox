@@ -13,6 +13,7 @@ __all__ = [
     "Diagnostic",
     "Location",
     "Rtlil",
+    "Verilog",
     "Instance",
     "Connection",
     "Port",
@@ -78,6 +79,14 @@ class Location:
 class Rtlil:
     """A construct without an RTLIL form is written as x and has an
     `E-RTLIL-UNSUPPORTED` in `diagnostics`: check them before using `text`."""
+
+    text: str
+    diagnostics: list[Diagnostic]
+
+@final
+class Verilog:
+    """What the output cannot represent has an `E-EMIT-UNSUPPORTED` in
+    `diagnostics`: check them before using `text`."""
 
     text: str
     diagnostics: list[Diagnostic]
@@ -151,7 +160,8 @@ class Design:
     def signal(self, path: str) -> Signal: ...
     def to_json(self) -> str: ...
     def to_text(self) -> str: ...
-    def emit(self, elaborated: bool = False) -> str: ...
+    def emit(self) -> str: ...
+    def emit_elaborated(self) -> Verilog: ...
     def emit_rtlil(self) -> Rtlil: ...
     def dataflow(self) -> Dataflow: ...
 

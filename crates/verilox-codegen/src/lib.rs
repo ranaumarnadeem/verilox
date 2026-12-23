@@ -7,11 +7,12 @@ mod emit;
 mod names;
 mod printer;
 mod rtlil;
+mod unsupported;
 
 use verilox_span::FileId;
 use verilox_syntax::{Parse, Preprocessed};
 
-pub use elab_emit::emit_elaborated;
+pub use elab_emit::{emit_elaborated, Verilog};
 pub use emit::emit;
 pub use rtlil::{emit_rtlil, Rtlil};
 

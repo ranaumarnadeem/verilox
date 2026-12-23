@@ -73,7 +73,7 @@ class Compile(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expand=False"):
             d.dataflow()
         full = verilox.compile(src, top=["top"])
-        self.assertEqual(d.emit(elaborated=True), full.emit(elaborated=True))
+        self.assertEqual(d.emit_elaborated().text, full.emit_elaborated().text)
         self.assertIsNone(full.instance("top.u").module)
 
     def test_drivers_of_an_instance(self):
@@ -284,7 +284,15 @@ class Emit(unittest.TestCase):
     def test_emit(self):
         d = verilox.compile([fixture("elab/param_override.sv")])
         self.assertIn("module top", d.emit())
-        self.assertIn("module", d.emit(elaborated=True))
+        out = d.emit_elaborated()
+        self.assertEqual(out.diagnostics, [])
+        self.assertIn("module top", out.text)
+
+    def test_elaborated_reports_what_it_cannot_write(self):
+        d = verilox.compile([fixture("codegen/emit_error_enum_type_param.sv")], top=["top"])
+        self.assertFalse(d.has_errors)
+        found = d.emit_elaborated().diagnostics
+        self.assertEqual({(x.code, x.severity) for x in found}, {("E-EMIT-UNSUPPORTED", "error")})
 
     def test_rtlil(self):
         src = [fixture("codegen/rtlil_hierarchy.sv")]

@@ -673,3 +673,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-66 | `codegen/emit_enum_types` | VLX-EMIT, 6.19, 6.19.3, 7.4.1 | 3 | enum parameter values are cast, constants of an unnamed enum are declared, packed arrays keep their element type |
 | CG-67 | `codegen/emit_interface_order` | VLX-EMIT, 25.5, 13.4, 11.12 | 3 | modports and functions follow the signals they use; lets are kept |
 | CG-68 | `codegen/emit_cast_parens` | VLX-EMIT, 6.24.1, 11.9, 12.6.2 | 3 | parentheses around the size of a cast, in tagged values and in pattern conditions |
+| CG-69 | `codegen/emit_error_enum_type_param` | VLX-EMIT, 6.19.3, 6.19.5, 6.20.3, 6.22.2 | 3 | elaborated output reports a module's own enum or unpacked structure passed as a type parameter: an output driving the enum, an enum method and a structure port |
+| CG-70 | `codegen/emit_tagged_union` | VLX-EMIT, 7.3.2, 11.9, 6.20.3 | 3 | elaborated output writes out a tagged union that has no name in reach, with its void member |

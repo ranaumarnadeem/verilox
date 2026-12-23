@@ -355,11 +355,14 @@ pub fn codegen_fixture(fx: &Fixture) -> StageRun {
     }
     if fx.name.starts_with("emit_") && fx.directives.top.is_some() {
         let e = elaborate_fixture(fx);
-        let ds = diags(&e.db, e.main, &e.diagnostics);
+        let out = verilox_codegen::emit_elaborated(&e.design, &e.lib);
+        let mut all = e.diagnostics.clone();
+        all.extend(out.diagnostics.iter().cloned());
+        let ds = diags(&e.db, e.main, &all);
         return StageRun {
-            rendered: render(&ds, &verilox_codegen::emit_elaborated(&e.design, &e.lib)),
+            rendered: render(&ds, &out.text),
             codes: ds.iter().map(|d| d.code.clone()).collect(),
-            spans: spans_in(e.main, e.diagnostics.iter().map(|d| d.span)),
+            spans: spans_in(e.main, all.iter().map(|d| d.span)),
             reprinted: None,
         };
     }

@@ -6,7 +6,7 @@ verilox turns synthesizable RTL or a gate-level netlist into a design that code 
 
 - Install for Python 3.10 or newer: `pip install verilox`
 - Install for Rust 1.88 or newer: `cargo add verilox`
-- Start in Python: `design = verilox.compile(["top.sv"], top=["top"])`, then `design.instances()`, `design.dataflow()`, `design.emit()` and `design.emit_rtlil()`
+- Start in Python: `design = verilox.compile(["top.sv"], top=["top"])`, then `design.instances()`, `design.dataflow()`, `design.emit()`, `design.emit_elaborated()` and `design.emit_rtlil()`
 - Start in Rust: fill in `verilox::Sources`, then call `verilox::compile(&sources)`
 - Errors in a design are in `diagnostics`; `compile` fails only when a file cannot be read
 - Verification constructs such as classes, assertions and covergroups are skipped with a warning

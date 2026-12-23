@@ -368,7 +368,9 @@ fn emit(args: &EmitArgs) -> Result<bool, String> {
         print!("{}", out.text);
         b.diags.extend(out.diagnostics);
     } else if args.elaborated {
-        print!("{}", codegen::emit_elaborated(&b.design, &b.lib));
+        let out = codegen::emit_elaborated(&b.design, &b.lib);
+        print!("{}", out.text);
+        b.diags.extend(out.diagnostics);
     } else {
         for unit in b.lib.units.iter().filter(|u| !u.library) {
             print!("{}", codegen::emit(&unit.root));

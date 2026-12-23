@@ -80,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Find multiple drivers, latches, loops and undriven signals | `dataflow.diagnostics` | `dataflow.diagnostics` |
 | Read a large netlist module by module | `verilox.compile(files, expand=False)` | `Sources::expand` |
 | Rename signals, change ports, insert logic | `verilox.Rewriter` | `rewrite::Rewriter` |
-| Write Verilog, as written or elaborated | `design.emit()` | `codegen::emit`, `codegen::emit_elaborated` |
+| Write Verilog, as written or elaborated | `design.emit()`, `design.emit_elaborated()` | `codegen::emit`, `codegen::emit_elaborated` |
 | Export to Yosys | `design.emit_rtlil()` | `codegen::emit_rtlil` |
 | Export JSON | `to_json()` | `elab::to_json`, `analysis::to_json` |
 | Walk the lossless syntax tree | | `syntax::parse` |

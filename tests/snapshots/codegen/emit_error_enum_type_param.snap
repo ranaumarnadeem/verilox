@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output reports a module's own enum or unpacked structure passed as a type parameter: an output driving the enum, an enum method and a structure port"
+input_file: tests/fixtures/codegen/emit_error_enum_type_param.sv
+---
+== diagnostics ==
+E-EMIT-UNSUPPORTED 12:14 enum method 'next' on a type that has no name in this module
+E-EMIT-UNSUPPORTED 22:46 port 'q' has the type of an enum that 'follow' does not declare
+E-EMIT-UNSUPPORTED 23:40 port 'd' has the type of an unpacked structure that 'follow' does not declare
+E-EMIT-UNSUPPORTED 23:47 port 'q' has the type of an unpacked structure that 'follow' does not declare
+== output ==
+module top (input logic clk, input logic go, output logic [1:0] n, output logic v);
+  typedef enum logic [1:0] {IDLE, RUN, DONE} state_t;
+  typedef struct { logic v; } pair_t;
+  state_t a;
+  state_t b;
+  pair_t x;
+  pair_t y;
+  assign a = go ? RUN : IDLE;
+  assign x.v = go;
+  follow__T_top_state_t u_enum (.clk, .d(a), .q(b));
+  follow__T_top_pair_t u_struct (.clk, .d(x), .q(y));
+  step u_step (.d(b), .n);
+  assign v = y.v;
+endmodule
+
+module follow__T_top_state_t (input logic clk, input logic [1:0] d, output logic [1:0] q);
+  localparam type T = logic [1:0];
+  always_ff @(posedge clk) q <= d;
+endmodule
+
+module step (input logic [1:0] d, output logic [1:0] n);
+  localparam type T = logic [1:0];
+  assign n = d.next ();
+endmodule
+
+module follow__T_top_pair_t (input logic clk, input struct { logic v; } d, output struct { logic v; } q);
+  localparam type T = struct { logic v; };
+  always_ff @(posedge clk) q <= d;
+endmodule

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{HashMap, HashSet};
 
-use verilox_elab::internal::{block_decls, elem_name, items, name_dims, port_default, supply};
+use verilox_diag::Diagnostic;
+use verilox_elab::internal::{
+    block_decls, elem_name, is_packed, items, name_dims, port_default, supply,
+};
 use verilox_elab::{
     Base, Design, Direction, Instance, InstanceId, InstanceKind, Param, ParamValue, SignalKind, Ty,
     Value,
@@ -13,6 +16,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::names::{candidates, labels, ItemNames, Known};
 use crate::printer::{layout, Printer, Tok};
+use crate::unsupported;
 
 pub(crate) fn simple_name(n: &str) -> bool {
     let mut chars = n.chars();
@@ -83,6 +87,25 @@ pub(crate) struct Types<'a> {
 }
 
 impl<'a> Types<'a> {
+    pub(crate) fn new(
+        def: &'a str,
+        module: &'a HashSet<String>,
+        blocks: &'a HashSet<String>,
+    ) -> Self {
+        Types {
+            def,
+            module,
+            blocks,
+            scope: "",
+        }
+    }
+
+    /// Whether `ty` is written by its name.
+    pub(crate) fn names(&self, ty: &Ty) -> bool {
+        let name = ty.name.as_deref().or(elem_name(ty).map(|e| e.0));
+        name.is_some_and(|n| self.name(n).is_some())
+    }
+
     pub(crate) fn at<'b>(&self, scope: &'b str) -> Types<'b>
     where
         'a: 'b,
@@ -91,7 +114,7 @@ impl<'a> Types<'a> {
     }
 
     /// The types in reach of the signal `name`.
-    fn around<'b>(&self, name: &'b str) -> Types<'b>
+    pub(crate) fn around<'b>(&self, name: &'b str) -> Types<'b>
     where
         'a: 'b,
     {
@@ -117,7 +140,7 @@ impl<'a> Types<'a> {
 }
 
 /// The types that a module declares outside its generate blocks.
-fn module_types(node: Option<&SyntaxNode>, params: &[Param]) -> HashSet<String> {
+pub(crate) fn module_types(node: Option<&SyntaxNode>, params: &[Param]) -> HashSet<String> {
     let typedefs = node.into_iter().flat_map(|n| n.children());
     params
         .iter()
@@ -133,10 +156,11 @@ fn module_types(node: Option<&SyntaxNode>, params: &[Param]) -> HashSet<String> 
 
 fn members_text(ty: &Ty, types: &Types) -> String {
     let mut s = match ty.base {
+        Base::Union if ty.tag_width > 0 => "union tagged".to_string(),
         Base::Union => "union".to_string(),
         _ => "struct".to_string(),
     };
-    if ty.members.iter().all(|m| m.ty.unpacked.is_empty()) {
+    if is_packed(ty) {
         s.push_str(" packed");
         if ty.signed {
             s.push_str(" signed");
@@ -144,7 +168,11 @@ fn members_text(ty: &Ty, types: &Types) -> String {
     }
     s.push_str(" {");
     for m in &ty.members {
-        let (t, u) = type_text(&m.ty, types);
+        let (t, u) = if ty.tag_width > 0 && m.ty.width() == 0 {
+            ("void".to_string(), String::new())
+        } else {
+            type_text(&m.ty, types)
+        };
         s.push_str(&format!(" {t} {}{u} ;", ident(&m.name)));
     }
     s.push_str(" }");
@@ -173,8 +201,7 @@ fn type_text(ty: &Ty, types: &Types) -> (String, String) {
             return (s, unpacked);
         }
     }
-    if matches!(ty.base, Base::Struct | Base::Union) && ty.tag_width == 0 && !ty.members.is_empty()
-    {
+    if matches!(ty.base, Base::Struct | Base::Union) && !ty.members.is_empty() {
         return (members_text(ty, types), unpacked);
     }
     let atom = |kw: &str, default_signed: bool| {
@@ -575,6 +602,7 @@ fn module(
     lib: &Library,
     spec: &Spec,
     names: &HashMap<InstanceId, String>,
+    diagnostics: &mut Vec<Diagnostic>,
 ) {
     let inst = &design[spec.inst];
     let def = inst.definition.as_str();
@@ -591,12 +619,9 @@ fn module(
         }
     }
     let module_types = module_types(decl.as_ref(), &inst.params);
-    let types = Types {
-        def,
-        module: &module_types,
-        blocks: &known.declared,
-        scope: "",
-    };
+    let types = Types::new(def, &module_types, &known.declared);
+    unsupported::connections(design, lib, inst, &types, diagnostics);
+    unsupported::enum_methods(lib, inst, &known, &types, diagnostics);
     let mut body = body(design, lib, inst, names, &known, &types);
     let blocks = block_decls_text(inst, lib, &known, &types);
     let (open, close) = if inst.kind == InstanceKind::Interface {
@@ -744,12 +769,24 @@ fn module(
     );
 }
 
+/// Verilog output and what it could not represent.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Verilog {
+    /// The text.
+    pub text: String,
+    /// `E-EMIT-UNSUPPORTED` for each construct written without its type.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 /// Verilog for the elaborated design: compilation-unit declarations and
 /// packages as written, then one module per specialization with
 /// parameters fixed as localparams, generate blocks flattened (their
 /// signals and instances named by escaped hierarchical names) and
 /// instances pointing at the specialized modules.
-pub fn emit_elaborated(design: &Design, lib: &Library) -> String {
+///
+/// What this cannot represent is written as close as it can be and reported.
+pub fn emit_elaborated(design: &Design, lib: &Library) -> Verilog {
     let mut p = Printer::new(None);
     for item in lib.unit_items() {
         p.node(&item);
@@ -762,8 +799,14 @@ pub fn emit_elaborated(design: &Design, lib: &Library) -> String {
         p.node(&d.node);
     }
     let (specs, names) = specializations(design);
+    let mut diagnostics = Vec::new();
     for spec in &specs {
-        module(&mut p, design, lib, spec, &names);
+        module(&mut p, design, lib, spec, &names, &mut diagnostics);
     }
-    layout(&p.toks)
+    let mut seen = HashSet::new();
+    diagnostics.retain(|d| seen.insert((d.span, d.message.clone())));
+    Verilog {
+        text: layout(&p.toks),
+        diagnostics,
+    }
 }

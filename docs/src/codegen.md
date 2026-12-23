@@ -15,12 +15,17 @@ exactly as written, typedef names kept, and non-ANSI module headers
 rewritten as ANSI headers. Macros appear expanded.
 
 **Elaborated design** (`codegen::emit_elaborated`,
-`Design.emit(elaborated=True)`). One module per set of parameter values
+`Design.emit_elaborated()`). One module per set of parameter values
 (named after the values when a module has several), parameters written as
 `localparam`s, generate blocks flattened with their signals, instances, types
 and functions named by escaped hierarchical names (`\g[0].t`), and instances
 pointing at the specialized modules. An enum type that a module declares
 itself becomes a plain vector in a module that gets it as a type parameter.
+Where that vector or a written out type does not fit, as when an output
+drives an enum variable, the result carries an `E-EMIT-UNSUPPORTED` error:
+check `diagnostics` before using `text`. Two cases are not reported: an enum
+read from a signal of an interface that got its type as a parameter, and
+copies between unpacked structures declared together without a type name.
 
 Both emitted forms are checked to mean the same as their input: they
 reparse without errors, normalized output elaborates to the same design,

@@ -2333,6 +2333,7 @@ impl Elab<'_> {
         let width = width.saturating_add(tag_width);
         let mut t = Ty::simple(base, width, ast::has_token(st, SyntaxKind::KwSigned));
         t.tag_width = tag_width;
+        t.is_packed = packed;
         t.four_state = members.iter().any(|m| m.ty.four_state);
         t.members = members;
         t

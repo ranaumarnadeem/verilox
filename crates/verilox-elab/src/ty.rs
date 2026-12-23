@@ -88,6 +88,8 @@ pub struct Ty {
     pub(crate) elem_name: Option<Box<(String, u32)>>,
     /// How many of the last unpacked dimensions are part of `name`.
     pub(crate) name_dims: u32,
+    /// A `packed` structure or union.
+    pub(crate) is_packed: bool,
 }
 
 /// LRM 6.22.1: whether two types match. Typedef names do not matter, and
@@ -144,6 +146,7 @@ impl Ty {
             enum_origin: None,
             elem_name: None,
             name_dims: 0,
+            is_packed: false,
         }
     }
 

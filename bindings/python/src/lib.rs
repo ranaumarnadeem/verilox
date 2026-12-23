@@ -437,13 +437,8 @@ impl Design {
         elab::to_text(&self.c.design)
     }
 
-    /// Verilog: the sources normalized, or with `elaborated=True` one
-    /// module per parameter set with generate blocks flattened.
-    #[pyo3(signature = (elaborated = false))]
-    fn emit(&self, elaborated: bool) -> String {
-        if elaborated {
-            return verilox::codegen::emit_elaborated(&self.c.design, &self.c.library);
-        }
+    /// The sources as normalized Verilog.
+    fn emit(&self) -> String {
         self.c
             .library
             .units
@@ -451,6 +446,17 @@ impl Design {
             .filter(|u| !u.library)
             .map(|u| verilox::codegen::emit(&u.root))
             .collect()
+    }
+
+    /// The elaborated design in Verilog: one module per parameter set with
+    /// generate blocks flattened.
+    fn emit_elaborated(&self) -> Verilog {
+        let out = verilox::codegen::emit_elaborated(&self.c.design, &self.c.library);
+        let diagnostics = out.diagnostics.iter();
+        Verilog {
+            diagnostics: diagnostics.map(|d| diagnostic(&self.c.db, d)).collect(),
+            text: out.text,
+        }
     }
 
     /// The elaborated design in RTLIL, which Yosys reads with `read_rtlil`.
@@ -493,6 +499,20 @@ struct Rtlil {
 impl Rtlil {
     fn __repr__(&self) -> String {
         format!("<Rtlil {} diagnostics>", self.diagnostics.len())
+    }
+}
+
+/// The elaborated design in Verilog, with what the output cannot represent.
+#[pyclass(module = "verilox", frozen, get_all)]
+struct Verilog {
+    text: String,
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[pymethods]
+impl Verilog {
+    fn __repr__(&self) -> String {
+        format!("<Verilog {} diagnostics>", self.diagnostics.len())
     }
 }
 
@@ -1004,6 +1024,7 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Diagnostic>()?;
     m.add_class::<Location>()?;
     m.add_class::<Rtlil>()?;
+    m.add_class::<Verilog>()?;
     m.add_class::<Instance>()?;
     m.add_class::<Connection>()?;
     m.add_class::<Port>()?;

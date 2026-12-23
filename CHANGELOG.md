@@ -32,7 +32,7 @@ First release, as a Rust crate and a Python package.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with
-  memories, and JSON.
+  memories, and JSON. The elaborated outputs report what they cannot write.
 - RTLIL for interfaces, tristate and wired nets, streaming, recursive
   functions and tasks, and `$readmemh` and `$readmemb` files. A construct
   without an RTLIL form is written as x and reported.

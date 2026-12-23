@@ -37,7 +37,9 @@ fn run_chain(n: usize) {
         1
     );
     assert!(!verilox_codegen::emit(&tree.syntax()).is_empty());
-    assert!(!verilox_codegen::emit_elaborated(&design, &lib).is_empty());
+    assert!(!verilox_codegen::emit_elaborated(&design, &lib)
+        .text
+        .is_empty());
 }
 
 fn run_case_fsm(n: usize) {

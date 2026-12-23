@@ -168,6 +168,7 @@ becomes the source of truth and this table is generated from it.
 | `W-READMEM` | elab | Memory contents file that cannot be read, or text in it that is not an address or a word |
 | `W-UNDRIVEN` | dataflow | Signal read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
+| `E-EMIT-UNSUPPORTED` | codegen | Construct the elaborated Verilog output cannot represent |
 | `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |
 
 ## Adding a fixture

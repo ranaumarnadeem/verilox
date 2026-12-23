@@ -540,6 +540,11 @@ pub mod internal {
         ty.name_dims as usize
     }
 
+    /// Whether a structure or union type is `packed`.
+    pub fn is_packed(ty: &crate::Ty) -> bool {
+        ty.is_packed
+    }
+
     /// Position of an instance in [`Design::instances`].
     pub fn position(id: InstanceId) -> usize {
         id.slot()

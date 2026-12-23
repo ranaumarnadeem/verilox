@@ -15,7 +15,7 @@ struct Compiled {
     errors: Vec<String>,
     json: String,
     emitted: String,
-    elaborated: String,
+    elaborated: verilox_codegen::Verilog,
 }
 
 /// Parses and elaborates `(name, text)` sources from top `top`; returns the
@@ -100,11 +100,11 @@ fn check_round(
         problems.push(format!("{name}: normalized output elaborates differently"));
     }
     let flat = compile(
-        &[(format!("{name}.elab.sv"), first.elaborated.clone())],
+        &[(format!("{name}.elab.sv"), first.elaborated.text.clone())],
         top,
         include,
     );
-    if !flat.errors.is_empty() {
+    if first.elaborated.diagnostics.is_empty() && !flat.errors.is_empty() {
         problems.push(format!(
             "{name}: elaborated output has errors: {}",
             flat.errors.join("; ")

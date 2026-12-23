@@ -43,7 +43,7 @@ and reports, per destination signal, where their source sets differ.
 | Walking `Assign` and `Always` nodes | each instance's `drivers` |
 | `getBinddict()` | `dataflow.drivers(path)` for each signal; `reads` has the signals in the value |
 | `VerilogControlflowAnalyzer` | `dataflow.state_machines()` |
-| `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit(elaborated=True)` |
+| `ASTCodeGenerator().visit(ast)` | `design.emit()`, or `design.emit_elaborated().text` |
 | Edit the AST, then regenerate | `verilox.Rewriter(design)` |
 
 The Python package has no syntax-tree API. `compile` raises `OSError` only
@@ -111,7 +111,7 @@ There is no dataflow in this view, which follows signals through ports.
 Code generation, as written or with parameters applied:
 
 ```python
-print(design.emit(elaborated=True))
+print(design.emit_elaborated().text)
 ```
 
 Pyverilog edits a design by changing its tree and generating the code
