@@ -5,7 +5,7 @@ Notable changes to verilox, in the format of
 semantic versioning as the guide's Stability chapter describes. Each release
 lists its deprecations, removals, breaking changes and behavior changes.
 
-## 0.1.0 - 2026-12-16
+## 0.1.0 - unreleased
 
 First release, as a Rust crate and a Python package.
 
@@ -14,9 +14,16 @@ First release, as a Rust crate and a Python package.
 - Preprocessor, lexer and lossless parser for Verilog-2005 and the
   synthesizable part of SystemVerilog. Verification constructs are skipped
   with a warning.
+- Tagged unions and pattern matching, user-defined net types, `let`,
+  `type()` comparisons and streaming concatenations.
 - Elaboration: parameters, generate blocks, packages, interfaces and types,
   with the width and signedness of every signal. Gate-level netlists work
   with a cell library or with undefined cells as black boxes.
+- Enum methods and array reduction methods, with their `with` clauses, and
+  hierarchical references up and across the design.
+- Errors for invalid code: redeclarations, variables with conflicting
+  drivers, procedural assignments to nets, enum assignments without a cast,
+  unknown types and undeclared names in constant expressions.
 - Dataflow: drivers, fan-in and fan-out, registers with clocks and resets,
   latches, memories, state machines, and lint for multiple drivers,
   latches, combinational loops, undriven and unused signals. Loops are
@@ -26,6 +33,9 @@ First release, as a Rust crate and a Python package.
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with
   memories, and JSON.
+- RTLIL for interfaces, tristate and wired nets, streaming, recursive
+  functions and tasks, and `$readmemh` and `$readmemb` files. A construct
+  without an RTLIL form is written as x and reported.
 - `Rewriter`: renames, port changes and insertions that keep the rest of
   the source file byte for byte.
 - Python bindings with type stubs, for CPython 3.10 and newer.
