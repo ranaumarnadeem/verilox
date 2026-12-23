@@ -303,13 +303,7 @@ fn signal(db: &SourceDb, inst: &elab::Instance, s: &elab::Signal) -> Signal {
 fn port(db: &SourceDb, p: &elab::Port) -> Port {
     Port {
         name: p.name.clone(),
-        direction: match p.direction {
-            Direction::In => "input",
-            Direction::Out => "output",
-            Direction::InOut => "inout",
-            Direction::Ref => "ref",
-            Direction::Interface => "interface",
-        },
+        direction: p.direction.as_str(),
         width: p.ty.as_ref().map(total_width),
         location: location(db, p.span),
     }

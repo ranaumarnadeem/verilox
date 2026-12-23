@@ -8,23 +8,23 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "half"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "trunc_sum"
         }
       ],

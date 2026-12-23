@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y2"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y5"
         }
       ],
@@ -54,11 +54,11 @@
       "path": "top.u_def",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -92,11 +92,11 @@
       "path": "top.u_five",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

@@ -8,23 +8,23 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "ext"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "lt_mixed"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "lt_signed"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "s"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "u"
         }
       ],

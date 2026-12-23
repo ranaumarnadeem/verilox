@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y0"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y1"
         }
       ],
@@ -54,11 +54,11 @@
       "path": "top.u0",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -98,11 +98,11 @@
       "path": "top.u0.g.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -142,11 +142,11 @@
       "path": "top.u0.g.u.g.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -179,11 +179,11 @@
       "path": "top.u1",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -223,11 +223,11 @@
       "path": "top.u1.g.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -267,11 +267,11 @@
       "path": "top.u1.g.u.g.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -311,11 +311,11 @@
       "path": "top.u1.g.u.g.u.g.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

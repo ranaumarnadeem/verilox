@@ -4,22 +4,12 @@ use std::fmt::Write;
 
 use serde_json::{json, Map, Value as Json};
 
-use crate::{Design, Direction, Instance, InstanceKind, ParamValue};
+use crate::{Design, Instance, InstanceKind, ParamValue};
 
 fn param_text(v: &ParamValue) -> String {
     match v {
         ParamValue::Value(v, _) => v.display(),
         ParamValue::Type(t) => format!("type {}", t.display()),
-    }
-}
-
-fn dir_short(d: Direction) -> &'static str {
-    match d {
-        Direction::In => "input",
-        Direction::Out => "output",
-        Direction::InOut => "inout",
-        Direction::Ref => "ref",
-        Direction::Interface => "interface",
     }
 }
 
@@ -46,13 +36,13 @@ fn instance_text(out: &mut String, design: &Design, inst: &Instance) {
                 let _ = writeln!(
                     out,
                     "  port {} {}: {}",
-                    dir_short(p.direction),
+                    p.direction.as_str(),
                     p.name,
                     t.display()
                 );
             }
             None => {
-                let _ = writeln!(out, "  port {} {}", dir_short(p.direction), p.name);
+                let _ = writeln!(out, "  port {} {}", p.direction.as_str(), p.name);
             }
         }
     }
@@ -60,7 +50,7 @@ fn instance_text(out: &mut String, design: &Design, inst: &Instance) {
         let members: Vec<String> = m
             .members
             .iter()
-            .map(|(n, d)| format!("{} {n}", dir_short(*d)))
+            .map(|(n, d)| format!("{} {n}", d.as_str()))
             .collect();
         let _ = writeln!(out, "  modport {}: {}", m.name, members.join(", "));
     }

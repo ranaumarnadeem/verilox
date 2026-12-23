@@ -51,6 +51,8 @@ SCHEMA_VERSION = 1
 
 DIRECTIVE = re.compile(r"^\s*//\s*@(\w+)\s*(?::\s*(.*))?$")
 
+DIRECTIONS = {"In": "input", "Out": "output", "InOut": "inout", "Ref": "ref"}
+
 
 def header(src: str) -> dict:
     h = {"define": [], "include": [], "library": []}
@@ -170,9 +172,9 @@ def walk(scope, inst_path: str, rec: dict, instances: list, in_generate: bool = 
             if not in_generate:
                 rec["params"][m.name] = "type " + str(m.targetType.type)
         elif k == K.Port:
-            rec["ports"].append({"name": m.name, "direction": str(m.direction).split(".")[-1]})
+            rec["ports"].append({"name": m.name, "direction": DIRECTIONS[m.direction.name]})
         elif k == K.InterfacePort:
-            rec["ports"].append({"name": m.name, "direction": "Interface"})
+            rec["ports"].append({"name": m.name, "direction": "interface"})
         elif k in (K.Variable, K.Net):
             item = {"name": rel(m, inst_path), "kind": "net" if k == K.Net else "var"}
             item.update(type_info(m))

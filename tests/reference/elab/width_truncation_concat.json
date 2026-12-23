@@ -8,27 +8,27 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "carry"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "hi"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "lo"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum"
         }
       ],

@@ -29,7 +29,7 @@ def index(signal, bit):
 unread, undriven = [], []
 for s in data["signals"]:
     name = s["name"]
-    if name not in read and s.get("port") != "Out":
+    if name not in read and s.get("port") != "output":
         unread.append(name)
     if s.get("port") is None:
         bits = set(range(s["width"])) - driven.get(name, set())

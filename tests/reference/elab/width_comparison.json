@@ -15,19 +15,19 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "eq_wide"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "lt"
         }
       ],

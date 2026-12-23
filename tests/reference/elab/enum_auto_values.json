@@ -14,11 +14,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "is_done"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "raw"
         }
       ],

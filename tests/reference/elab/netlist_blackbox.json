@@ -8,19 +8,19 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "clk"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

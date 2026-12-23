@@ -8,23 +8,23 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y_abs"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y_down"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y_gen"
         }
       ],
@@ -91,11 +91,11 @@
       "path": "top.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

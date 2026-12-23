@@ -8,11 +8,11 @@
       "path": "top_a",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -41,11 +41,11 @@
       "path": "top_a.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -74,11 +74,11 @@
       "path": "top_a.u.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -107,11 +107,11 @@
       "path": "top_b",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -140,11 +140,11 @@
       "path": "top_b.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

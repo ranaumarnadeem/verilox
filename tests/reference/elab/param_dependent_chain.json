@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y0"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y1"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y2"
         }
       ],
@@ -56,7 +56,7 @@
       "path": "top.u_a",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -82,7 +82,7 @@
       "path": "top.u_ab",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -108,7 +108,7 @@
       "path": "top.u_default",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

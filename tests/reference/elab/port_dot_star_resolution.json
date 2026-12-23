@@ -8,19 +8,19 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum2"
         }
       ],
@@ -70,19 +70,19 @@
       "path": "top.u0",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "cin"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum"
         }
       ],
@@ -125,19 +125,19 @@
       "path": "top.u1",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "cin"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "sum"
         }
       ],

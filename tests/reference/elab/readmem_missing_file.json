@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "ad"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],

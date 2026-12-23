@@ -16,19 +16,19 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "s"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "u"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "ys"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "yu"
         }
       ],

@@ -10,15 +10,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "go"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

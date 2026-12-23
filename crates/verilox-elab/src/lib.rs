@@ -189,14 +189,14 @@ pub enum Direction {
 }
 
 impl Direction {
-    /// Name used in dumps: `In`, `Out`, `InOut`, `Ref` or `Interface`.
+    /// `input`, `output`, `inout`, `ref` or `interface`.
     pub fn as_str(self) -> &'static str {
         match self {
-            Direction::In => "In",
-            Direction::Out => "Out",
-            Direction::InOut => "InOut",
-            Direction::Ref => "Ref",
-            Direction::Interface => "Interface",
+            Direction::In => "input",
+            Direction::Out => "output",
+            Direction::InOut => "inout",
+            Direction::Ref => "ref",
+            Direction::Interface => "interface",
         }
     }
 }

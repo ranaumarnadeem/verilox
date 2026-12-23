@@ -8,27 +8,27 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "b"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "c"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "x"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "z"
         }
       ],
@@ -88,11 +88,11 @@
       "path": "top.u_def",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -124,11 +124,11 @@
       "path": "top.u_int",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -160,11 +160,11 @@
       "path": "top.u_pkt",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],

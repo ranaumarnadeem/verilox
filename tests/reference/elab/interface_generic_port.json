@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "x"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -65,7 +65,7 @@
       "path": "top.u",
       "ports": [
         {
-          "direction": "Interface",
+          "direction": "interface",
           "name": "p"
         }
       ],

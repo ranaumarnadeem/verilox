@@ -18,7 +18,7 @@ within a schema version.
       "definition": "leaf",             // module or interface name
       "kind": "module",                 // module | interface | blackbox
       "params": { "W": "8", "D": "16" },// resolved values; type params as "type <T>"
-      "ports": [ { "name": "y", "direction": "Out" } ],  // In | Out | InOut | Ref | Interface
+      "ports": [ { "name": "y", "direction": "output" } ],  // input | output | inout | ref | interface
       "scopes": [ "g[0]", "g[0].even" ],// instantiated generate scopes, relative
       "signals": [                      // nets and variables, relative names
         { "name": "y", "kind": "var", "type": "logic[15:0]", "width": 16, "signed": false },
@@ -54,7 +54,7 @@ element and `unpacked` lists the unpacked dimension sizes, outermost first:
   "format": "verilox-dataflow",
   "schema": 1,
   "signals": [
-    { "name": "top.q", "kind": "var", "width": 4, "port": "Out" }  // port only on ports
+    { "name": "top.q", "kind": "var", "width": 4, "port": "output" }  // port only on ports
   ],
   "drivers": [
     {

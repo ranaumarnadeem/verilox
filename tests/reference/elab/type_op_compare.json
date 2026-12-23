@@ -17,11 +17,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "v"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

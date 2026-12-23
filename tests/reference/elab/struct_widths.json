@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "k"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "raw"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "s"
         }
       ],

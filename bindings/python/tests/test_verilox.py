@@ -181,6 +181,16 @@ class Compile(unittest.TestCase):
 
 
 class Dataflow(unittest.TestCase):
+    def test_json_names_directions_like_ports(self):
+        d = verilox.compile([fixture("elab/param_override.sv")])
+        ports = {i.path: {p.name: p.direction for p in i.ports} for i in d.instances()}
+        for i in json.loads(d.to_json())["instances"]:
+            self.assertEqual({p["name"]: p["direction"] for p in i["ports"]}, ports[i["path"]])
+        d = verilox.compile([fixture("dataflow/reg_with_reset.sv")], top=["top"])
+        signals = json.loads(d.dataflow().to_json())["signals"]
+        found = {s["port"] for s in signals if "port" in s}
+        self.assertEqual(found, {"input", "output"})
+
     def test_drivers_and_registers(self):
         d = verilox.compile([fixture("dataflow/reg_with_reset.sv")], top=["top"])
         df = d.dataflow()

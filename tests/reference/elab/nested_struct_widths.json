@@ -14,15 +14,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "data"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "op"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "p"
         }
       ],

@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q16"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q20"
         }
       ],
@@ -55,11 +55,11 @@
       "path": "top.u16",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -98,11 +98,11 @@
       "path": "top.u20",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],

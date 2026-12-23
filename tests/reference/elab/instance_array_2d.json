@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -43,11 +43,11 @@
       "path": "top.u[0][0]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],
@@ -78,11 +78,11 @@
       "path": "top.u[0][1]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],
@@ -113,11 +113,11 @@
       "path": "top.u[0][2]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],
@@ -148,11 +148,11 @@
       "path": "top.u[1][0]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],
@@ -183,11 +183,11 @@
       "path": "top.u[1][1]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],
@@ -218,11 +218,11 @@
       "path": "top.u[1][2]",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "i"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         }
       ],

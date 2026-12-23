@@ -8,23 +8,23 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "b"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "wa"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "wb"
         }
       ],
@@ -77,15 +77,15 @@
       "path": "top.u",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "w"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -124,15 +124,15 @@
       "path": "top.v",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "d"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "w"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

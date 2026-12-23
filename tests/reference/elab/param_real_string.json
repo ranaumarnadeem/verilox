@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y0"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y1"
         }
       ],
@@ -45,7 +45,7 @@
       "path": "top.u_def",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],
@@ -71,7 +71,7 @@
       "path": "top.u_fast",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "y"
         }
       ],

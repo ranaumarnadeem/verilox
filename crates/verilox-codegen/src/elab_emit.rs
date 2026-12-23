@@ -656,13 +656,7 @@ fn module(
                 let net = inst
                     .signal(&port.name)
                     .is_some_and(|s| s.kind == SignalKind::Net && dir == Direction::Out);
-                let d = match dir {
-                    Direction::In => "input",
-                    Direction::Out => "output",
-                    Direction::InOut => "inout",
-                    Direction::Ref => "ref",
-                    Direction::Interface => "interface",
-                };
+                let d = dir.as_str();
                 let w = if net { " wire" } else { "" };
                 let default = port_default(inst, &port.name)
                     .map(|v| format!(" = {}", typed_value(&Value::Logic(v.clone()), ty, &types)))

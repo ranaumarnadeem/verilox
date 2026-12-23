@@ -8,15 +8,15 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "a"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "s"
         }
       ],
@@ -58,15 +58,15 @@
       "path": "top.u",
       "ports": [
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "o"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "s"
         },
         {
-          "direction": "In",
+          "direction": "input",
           "name": "v"
         }
       ],

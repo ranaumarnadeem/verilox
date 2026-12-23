@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "clk"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -43,7 +43,7 @@
       "path": "top.bus",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "clk"
         }
       ],
@@ -86,11 +86,11 @@
       "path": "top.u_c",
       "ports": [
         {
-          "direction": "Interface",
+          "direction": "interface",
           "name": "b"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -112,7 +112,7 @@
       "path": "top.u_p",
       "ports": [
         {
-          "direction": "Interface",
+          "direction": "interface",
           "name": "b"
         }
       ],

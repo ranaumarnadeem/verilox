@@ -8,11 +8,11 @@
       "path": "top",
       "ports": [
         {
-          "direction": "In",
+          "direction": "input",
           "name": "in"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "out"
         }
       ],
@@ -61,11 +61,11 @@
       "path": "top.g[0].u",
       "ports": [
         {
-          "direction": "Interface",
+          "direction": "interface",
           "name": "l"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
@@ -104,11 +104,11 @@
       "path": "top.g[1].u",
       "ports": [
         {
-          "direction": "Interface",
+          "direction": "interface",
           "name": "l"
         },
         {
-          "direction": "Out",
+          "direction": "output",
           "name": "q"
         }
       ],
