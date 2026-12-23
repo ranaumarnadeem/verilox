@@ -1,0 +1,45 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: write ports of a memory on two bits of one vector have two clocks
+input_file: tests/fixtures/dataflow/memory_clock_bit.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ck
+  comb input
+  read by event control
+top.we
+  comb input
+  read by top.mem
+top.a0
+  comb input
+  read by top.q, top.mem
+top.a1
+  comb input
+  read by top.mem
+top.d0
+  comb input
+  read by top.mem
+top.d1
+  comb input
+  read by top.mem
+top.q
+  comb assign @14:10 <- top.mem[top.a0]
+top.mem
+  memory <- write(top.a0, top.d0, top.we[0], top.a1, top.d1, top.we[1])
+  read by top.q
+-- memories --
+top.mem: 4 x 8
+  write: clock posedge top.ck[0], enable top.we[0], address top.a0, data top.d0
+  write: clock negedge top.ck[1], enable top.we[1], address top.a1, data top.d1
+  read: address top.a0 to top.q, asynchronous
+-- cones --
+fan-out of top.ck: top.mem
+fan-out of top.we: top.mem
+fan-out of top.a0: top.q, top.mem
+fan-out of top.a1: top.mem
+fan-out of top.d0: top.mem
+fan-out of top.d1: top.mem
+fan-in of top.q: top.a0, top.mem

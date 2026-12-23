@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: two bits of one vector are two clocks; a clock and a reset in one vector are told apart; a whole vector clocks on its least significant bit
+input_file: tests/fixtures/dataflow/clock_bit_select.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ck
+  comb input
+  read by event control
+top.cr
+  comb input
+  read by top.c, event control
+top.d
+  comb input
+  read by top.a, top.b, top.c, top.e
+top.a
+  register always_ff @10:3 <- top.d
+top.b
+  register always_ff @11:3 <- top.d
+top.c
+  register always_ff @12:3 <- (!top.cr[1] ? 1'b0 : top.d)
+top.e
+  register always_ff @15:3 <- top.d
+-- registers --
+top.a: clock posedge top.ck[0], next top.d
+top.b: clock posedge top.ck[1], next top.d
+top.c: clock posedge top.cr[0], async reset when !top.cr[1] to 1'b0, next top.d
+top.e: clock posedge top.ck[0], next top.d
+-- cones --
+fan-out of top.ck: top.a, top.b, top.e
+fan-out of top.cr: top.c
+fan-out of top.d: top.a, top.b, top.c, top.e
+fan-in of top.a: top.d
+fan-in of top.b: top.d
+fan-in of top.c: top.cr, top.d
+fan-in of top.e: top.d

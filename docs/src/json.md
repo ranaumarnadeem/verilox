@@ -76,7 +76,7 @@ element and `unpacked` lists the unpacked dimension sizes, outermost first:
   "latches": [ { "signal": "top.q", "value": "(top.en ? top.d : hold)", "intended": true } ],
   "memories": [
     { "signal": "top.mem",
-      "writes": [ { "clock": "top.clk", "enables": ["top.we"], "address": "top.waddr",
+      "writes": [ { "clock": "top.clk", "edge": "posedge", "enables": ["top.we"], "address": "top.waddr",
                     "lsb": 0, "width": 8, "data": "top.wdata" } ],  // bits of the word written
       "reads": [ { "address": "top.raddr", "target": "top.rdata", "synchronous": false } ] }
   ],

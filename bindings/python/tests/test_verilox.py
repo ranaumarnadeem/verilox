@@ -194,6 +194,17 @@ class Dataflow(unittest.TestCase):
         self.assertEqual(reg.next, "top.d")
         self.assertEqual(df.diagnostics, [])
 
+    def test_clock_is_a_bit_or_an_expression(self):
+        def clocks(name):
+            d = verilox.compile([fixture(f"dataflow/{name}.sv")], top=["top"])
+            return {r.signal: (r.clock, r.edge) for r in d.dataflow().registers()}
+
+        bits = clocks("clock_bit_select")
+        self.assertEqual(bits["top.a"], ("top.ck[0]", "posedge"))
+        self.assertEqual(bits["top.b"], ("top.ck[1]", "posedge"))
+        self.assertEqual(clocks("clock_expression")["top.gated"][0], "(top.clk & top.en)")
+        self.assertEqual(clocks("clock_async_set_reset")["top.unclear"], (None, None))
+
     def test_driver_ranges_and_reads(self):
         d = verilox.compile([fixture("dataflow/bit_range_drivers.sv")], top=["top"])
         df = d.dataflow()

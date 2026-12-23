@@ -594,6 +594,12 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-92 | `dataflow/array_reductions_with` | VLX-DATAFLOW, 7.12.3, 7.12.4 | 3 | a with clause maps each element before the reduction, at the type of the with expression; item.index |
 | DF-93 | `dataflow/loop_while_continues` | VLX-DATAFLOW, 12.7.4 | 3 | a while loop starts from the counter value a fully unrolled loop before it leaves |
 | DF-94 | `dataflow/tagged_union_matches` | VLX-DATAFLOW, 7.3.2, 11.9, 12.6.1, 12.6.2, 12.6.3 | 3 | tagged values and case, if and ?: pattern matching as compares of the tag and member bits, with pattern variables as member bits |
+| DF-95 | `dataflow/clock_bit_select` | VLX-DATAFLOW, 9.4.2 | 3 | two bits of one vector are two clocks; a clock and a reset in one vector are told apart; a whole vector clocks on its least significant bit |
+| DF-96 | `dataflow/clock_struct_field` | VLX-DATAFLOW, 7.2, 9.4.2 | 3 | a clock and a reset that are fields of one struct |
+| DF-97 | `dataflow/clock_expression` | VLX-DATAFLOW, 9.4.2 | 3 | a gated and a muxed clock are the expression in the event control, whatever the order of declaration |
+| DF-98 | `dataflow/clock_inverted` | VLX-DATAFLOW, 9.4.2 | 3 | a rising edge of an inverted clock is a falling edge of the clock and the reverse; two edges of one clock are both edges |
+| DF-99 | `dataflow/clock_async_set_reset` | VLX-DATAFLOW, 9.4.2 | 3 | the clock is the edge the block does not test, wherever it is listed, also for a register that keeps its value in reset or loads the reset value; no clock when two edges are left |
+| DF-100 | `dataflow/memory_clock_bit` | VLX-DATAFLOW, 9.4.2 | 3 | write ports of a memory on two bits of one vector have two clocks |
 
 ### 8.6 Codegen
 

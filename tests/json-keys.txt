@@ -23,6 +23,7 @@ dataflow memories[].writes
 dataflow memories[].writes[].address
 dataflow memories[].writes[].clock
 dataflow memories[].writes[].data
+dataflow memories[].writes[].edge
 dataflow memories[].writes[].enables
 dataflow memories[].writes[].lsb
 dataflow memories[].writes[].width

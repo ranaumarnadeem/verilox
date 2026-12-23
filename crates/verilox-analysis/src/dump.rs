@@ -6,6 +6,7 @@ use verilox_elab::ir::Edge;
 use verilox_elab::{Design, Direction, SignalId};
 use verilox_span::Span;
 
+use crate::clock::Clock;
 use crate::dataflow::{Dataflow, Driver, DriverKind, Origin};
 use crate::fsm::{fsm_text, state_machines};
 use crate::node::{signal_name, Node};
@@ -31,6 +32,10 @@ impl Ctx<'_> {
 
     fn node(&self, n: &Node) -> String {
         n.text(&|s, lsb, w| signal_name(self.design, s, lsb, w))
+    }
+
+    fn clock(&self, c: &Clock) -> String {
+        format!("clock {} {}", edge_name(c.edge), self.node(&c.value))
     }
 
     fn origin(&self, d: &Driver) -> String {
@@ -112,8 +117,8 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
         for r in &df.registers {
             let d = &df.drivers[r.driver];
             let mut parts = Vec::new();
-            if let Some((c, e)) = r.clock {
-                parts.push(format!("clock {} {}", edge_name(e), cx.sig(c)));
+            if let Some(c) = &r.clock {
+                parts.push(cx.clock(c));
             }
             if let Some(rs) = &r.async_reset {
                 parts.push(format!(
@@ -163,8 +168,8 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             let _ = writeln!(out, "{}: {depth} x {}", cx.sig(m.signal), s.ty.width());
             for w in &m.writes {
                 let mut parts = Vec::new();
-                if let Some((c, e)) = w.clock {
-                    parts.push(format!("clock {} {}", edge_name(e), cx.sig(c)));
+                if let Some(c) = &w.clock {
+                    parts.push(cx.clock(c));
                 }
                 if !w.enables.is_empty() {
                     let en: Vec<String> = w.enables.iter().map(|e| cx.node(e)).collect();

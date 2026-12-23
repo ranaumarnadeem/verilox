@@ -3,6 +3,7 @@
 //! registers, latches, memories and state machines, cones, and dataflow
 //! lint
 
+mod clock;
 mod dataflow;
 mod dump;
 mod exec;
@@ -11,6 +12,7 @@ mod graph;
 mod index;
 mod node;
 
+pub use clock::Clock;
 pub use dataflow::{
     analyze, process_drivers, Dataflow, Driver, DriverKind, Latch, Memory, Origin, ReadPort,
     Register, Reset, WritePort,

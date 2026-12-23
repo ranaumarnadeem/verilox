@@ -39,7 +39,11 @@ signals had before the process ran.
 
 Registers are reported with their clock, asynchronous reset (a condition on
 a signal of the sensitivity list that loads a constant), synchronous reset,
-enables and next value. Unpacked arrays written through a run-time index in
+enables and next value. The clock is the bit or expression in the event
+control, `ck[0]` or `clk & en`, with its edge; `posedge ~clk` is given as
+the falling edge of `clk`. In a process that waits for several edges, the
+clock is the one its body does not test, and there is none when that leaves
+more than one. Unpacked arrays written through a run-time index in
 a clocked process are reported as memories with their write and read ports;
 a write port has the bits of the word it writes, for byte enables.
 

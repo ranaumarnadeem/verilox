@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a gated and a muxed clock are the expression in the event control, whatever the order of declaration"
+input_file: tests/fixtures/dataflow/clock_expression.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.en
+  comb input
+  read by event control
+top.clk
+  comb input
+  read by event control
+top.clk2
+  comb input
+  read by event control
+top.sel
+  comb input
+  read by event control
+top.d
+  comb input
+  read by top.gated, top.muxed
+top.gated
+  register always_ff @9:3 <- top.d
+top.muxed
+  register always_ff @10:3 <- top.d
+-- registers --
+top.gated: clock posedge (top.clk & top.en), next top.d
+top.muxed: clock posedge (top.sel ? top.clk : top.clk2), next top.d
+-- cones --
+fan-out of top.en: top.gated
+fan-out of top.clk: top.gated, top.muxed
+fan-out of top.clk2: top.muxed
+fan-out of top.sel: top.muxed
+fan-out of top.d: top.gated, top.muxed
+fan-in of top.gated: top.d
+fan-in of top.muxed: top.d

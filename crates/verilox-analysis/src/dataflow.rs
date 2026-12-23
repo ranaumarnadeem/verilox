@@ -7,6 +7,7 @@ use verilox_elab::ir::{Edge, ExprKind, ProcessKind};
 use verilox_elab::{Design, Direction, InstanceId, InstanceKind, SignalId};
 use verilox_span::Span;
 
+use crate::clock::{Clock, Timing};
 use crate::exec::{self, slice, Outcome};
 use crate::index::{Lists, Numbers};
 use crate::node::{signal_name, Node};
@@ -122,8 +123,9 @@ pub struct Reset {
 pub struct Register {
     /// Index of its driver in [`Dataflow::drivers`].
     pub driver: usize,
-    /// Clock signal and edge.
-    pub clock: Option<(SignalId, Edge)>,
+    /// Clock, unless the process waits for several edges and does not test
+    /// all but one.
+    pub clock: Option<Clock>,
     /// Asynchronous reset: in the sensitivity list.
     pub async_reset: Option<Reset>,
     /// Synchronous reset.
@@ -148,8 +150,9 @@ pub struct Latch {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct WritePort {
-    /// Clock signal and edge.
-    pub clock: Option<(SignalId, Edge)>,
+    /// Clock, unless the process waits for several edges and does not test
+    /// all but one.
+    pub clock: Option<Clock>,
     /// Conditions that must all hold to write.
     pub enables: Vec<Node>,
     /// Address.
@@ -333,7 +336,8 @@ impl Dataflow {
             for m in &self.memories {
                 if m.writes
                     .iter()
-                    .any(|w| w.clock.is_some_and(|(c, _)| c == s))
+                    .filter_map(|w| w.clock.as_ref())
+                    .any(|c| c.value.signals().contains(&s))
                 {
                     sinks.insert(m.signal);
                 }
@@ -398,13 +402,6 @@ pub(crate) fn total_width(design: &Design, sig: SignalId) -> u32 {
         .unwrap_or(1)
 }
 
-fn event_signals(p: &verilox_elab::ir::Process) -> Vec<(SignalId, Edge)> {
-    p.events
-        .iter()
-        .flat_map(|e| e.expr.signals().into_iter().map(move |s| (s, e.edge)))
-        .collect()
-}
-
 fn is_edge_triggered(p: &verilox_elab::ir::Process) -> bool {
     p.events.iter().any(|e| e.edge != Edge::Any)
 }
@@ -416,6 +413,7 @@ struct Found {
     mem_writes: BTreeMap<SignalId, Vec<WritePort>>,
     task_reads: BTreeSet<SignalId>,
     event_users: Vec<(SignalId, InstanceId, usize)>,
+    timing: HashMap<(InstanceId, usize), Timing>,
     /// Loops whose iterations are not known.
     loops: BTreeSet<Span>,
     /// What the analysis leaves out, and where.
@@ -427,9 +425,16 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
     for (index, p) in design[id].processes.iter().enumerate() {
         let out: Outcome = exec::run(design, id, p);
         let edge = is_edge_triggered(p);
-        for (s, _) in event_signals(p) {
+        for s in p.events.iter().flat_map(|e| e.expr.signals()) {
             found.event_users.push((s, id, index));
         }
+        let timing = Timing::new(
+            design,
+            id,
+            p,
+            out.values.iter().map(|(_, seg)| &seg.node),
+            out.mem_writes.iter().flat_map(|w| &w.conds),
+        );
         found.proc_reads.extend(out.reads.iter().copied());
         if !matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
             found.loops.extend(&out.loops);
@@ -457,10 +462,9 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
                 span: p.span,
             });
         }
-        let clock = event_signals(p).into_iter().find(|(_, e)| *e != Edge::Any);
         for w in out.mem_writes {
             found.mem_writes.entry(w.sig).or_default().push(WritePort {
-                clock,
+                clock: timing.clock.clone(),
                 enables: w.conds,
                 address: w.addr,
                 lsb: w.lsb,
@@ -470,6 +474,9 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
         }
         for a in out.task_args {
             found.task_reads.extend(a.signals());
+        }
+        if edge {
+            found.timing.insert((id, index), timing);
         }
     }
 }
@@ -579,7 +586,7 @@ pub fn analyze(design: &Design) -> Dataflow {
         df.events.entry(s).or_default().insert((inst, index));
     }
     df.proc_reads = found.proc_reads;
-    infer_registers(design, &mut df);
+    infer_registers(&mut df, &found.timing);
     infer_memories(&mut df, found.mem_writes);
     check(design, &mut df, &order, &found.task_reads);
     df.diagnostics.extend(found.loops.into_iter().map(|span| {
@@ -726,7 +733,7 @@ fn is_const(n: &Node) -> bool {
     matches!(n, Node::Const(_))
 }
 
-fn infer_registers(design: &Design, df: &mut Dataflow) {
+fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timing>) {
     for (i, d) in df.drivers.iter().enumerate() {
         if d.kind != DriverKind::Register {
             continue;
@@ -739,16 +746,11 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         else {
             continue;
         };
-        let Some(p) = design[inst].processes.get(index) else {
+        let Some(timing) = timing.get(&(inst, index)) else {
             continue;
         };
-        let edges: Vec<(SignalId, Edge)> = event_signals(p)
-            .into_iter()
-            .filter(|(_, e)| *e != Edge::Any)
-            .collect();
         let mut node = d.value.clone();
         let mut async_reset = None;
-        let mut reset_sig = None;
         if let Node::Mux {
             cond,
             then_value: then,
@@ -756,13 +758,7 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
             ..
         } = &node
         {
-            let cs = cond.signals();
-            if edges.len() > 1
-                && !cs.is_empty()
-                && cs.iter().all(|s| edges.iter().any(|(e, _)| e == s))
-                && is_const(then)
-            {
-                reset_sig = cs.first().copied();
+            if timing.is_control(cond) && is_const(then) {
                 async_reset = Some(Reset {
                     when: (**cond).clone(),
                     value: (**then).clone(),
@@ -770,7 +766,6 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
                 node = (**els).clone();
             }
         }
-        let clock = edges.iter().find(|(s, _)| Some(*s) != reset_sig).copied();
         let mut sync_reset = None;
         if let Node::Mux {
             cond,
@@ -780,7 +775,11 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         } = &node
         {
             let cs = cond.signals();
-            if is_const(then) && !matches!(**els, Node::Hold) && cs.len() == 1 && cs[0] != d.signal
+            if is_const(then)
+                && !matches!(**els, Node::Hold)
+                && cs.len() == 1
+                && cs[0] != d.signal
+                && !timing.is_control(cond)
             {
                 sync_reset = Some(Reset {
                     when: (**cond).clone(),
@@ -821,7 +820,7 @@ fn infer_registers(design: &Design, df: &mut Dataflow) {
         }
         df.registers.push(Register {
             driver: i,
-            clock,
+            clock: timing.clock.clone(),
             async_reset,
             sync_reset,
             enables,

@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a clock and a reset that are fields of one struct
+input_file: tests/fixtures/dataflow/clock_struct_field.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.cr
+  comb input
+  read by top.q, event control
+top.d
+  comb input
+  read by top.q
+top.q
+  register always_ff @11:3 <- (!top.cr[0] ? 1'b0 : top.d)
+-- registers --
+top.q: clock posedge top.cr[1], async reset when !top.cr[0] to 1'b0, next top.d
+-- cones --
+fan-out of top.cr: top.q
+fan-out of top.d: top.q
+fan-in of top.q: top.cr, top.d

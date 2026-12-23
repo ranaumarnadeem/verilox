@@ -760,8 +760,8 @@ impl Dataflow {
                 let drv = &self.df.drivers[r.driver];
                 Register {
                     signal: analysis::signal_name(design, drv.signal, drv.lsb, drv.width),
-                    clock: r.clock.map(|(c, _)| path(design, c)),
-                    edge: r.clock.map(|(_, e)| edge(e)),
+                    clock: r.clock.as_ref().map(|c| text(design, &c.value)),
+                    edge: r.clock.as_ref().map(|c| edge(c.edge)),
                     async_reset: reset(&r.async_reset),
                     sync_reset: reset(&r.sync_reset),
                     enables: texts(design, &r.enables),
@@ -793,8 +793,8 @@ impl Dataflow {
         let d = self.design.borrow(py);
         let design = &d.c.design;
         let write = |w: &analysis::WritePort| WritePort {
-            clock: w.clock.map(|(c, _)| path(design, c)),
-            edge: w.clock.map(|(_, e)| edge(e)),
+            clock: w.clock.as_ref().map(|c| text(design, &c.value)),
+            edge: w.clock.as_ref().map(|c| edge(c.edge)),
             enables: texts(design, &w.enables),
             address: text(design, &w.address),
             lsb: w.lsb,

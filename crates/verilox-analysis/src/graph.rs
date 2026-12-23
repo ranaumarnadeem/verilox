@@ -90,9 +90,9 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                 "signal".into(),
                 json!(signal_name(design, d.signal, d.lsb, d.width)),
             );
-            if let Some((c, e)) = r.clock {
-                o.insert("clock".into(), json!(name(c)));
-                o.insert("edge".into(), json!(edge_text(e)));
+            if let Some(c) = &r.clock {
+                o.insert("clock".into(), json!(text(&c.value)));
+                o.insert("edge".into(), json!(edge_text(c.edge)));
             }
             for (key, rs) in [
                 ("async_reset", &r.async_reset),
@@ -132,7 +132,8 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             json!({
                 "signal": name(m.signal),
                 "writes": m.writes.iter().map(|w| json!({
-                    "clock": w.clock.map(|(c, _)| name(c)),
+                    "clock": w.clock.as_ref().map(|c| text(&c.value)),
+                    "edge": w.clock.as_ref().map(|c| edge_text(c.edge)),
                     "enables": w.enables.iter().map(text).collect::<Vec<_>>(),
                     "address": text(&w.address),
                     "lsb": w.lsb,
