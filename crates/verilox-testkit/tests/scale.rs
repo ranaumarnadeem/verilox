@@ -134,7 +134,7 @@ endmodule
         let df = verilox_analysis::analyze(&design);
         assert_eq!(df.diagnostics.is_empty(), unrolls, "{:?}", df.diagnostics);
         let sig = |i| verilox_elab::SignalId::new(design.tops[0], i);
-        let (sources, _) = df.fan_in(sig(1));
+        let sources = df.fan_in(sig(1)).signals;
         assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig(0)]);
     }
 }
@@ -186,7 +186,7 @@ endmodule
         )
     };
     let df = verilox_analysis::analyze(&design);
-    let (sources, _) = df.fan_in(sig("y"));
+    let sources = df.fan_in(sig("y")).signals;
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("d")]);
     assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
 }
@@ -249,7 +249,7 @@ endmodule
     };
     let sig = |name: &str| verilox_elab::SignalId::new(top, index(name));
     let df = verilox_analysis::analyze(&design);
-    let (sources, _) = df.fan_in(sig("y"));
+    let sources = df.fan_in(sig("y")).signals;
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("a")]);
 }
 
@@ -451,7 +451,7 @@ endmodule
     let sig = |index| verilox_elab::SignalId::new(top, index);
     let df = verilox_analysis::analyze(&design);
     assert_eq!(df.drivers_of(sig(3)).count(), 1);
-    let (sources, _) = df.fan_in(sig(3));
+    let sources = df.fan_in(sig(3)).signals;
     assert_eq!(
         sources.into_iter().collect::<Vec<_>>(),
         [sig(0), sig(1), sig(2)]
@@ -485,7 +485,7 @@ endmodule
     let top = design.tops[0];
     let sig = |index| verilox_elab::SignalId::new(top, index);
     let df = verilox_analysis::analyze(&design);
-    let (sources, _) = df.fan_in(sig(2));
+    let sources = df.fan_in(sig(2)).signals;
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig(0), sig(1)]);
 }
 

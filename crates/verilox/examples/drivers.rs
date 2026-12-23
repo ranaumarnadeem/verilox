@@ -40,11 +40,19 @@ fn main() -> ExitCode {
             d.value.text(&name)
         );
     }
-    let (sources, cells) = df.fan_in(sig);
-    let sources: Vec<String> = sources.iter().map(|s| name(*s, 0, u32::MAX)).collect();
+    let fan_in = df.fan_in(sig);
+    let sources: Vec<String> = fan_in
+        .signals
+        .iter()
+        .map(|s| name(*s, 0, u32::MAX))
+        .collect();
     println!("depends on: {}", sources.join(", "));
-    if !cells.is_empty() {
-        let cells: Vec<&str> = cells.iter().map(|c| design[*c].path.as_str()).collect();
+    if !fan_in.cells.is_empty() {
+        let cells: Vec<&str> = fan_in
+            .cells
+            .iter()
+            .map(|c| design[*c].path.as_str())
+            .collect();
         println!("through cells: {}", cells.join(", "));
     }
     ExitCode::SUCCESS

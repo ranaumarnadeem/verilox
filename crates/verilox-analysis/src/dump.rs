@@ -239,18 +239,22 @@ pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                 let sinks = df.fan_out(design, sig);
                 let _ = writeln!(cones, "fan-out of {}: {}", cx.sig(sig), cx.list(&sinks));
             } else if p.direction != Direction::Interface {
-                let (sources, cells) = df.fan_in(sig);
-                let via = if cells.is_empty() {
+                let fan_in = df.fan_in(sig);
+                let via = if fan_in.cells.is_empty() {
                     String::new()
                 } else {
-                    let names: Vec<&str> = cells.iter().map(|c| design[*c].path.as_str()).collect();
+                    let names: Vec<&str> = fan_in
+                        .cells
+                        .iter()
+                        .map(|c| design[*c].path.as_str())
+                        .collect();
                     format!(" via {}", names.join(", "))
                 };
                 let _ = writeln!(
                     cones,
                     "fan-in of {}: {}{via}",
                     cx.sig(sig),
-                    cx.list(&sources)
+                    cx.list(&fan_in.signals)
                 );
             }
         }

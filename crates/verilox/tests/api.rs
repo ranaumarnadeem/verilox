@@ -26,6 +26,7 @@ fn entry_points_keep_their_signatures() {
     let _: fn(&elab::Design, &analysis::Dataflow) -> String = analysis::to_dot;
     let _: fn(&elab::Design, &analysis::Dataflow) -> Vec<analysis::StateMachine> =
         analysis::state_machines;
+    let _: fn(&analysis::Dataflow, elab::SignalId) -> analysis::FanIn = analysis::Dataflow::fan_in;
     let _: fn(&elab::Design, elab::SignalId, u32, u32) -> String = analysis::signal_name;
     let _: fn(&SyntaxNode) -> String = codegen::emit;
     let _: fn(&elab::Design, &hir::Library) -> codegen::Verilog = codegen::emit_elaborated;

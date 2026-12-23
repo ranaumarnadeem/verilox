@@ -14,7 +14,7 @@ mod node;
 
 pub use clock::Clock;
 pub use dataflow::{
-    analyze, process_drivers, Dataflow, Driver, DriverKind, Latch, Memory, Origin, ReadPort,
+    analyze, process_drivers, Dataflow, Driver, DriverKind, FanIn, Latch, Memory, Origin, ReadPort,
     Register, Reset, WritePort,
 };
 pub use dump::to_text;

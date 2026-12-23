@@ -336,11 +336,11 @@ fn cone(args: &ConeArgs) -> Result<bool, String> {
             println!("{}", name(&s));
         }
     } else {
-        let (sources, cells) = df.fan_in(sig);
-        for s in &sources {
+        let fan_in = df.fan_in(sig);
+        for s in &fan_in.signals {
             println!("{}", name(s));
         }
-        for c in cells {
+        for c in fan_in.cells {
             println!("cell {}", b.design[c].path);
         }
     }

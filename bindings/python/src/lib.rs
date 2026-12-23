@@ -745,7 +745,7 @@ impl Dataflow {
     fn fan_in(&self, py: Python<'_>, signal: &str) -> PyResult<Vec<String>> {
         let d = self.design.borrow(py);
         let sig = d.signal_id(signal)?;
-        let (sources, _) = self.df.fan_in(sig);
+        let sources = self.df.fan_in(sig).signals;
         let design = &d.c.design;
         Ok(sources.into_iter().map(|s| path(design, s)).collect())
     }

@@ -189,6 +189,17 @@ pub struct Memory {
     pub reads: Vec<ReadPort>,
 }
 
+/// What the value of a signal depends on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FanIn {
+    /// Where the cone ends: signals without a driver in the design, and
+    /// outputs of registers and memories.
+    pub signals: BTreeSet<SignalId>,
+    /// Black-box cells on the way.
+    pub cells: BTreeSet<InstanceId>,
+}
+
 /// Dataflow of an elaborated design.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -286,10 +297,9 @@ impl Dataflow {
             .any(|d| matches!(d.kind, DriverKind::Register | DriverKind::Memory))
     }
 
-    /// Signals and register outputs the value of `sig` depends on through
-    /// combinational logic, and the black-box cells on the way.
-    pub fn fan_in(&self, sig: SignalId) -> (BTreeSet<SignalId>, BTreeSet<InstanceId>) {
-        let mut sources = BTreeSet::new();
+    /// What the value of `sig` depends on through combinational logic.
+    pub fn fan_in(&self, sig: SignalId) -> FanIn {
+        let mut signals = BTreeSet::new();
         let mut cells = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut stack: Vec<SignalId> = Vec::new();
@@ -309,7 +319,7 @@ impl Dataflow {
                 .collect();
             let external = ds.iter().all(|d| d.origin == Origin::External);
             if ds.is_empty() || external || self.is_register(s) {
-                sources.insert(s);
+                signals.insert(s);
                 continue;
             }
             for d in ds {
@@ -319,7 +329,7 @@ impl Dataflow {
                 stack.extend(d.value.signals());
             }
         }
-        (sources, cells)
+        FanIn { signals, cells }
     }
 
     /// Top-level outputs and registers that `sig` reaches through
