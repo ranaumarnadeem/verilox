@@ -151,6 +151,11 @@ jobs:
       - run: python scripts/check_fixtures_with_slang.py tests/fixtures
       - name: slang elaboration references are up to date
         run: python scripts/slang_reference.py --check
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p verilox-cli
+      - name: slang accepts the elaborated Verilog of the fixtures
+        run: python scripts/check_emitted_with_slang.py
 
   corpus:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -209,6 +214,17 @@ jobs:
           target/release/verilox emit --rtlil --top ibex_top -I "$PRIM" \
             -I "$I/vendor/lowrisc_ip/dv/sv/dv_utils" "${srcs[@]}" "${libs[@]}" > ibex.il
           yosys -q -p "read_rtlil ibex.il; hierarchy -check -top ibex_top; proc; check -assert; synth -top ibex_top; check -assert"
+          target/release/verilox emit --elaborated --top ibex_top -I "$PRIM" \
+            -I "$I/vendor/lowrisc_ip/dv/sv/dv_utils" "${srcs[@]}" "${libs[@]}" > ibex.sv
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: slang accepts the elaborated Verilog of the corpus
+        run: |
+          pip install pyslang==12.2.0
+          target/release/verilox emit --elaborated --top picorv32 corpus/picorv32/picorv32.v > picorv32.sv
+          target/release/verilox emit --elaborated --top serv_rf_top -D SYNTHESIS corpus/serv/rtl/*.v > serv.sv
+          python scripts/check_emitted_with_slang.py ibex.sv picorv32.sv serv.sv
 
   proofs:
     # RTLIL against yosys-slang's reading of the same sources, instance by
@@ -231,6 +247,12 @@ jobs:
         run: |
           python3 scripts/equiv_hier.py --top serv_rf_top --work "$RUNNER_TEMP/serv" \
             --jobs 2 -- -D SYNTHESIS corpus/serv/rtl/*.v
+      - name: SERV through its elaborated Verilog
+        run: |
+          target/release/verilox emit --elaborated --top serv_rf_top -D SYNTHESIS corpus/serv/rtl/*.v > serv.sv
+          target/release/verilox emit --rtlil --top serv_rf_top serv.sv > serv.il
+          python3 scripts/equiv_hier.py --top serv_rf_top --work "$RUNNER_TEMP/serv-emitted" \
+            --jobs 2 --gate-il serv.il -- -D SYNTHESIS corpus/serv/rtl/*.v
       - name: PicoRV32
         run: |
           python3 scripts/equiv_hier.py --top picorv32 --work "$RUNNER_TEMP/picorv32" \
@@ -242,6 +264,7 @@ jobs:
           path: |
             ${{ runner.temp }}/serv/pairs/*/*.log
             ${{ runner.temp }}/serv/pairs/*/clk.txt
+            ${{ runner.temp }}/serv-emitted/pairs/*/*.log
             ${{ runner.temp }}/picorv32/pairs/*/*.log
             ${{ runner.temp }}/picorv32/pairs/*/clk.txt
 

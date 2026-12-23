@@ -96,6 +96,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 python3 scripts/check_fixtures_with_slang.py
 python3 scripts/slang_reference.py --check
+python3 scripts/check_emitted_with_slang.py      # needs a release build
 python3 scripts/check_spdx.py
 ```
 
