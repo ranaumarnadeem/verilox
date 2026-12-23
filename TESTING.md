@@ -657,3 +657,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-59 | `codegen/rtlil_array_reductions_with` | VLX-RTLIL, 7.12.3, 7.12.4 | 3 | reductions with with clauses become cells over the mapped elements |
 | CG-60 | `codegen/rtlil_deep_input_read` | VLX-RTLIL, 23.6 | 3 | an input port two or three levels down connected to an expression is read through ports on the way up |
 | CG-61 | `codegen/rtlil_tagged_matches` | VLX-RTLIL, 7.3.2, 11.9, 12.6 | 3 | RTLIL of a 2-state tagged union with case, if and ?: pattern matching |
+| CG-62 | `codegen/emit_local_types` | VLX-EMIT, 6.18, 27.6 | 3 | elaborated output declares types and localparams in source order and writes out the types of generate blocks and anonymous structs |

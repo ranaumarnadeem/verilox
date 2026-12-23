@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use verilox_elab::internal::{items, port_default, supply, Item};
 use verilox_elab::{
-    Base, Design, Direction, InstanceId, InstanceKind, ParamValue, SignalKind, Ty, Value,
+    Base, Design, Direction, InstanceId, InstanceKind, Param, ParamValue, SignalKind, Ty, Value,
 };
 use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Library};
@@ -47,21 +47,88 @@ fn value_text(v: &Value) -> String {
     }
 }
 
+/// The type names a module declares outside its generate blocks, without
+/// those that a generate block declares too.
+struct Types<'a> {
+    def: &'a str,
+    visible: HashSet<String>,
+}
+
+impl<'a> Types<'a> {
+    fn of(def: &'a str, node: Option<&SyntaxNode>, params: &[Param]) -> Self {
+        let mut visible: HashSet<String> = params
+            .iter()
+            .filter(|p| matches!(p.value, ParamValue::Type(_)))
+            .map(|p| p.name.clone())
+            .collect();
+        let mut nested = HashSet::new();
+        let typedefs = node
+            .into_iter()
+            .flat_map(|n| n.descendants())
+            .filter(|t| t.kind() == SyntaxKind::TypedefDecl);
+        for t in typedefs {
+            let Some(name) = ast::name_of(&t) else {
+                continue;
+            };
+            if t.parent().as_ref() == node {
+                visible.insert(name);
+            } else {
+                nested.insert(name);
+            }
+        }
+        visible.retain(|n| !nested.contains(n));
+        Types { def, visible }
+    }
+
+    /// The name to write for a named type, unless it is out of reach.
+    fn name(&self, full: &str) -> Option<String> {
+        if full.contains("::") {
+            return Some(full.to_string());
+        }
+        let last = full.rsplit('.').next().unwrap_or(full);
+        let local = full
+            .strip_prefix(self.def)
+            .is_some_and(|r| r.starts_with('.'));
+        (!local || self.visible.contains(last)).then(|| last.to_string())
+    }
+}
+
+fn members_text(ty: &Ty, types: &Types) -> String {
+    let mut s = match ty.base {
+        Base::Union => "union".to_string(),
+        _ => "struct".to_string(),
+    };
+    if ty.members.iter().all(|m| m.ty.unpacked.is_empty()) {
+        s.push_str(" packed");
+        if ty.signed {
+            s.push_str(" signed");
+        }
+    }
+    s.push_str(" {");
+    for m in &ty.members {
+        let (t, u) = type_text(&m.ty, types);
+        s.push_str(&format!(" {t} {}{u} ;", ident(&m.name)));
+    }
+    s.push_str(" }");
+    for (l, r) in &ty.packed {
+        s.push_str(&format!(" [{l}:{r}]"));
+    }
+    s
+}
+
 /// Source text of a type, and of its unpacked dimensions to write after
 /// the declared name.
-fn type_text(ty: &Ty, def: &str) -> (String, String) {
+fn type_text(ty: &Ty, types: &Types) -> (String, String) {
     let mut unpacked = String::new();
     for (l, r) in &ty.unpacked {
         unpacked.push_str(&format!("[{l}:{r}]"));
     }
-    if let Some(n) = &ty.name {
-        let local = n.strip_prefix(&format!("{def}.")).unwrap_or(n);
-        let local = if local.contains("::") {
-            local.to_string()
-        } else {
-            local.rsplit('.').next().unwrap_or(local).to_string()
-        };
-        return (local, unpacked);
+    if let Some(name) = ty.name.as_deref().and_then(|n| types.name(n)) {
+        return (name, unpacked);
+    }
+    if matches!(ty.base, Base::Struct | Base::Union) && ty.tag_width == 0 && !ty.members.is_empty()
+    {
+        return (members_text(ty, types), unpacked);
     }
     let atom = |kw: &str, default_signed: bool| {
         if ty.signed == default_signed {
@@ -84,6 +151,7 @@ fn type_text(ty: &Ty, def: &str) -> (String, String) {
         Base::String => "string".to_string(),
         Base::Bit => "bit".to_string(),
         Base::Reg => "reg".to_string(),
+        Base::Struct | Base::Union | Base::Enum if !ty.four_state => "bit".to_string(),
         _ => "logic".to_string(),
     };
     if matches!(
@@ -295,7 +363,33 @@ fn push_text(p: &mut Printer, words: &str, parent: SyntaxKind) {
         } else {
             SyntaxKind::Ident
         };
-        p.push(w, kind, parent);
+        match w.as_str() {
+            "{" => p.push(w, SyntaxKind::LBrace, SyntaxKind::StructType),
+            "}" => p.push(w, SyntaxKind::RBrace, SyntaxKind::StructType),
+            _ => p.push(w, kind, parent),
+        }
+    }
+}
+
+fn param_decls(p: &mut Printer, params: Vec<&Param>, types: &Types) {
+    for param in params {
+        let text = match &param.value {
+            ParamValue::Type(t) => format!(
+                "localparam type {} = {} ;",
+                ident(&param.name),
+                type_text(t, types).0
+            ),
+            ParamValue::Value(v, t) => {
+                let (tt, u) = type_text(t, types);
+                format!(
+                    "localparam {tt} {} {u} = {} ;",
+                    ident(&param.name),
+                    value_text(v)
+                )
+            }
+            _ => continue,
+        };
+        push_text(p, &text, SyntaxKind::ParamDecl);
     }
 }
 
@@ -308,6 +402,8 @@ fn module(
 ) {
     let inst = &design[spec.inst];
     let def = inst.definition.as_str();
+    let decl = lib.find(def).map(|d| d.node.clone());
+    let types = Types::of(def, decl.as_ref(), &inst.params);
     let mut known: HashSet<String> = inst.signals.iter().map(|s| s.name.clone()).collect();
     let mut child_at: HashMap<Span, InstanceId> = HashMap::new();
     for &c in &inst.children {
@@ -349,7 +445,7 @@ fn module(
         let decl = match (&port.ty, port.direction) {
             (_, Direction::Interface) | (None, _) => format!("interface {name}"),
             (Some(ty), dir) => {
-                let (t, u) = type_text(ty, def);
+                let (t, u) = type_text(ty, &types);
                 let net = inst
                     .signal(&port.name)
                     .is_some_and(|s| s.kind == SignalKind::Net && dir == Direction::Out);
@@ -371,38 +467,25 @@ fn module(
     }
     p.push(")", SyntaxKind::RParen, SyntaxKind::PortList);
     p.push(";", SyntaxKind::Semi, SyntaxKind::ModuleDecl);
-    for param in &inst.params {
-        let text = match &param.value {
-            ParamValue::Type(t) => format!(
-                "localparam type {} = {} ;",
-                ident(&param.name),
-                type_text(t, def).0
-            ),
-            ParamValue::Value(v, t) => {
-                let (tt, u) = type_text(t, def);
-                format!(
-                    "localparam {tt} {} {u} = {} ;",
-                    ident(&param.name),
-                    value_text(v)
-                )
-            }
-            _ => continue,
-        };
-        push_text(p, &text, SyntaxKind::ParamDecl);
-    }
-    if let Some(d) = lib.find(def) {
-        for c in d.node.children() {
-            if matches!(
-                c.kind(),
-                SyntaxKind::ImportDecl
-                    | SyntaxKind::TypedefDecl
-                    | SyntaxKind::FunctionDecl
-                    | SyntaxKind::TaskDecl
-            ) {
-                p.node(&c);
-            }
+    // Source order: types use parameters and parameters use types.
+    let mut params: Vec<&Param> = inst.params.iter().collect();
+    for c in decl.iter().flat_map(|d| d.children()) {
+        if matches!(
+            c.kind(),
+            SyntaxKind::ImportDecl
+                | SyntaxKind::TypedefDecl
+                | SyntaxKind::FunctionDecl
+                | SyntaxKind::TaskDecl
+        ) {
+            p.node(&c);
+        } else if matches!(c.kind(), SyntaxKind::ParamDecl | SyntaxKind::ParamPortList) {
+            let spans: HashSet<Span> = c.descendants().filter_map(|n| lib.span(&n)).collect();
+            let (here, rest) = params.into_iter().partition(|q| spans.contains(&q.span));
+            params = rest;
+            param_decls(p, here, &types);
         }
     }
+    param_decls(p, params, &types);
     for m in &inst.modports {
         let members: Vec<String> = m
             .members
@@ -435,7 +518,7 @@ fn module(
         if inst.port(&s.name).is_some() {
             continue;
         }
-        let (t, u) = type_text(&s.ty, def);
+        let (t, u) = type_text(&s.ty, &types);
         let net = if s.kind == SignalKind::Net {
             "wire "
         } else {

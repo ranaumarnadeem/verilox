@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output declares a type before the localparams that use it and writes out types that a generate block or a declaration itself declares
+input_file: tests/fixtures/codegen/emit_local_types.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic clk, input logic [3:0] a, output logic [3:0] y);
+  localparam int W = 4;
+  typedef struct packed { logic v; logic [W - 1:0] d; } item_t;
+  localparam item_t RESET = 5'b1111;
+  localparam int N = 5;
+  typedef logic [N - 1:0] raw_t;
+  struct packed { logic hi; logic [2:0] lo; } anon;
+  item_t q;
+  raw_t r;
+  logic [1:0] \g.st ;
+  struct packed { logic [1:0] s; logic [3:0] d; } \g.p ;
+  assign anon = a;
+  always_ff @(posedge clk) \g.st <= anon.hi ? 2'b1 : 2'b0;
+  assign \g.p = {\g.st , a};
+  always_ff @(posedge clk) q <= \g.p .s == 2'b1 ? {1'b1, \g.p .d} : RESET;
+  assign r = q;
+  assign y = r[W - 1:0] ^ {1'b0, anon.lo};
+endmodule
