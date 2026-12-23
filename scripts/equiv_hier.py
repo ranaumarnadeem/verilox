@@ -41,7 +41,7 @@ their polarities are compared by net name. A control net with no name on
 either side is counted as unchecked.
 
 Usage: python3 scripts/equiv_hier.py --top T --work DIR [--jobs N] [--limit S]
-           [--mem GB] [--slang-opt X] [--clocks-only] -- <files and options for both tools>
+           [--mem GB] [--slang-opt X] [--clocks-only] [--only PATH] [--skip PATH] -- <files and options for both tools>
 Env:   VERILOX (default target/release/verilox), YOSYS (default yosys),
        SLANG_PLUGIN: yosys-slang's slang.so (default: slang)
 Exit status 1 when a pair is not proven or its clock nets differ.
@@ -266,6 +266,11 @@ def reset_wrap(lines, port, level):
     return out if done == {"\\gold", "\\gate"} else None
 
 
+def names_path(pattern, path):
+    """Whether `path` contains the pattern, or ends with it when a `$` closes it."""
+    return path.endswith(pattern[:-1]) if pattern.endswith("$") else pattern in path
+
+
 def closure(mods, name, seen):
     if name in seen or name not in mods:
         return
@@ -283,7 +288,8 @@ def main():
     ap.add_argument("--slang-opt", default="")
     ap.add_argument("--mem", type=int, default=6, help="memory limit of one proof, in GB")
     ap.add_argument("--verilox", default=os.environ.get("VERILOX", "target/release/verilox"))
-    ap.add_argument("--only", default="", help="prove only instances whose path contains this")
+    ap.add_argument("--only", default="", help="prove only instances whose path contains this; a final $ matches the end")
+    ap.add_argument("--skip", action="append", default=[], help="leave out instances, matched as in --only")
     ap.add_argument("--gate-il", default="", help="use this RTLIL instead of running verilox")
     ap.add_argument("--dry", action="store_true", help="pair and count, prove nothing")
     ap.add_argument("--clocks-only", action="store_true", help="run only the clock wiring check")
@@ -318,7 +324,10 @@ def main():
         else:
             sargs.append(args[i]); i += 1
     t0 = time.time()
-    ys = f"read_slang --keep-hierarchy --no-proc {o.slang_opt} --top {o.top} {' '.join(sargs)}; write_rtlil {W('gold.il')}"
+    # Newer versions write numbered names unless asked for readable ones.
+    usage = subprocess.run([YOSYS, "-p", "help write_rtlil"], capture_output=True, text=True).stdout
+    readable = "-readable" if "-readable" in usage else ""
+    ys = f"read_slang --keep-hierarchy --no-proc {o.slang_opt} --top {o.top} {' '.join(sargs)}; write_rtlil {readable} {W('gold.il')}"
     r = subprocess.run([YOSYS, "-m", PLUG, "-q", "-l", W("gold.log"), "-p", ys], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ts = time.time() - t0
     if r.returncode != 0:
@@ -346,7 +355,7 @@ def main():
     # One proof per distinct (gold body, gate module).
     jobs, order = {}, []
     for path, gm, hm, cut in pairs:
-        if o.only and o.only not in path:
+        if (o.only and not names_path(o.only, path)) or any(names_path(x, path) for x in o.skip):
             continue
         gports = {nm: gold[gt].ports for nm, (gt, ht) in cut.items()}
         hports = {nm: gate[ht].ports for nm, (gt, ht) in cut.items()}
@@ -473,7 +482,7 @@ sat -enable_undef -set-def-inputs -verify -prove trigger 0 -seq {o.bmc_seq} -set
             st = f"DIFFERS ({un} unproven)" if un else "ERROR"
             if un and o.engine == "induct" and run("eq2.ys", "y2.log") == 0 and run("bmc.ys", "b.log") == 0:
                 st = "ok-2state"
-        if r != 0 and not o.clocks_only and o.engine != "induct" and (un or st in ("-", "TIMEOUT")):
+        if r != 0 and not o.clocks_only and o.engine != "induct":
             st = pdr(d, j, run, st)
         el = time.time() - t
         if j["bad"]:
