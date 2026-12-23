@@ -1,0 +1,58 @@
+{
+  "fixture": "elab/typedef_unpacked_dims",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {
+        "A": "6",
+        "B": "2",
+        "C": "3",
+        "P": "[[1,2,3],[4,5,6]]"
+      },
+      "path": "top",
+      "ports": [
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "z"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "m",
+          "signed": true,
+          "type": "int$[0:1][0:2]",
+          "unpacked": [
+            2,
+            3
+          ],
+          "width": 32
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        },
+        {
+          "kind": "var",
+          "name": "z",
+          "signed": true,
+          "type": "int",
+          "width": 32
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

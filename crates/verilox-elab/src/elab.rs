@@ -783,6 +783,17 @@ impl<'a> Elab<'a> {
                 SyntaxKind::GenerateBlock => self.standalone_block(env, item),
                 _ => {}
             }
+            if matches!(
+                item.kind(),
+                SyntaxKind::ParamDecl
+                    | SyntaxKind::TypedefDecl
+                    | SyntaxKind::FunctionDecl
+                    | SyntaxKind::TaskDecl
+                    | SyntaxKind::LetDecl
+                    | SyntaxKind::ImportDecl
+            ) {
+                self.record_block_decl(env, item);
+            }
         }
         self.forward_typedefs(env, &nodes);
     }
@@ -799,23 +810,39 @@ impl<'a> Elab<'a> {
         if check {
             st.checks.push((env.clone(), node.clone()));
         }
-        let mut consts: BTreeMap<String, Value> = BTreeMap::new();
+        if let Some(item) = self.placed(env, node) {
+            self.instances[id].items.push(item);
+        }
+    }
+
+    fn record_block_decl(&mut self, env: &Env, node: &SyntaxNode) {
+        let Some(id) = self.current().filter(|_| !env.scope.is_empty()) else {
+            return;
+        };
+        if let Some(item) = self.placed(env, node) {
+            self.instances[id].block_decls.push(item);
+        }
+    }
+
+    fn placed(&self, env: &Env, node: &SyntaxNode) -> Option<Item> {
+        let mut consts = BTreeMap::new();
         for &f in env.frames.iter().skip(2) {
             for (name, sym) in &self.frames[f].names {
-                if let Sym::Const { value, .. } = sym {
-                    consts.insert(name.clone(), value.clone());
+                if let Sym::Const { value, ty } = sym {
+                    let plain = ty.unpacked.is_empty()
+                        && ty.members.is_empty()
+                        && ty.enum_values.is_empty();
+                    let ty = (!plain).then(|| Box::new(Ty::clone(ty)));
+                    consts.insert(name.clone(), (value.clone(), ty));
                 }
             }
         }
-        let Some(unit) = self.unit_index(node) else {
-            return;
-        };
-        self.instances[id].items.push(Item {
+        Some(Item {
             node: SyntaxNodePtr::new(node),
-            unit,
+            unit: self.unit_index(node)?,
             scope: env.scope_name(),
-            consts: consts.into_iter().collect(),
-        });
+            consts: consts.into_iter().map(|(n, (v, t))| (n, v, t)).collect(),
+        })
     }
 
     fn prescan_defparams(&mut self, env: &Env, nodes: &[SyntaxNode]) {
@@ -1009,7 +1036,7 @@ impl<'a> Elab<'a> {
                 declared.clone()
             } else {
                 let mut t = declared.clone().unwrap_or_else(|| Ty::logic(1, false));
-                t.unpacked = dims;
+                t.unpacked.splice(0..0, dims);
                 Some(t)
             };
             let (value, ty) = match ovr {
@@ -1126,6 +1153,7 @@ impl<'a> Elab<'a> {
         let ty = self.resolve_type(env, &dt);
         let mut ty = self.with_unpacked(env, node, ty);
         ty.name = Some(format!("{}{name}", env.type_prefix));
+        ty.name_dims = ty.unpacked.len() as u32;
         self.enum_consts(env, &dt, &ty);
         self.define(env, name, Sym::Type(ty));
     }
@@ -1150,12 +1178,15 @@ impl<'a> Elab<'a> {
     }
 
     pub(crate) fn with_unpacked(&mut self, env: &Env, node: &SyntaxNode, mut ty: Ty) -> Ty {
+        // LRM 7.4.4: these dimensions are outside those of the type itself.
+        let mut dims = Vec::new();
         for d in ast::children(node, SyntaxKind::UnpackedDim) {
             match self.dim_range(env, &d) {
-                Some(r) => ty.unpacked.push(r),
+                Some(r) => dims.push(r),
                 None => ty.resizable = true,
             }
         }
+        ty.unpacked.splice(0..0, dims);
         ty
     }
 

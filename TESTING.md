@@ -162,6 +162,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 23.3 | Module instances and connections | 1 |
 | 23.6 | Hierarchical names | 1 |
 | 23.8 | Upward name referencing | 1 |
+| 23.9 | Scope rules | 3 |
 | 23.10 | Overriding module parameters | 1 |
 | 25.3 | Interface syntax | 1 |
 | 25.5 | Modports | 1 |
@@ -494,6 +495,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-115 | `elab/error_stream_width` | 11.4.14.3 | 2 | a stream wider than its target in an initializer, a continuous and a procedural assignment; E-STREAM-WIDTH |
 | EL-116 | `elab/error_pattern_count` | 10.9.1, 10.9.2 | 2 | a positional pattern with the wrong number of values for an array or a structure; replication, default and nested patterns are accepted; E-PATTERN-COUNT |
 | EL-117 | `elab/error_enum_assign_port` | 6.19.3, 23.3.3, 13.5 | 2 | an integer on an enum input port, a non-enum output on an enum variable and an integer for an enum argument; casts and values of the type are accepted; E-ENUM-ASSIGN |
+| EL-118 | `elab/typedef_unpacked_dims` | 7.4.4, 6.18 | 2 | dimensions of a declaration are outside the unpacked dimensions of its type |
+| EL-119 | `elab/enum_packed_array` | 6.19.3, 7.4.1 | 2 | a packed array of an enum type takes values that are not of the enum type |
 
 ### 8.5 Dataflow
 
@@ -631,7 +634,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-33 | `codegen/emit_port_default` | VLX-EMIT, 23.2.2.4, 6.7 | 3 | elaborated output keeps the default of a port and the value of a supply net |
 | CG-34 | `codegen/rtlil_inside` | VLX-RTLIL, 11.4.13 | 3 | inside with a signal in the set is an equality; all items compare at the widest operand |
 | CG-35 | `codegen/rtlil_initial_value` | VLX-RTLIL, 6.8 | 3 | initial values of variables become init rules, a constant where nothing else drives it, and memory contents |
-| CG-36 | `codegen/emit_variable_initializer` | VLX-EMIT, 6.8 | 3 | elaborated output gives variable initializers as initial assignments |
+| CG-36 | `codegen/emit_variable_initializer` | VLX-EMIT, 6.8 | 3 | elaborated output keeps variable initializers in the declarations |
 | CG-37 | `codegen/rtlil_read_after_process` | VLX-RTLIL, 10.3, 9.2.2.4 | 3 | continuous assignments and port connections after a process read the variables, not the values inside the process |
 | CG-38 | `codegen/rtlil_parallel_case_unchanged` | VLX-RTLIL, 12.5.3 | 3 | where unique case items overlap, bits that no matching item writes keep their value |
 | CG-39 | `codegen/rtlil_blackbox_params` | VLX-RTLIL, 23.10, 5.9 | 3 | a black-box cell keeps the parameters written on it, strings as strings and unnamed ones by position; N-BLACKBOX |
@@ -657,4 +660,10 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-59 | `codegen/rtlil_array_reductions_with` | VLX-RTLIL, 7.12.3, 7.12.4 | 3 | reductions with with clauses become cells over the mapped elements |
 | CG-60 | `codegen/rtlil_deep_input_read` | VLX-RTLIL, 23.6 | 3 | an input port two or three levels down connected to an expression is read through ports on the way up |
 | CG-61 | `codegen/rtlil_tagged_matches` | VLX-RTLIL, 7.3.2, 11.9, 12.6 | 3 | RTLIL of a 2-state tagged union with case, if and ?: pattern matching |
-| CG-62 | `codegen/emit_local_types` | VLX-EMIT, 6.18, 27.6 | 3 | elaborated output declares types and localparams in source order and writes out the types of generate blocks and anonymous structs |
+| CG-62 | `codegen/emit_local_types` | VLX-EMIT, 6.18, 27.6 | 3 | elaborated output declares types and localparams in source order and keeps the types of generate blocks, and writes out anonymous structs |
+| CG-63 | `codegen/emit_unary_operands` | VLX-EMIT, 11.4, 27.4 | 3 | elaborated output parenthesizes a unary operand of a unary operator; a select of a genvar selects from a concatenation |
+| CG-64 | `codegen/emit_generate_scopes` | VLX-EMIT, 27.4, 27.6, 23.9 | 3 | types, functions, constants and labels of generate blocks get hierarchical names; names a block or loop declares itself stay |
+| CG-65 | `codegen/emit_generate_instances` | VLX-EMIT, 23.3.2.3, 23.3.2.4, 23.3.3.5, 23.6, 27.4 | 3 | the specialization of each loop iteration, implicit connections, and paths into instances and instance arrays |
+| CG-66 | `codegen/emit_enum_types` | VLX-EMIT, 6.19, 6.19.3, 7.4.1 | 3 | enum parameter values are cast, constants of an unnamed enum are declared, packed arrays keep their element type |
+| CG-67 | `codegen/emit_interface_order` | VLX-EMIT, 25.5, 13.4, 11.12 | 3 | modports and functions follow the signals they use; lets are kept |
+| CG-68 | `codegen/emit_cast_parens` | VLX-EMIT, 6.24.1, 11.9, 12.6.2 | 3 | parentheses around the size of a cast, in tagged values and in pattern conditions |

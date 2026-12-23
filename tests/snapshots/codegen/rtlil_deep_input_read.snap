@@ -40,8 +40,8 @@ module \mid
   wire width 4 input 1 \a
   wire width 4 input 2 \b
   wire width 4 output 3 \y
-  wire width 4 output 4 \u2.x.in
-  wire width 4 output 5 \a.in
+  wire width 4 output 4 \a.in
+  wire width 4 output 5 \u2.x.in
   wire width 4 $and$1_Y
   cell $and $and$1
     parameter \A_SIGNED 0

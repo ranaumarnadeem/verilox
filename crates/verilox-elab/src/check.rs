@@ -640,7 +640,7 @@ impl Elab<'_> {
     ) {
         // A select through packed dimensions drops the enum values, and with
         // them the type.
-        if lty.base != Base::Enum || !lty.unpacked.is_empty() || lty.enum_values.is_empty() {
+        if !lty.is_enum() {
             return;
         }
         if compound || self.enum_value(env, r, lty) == Some(false) {
@@ -689,14 +689,10 @@ impl Elab<'_> {
                 let Some(lty) = self.expr_ty(env, x) else {
                     return;
                 };
-                let is_enum = |t: &Ty| {
-                    t.base == Base::Enum && t.unpacked.is_empty() && !t.enum_values.is_empty()
-                };
-                let same = pty.base == Base::Enum
-                    && pty.unpacked.is_empty()
+                let same = pty.is_enum()
                     && pty.enum_origin == lty.enum_origin
                     && pty.enum_values == lty.enum_values;
-                if is_enum(&lty) && !same {
+                if lty.is_enum() && !same {
                     let name = lty.name.clone().unwrap_or_else(|| "enum".to_string());
                     let message = format!(
                         "value assigned to a variable of type '{name}' is not of that type"
@@ -720,10 +716,7 @@ impl Elab<'_> {
     fn enum_value(&mut self, env: &Env, r: &SyntaxNode, ty: &Ty) -> Option<bool> {
         use SyntaxKind::*;
         let same = |t: &Ty| {
-            t.base == Base::Enum
-                && t.unpacked.is_empty()
-                && t.enum_origin == ty.enum_origin
-                && t.enum_values == ty.enum_values
+            t.is_enum() && t.enum_origin == ty.enum_origin && t.enum_values == ty.enum_values
         };
         match r.kind() {
             ParenExpr => self.enum_value(env, ast::exprs(r).first()?, ty),

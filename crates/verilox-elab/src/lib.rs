@@ -304,8 +304,9 @@ pub struct Item {
     pub unit: usize,
     /// Generate scope relative name; empty at the instance's top level.
     pub scope: String,
-    /// Genvars and localparams of the enclosing generate blocks, by name.
-    pub consts: Vec<(String, Value)>,
+    /// Genvars and localparams of the enclosing generate blocks, by name,
+    /// with the type unless it is a plain vector.
+    pub consts: Vec<(String, Value, Option<Box<Ty>>)>,
 }
 
 impl Item {
@@ -343,6 +344,8 @@ pub struct Instance {
     /// Modports of an interface.
     pub modports: List<Modport>,
     pub(crate) items: List<Item>,
+    /// Types, parameters, functions, tasks and imports of generate blocks.
+    pub(crate) block_decls: List<Item>,
     /// Values input ports have when they are not connected (LRM 23.2.2.4).
     pub(crate) port_defaults: List<(String, LogicVec)>,
     /// The interface instance each interface port is bound to, and the
@@ -385,6 +388,7 @@ impl Instance {
             signals: List::default(),
             modports: List::default(),
             items: List::default(),
+            block_decls: List::default(),
             port_defaults: List::default(),
             interface_ports: List::default(),
             wired: List::default(),
@@ -525,6 +529,17 @@ pub mod internal {
         crate::elab::Elab::new(lib, options, false).run()
     }
 
+    /// Typedef name of the element of a packed array, and the number of
+    /// packed dimensions over it.
+    pub fn elem_name(ty: &crate::Ty) -> Option<(&str, usize)> {
+        ty.elem_name.as_ref().map(|e| (e.0.as_str(), e.1 as usize))
+    }
+
+    /// How many of the last unpacked dimensions are part of the typedef.
+    pub fn name_dims(ty: &crate::Ty) -> usize {
+        ty.name_dims as usize
+    }
+
     /// Position of an instance in [`Design::instances`].
     pub fn position(id: InstanceId) -> usize {
         id.slot()
@@ -563,5 +578,11 @@ pub mod internal {
     /// Items of the body of `inst`, generate blocks unrolled.
     pub fn items(inst: &crate::Instance) -> &[Item] {
         &inst.items
+    }
+
+    /// Types, parameters, functions, tasks and imports that the generate
+    /// blocks of `inst` declare, in elaboration order.
+    pub fn block_decls(inst: &crate::Instance) -> &[Item] {
+        &inst.block_decls
     }
 }

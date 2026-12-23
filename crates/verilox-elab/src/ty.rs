@@ -83,6 +83,11 @@ pub struct Ty {
     /// The enum type declaration: enums from different declarations are
     /// different types (LRM 6.19.3).
     pub(crate) enum_origin: Option<Span>,
+    /// Typedef name of the element that the outermost packed dimensions,
+    /// so many of them, are over.
+    pub(crate) elem_name: Option<Box<(String, u32)>>,
+    /// How many of the last unpacked dimensions are part of `name`.
+    pub(crate) name_dims: u32,
 }
 
 /// LRM 6.22.1: whether two types match. Typedef names do not matter, and
@@ -137,6 +142,8 @@ impl Ty {
             resizable: false,
             tag_width: 0,
             enum_origin: None,
+            elem_name: None,
+            name_dims: 0,
         }
     }
 
@@ -184,6 +191,17 @@ impl Ty {
     /// Integral types keep a bit vector value.
     pub fn is_integral(&self) -> bool {
         !self.is_real() && !self.is_string() && self.base != Base::Other
+    }
+
+    /// Whether this is an enum type itself, not an array over one.
+    pub(crate) fn is_enum(&self) -> bool {
+        self.base == Base::Enum
+            && self.unpacked.is_empty()
+            && self.elem_name.is_none()
+            && self
+                .enum_values
+                .first()
+                .is_some_and(|(_, v)| v.width() == self.width())
     }
 
     /// The type without its unpacked dimensions.

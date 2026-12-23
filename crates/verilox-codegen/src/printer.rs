@@ -8,9 +8,14 @@ pub(crate) trait Rename {
     /// select chain that names one object), or `None` to print it as
     /// written.
     fn reference(&self, e: &SyntaxNode) -> Option<String>;
-    /// Text for a name declared in a node of kind `parent`, or `None` to
-    /// keep it.
-    fn declared(&self, name: &str, parent: SyntaxKind) -> Option<String>;
+    /// Text for a `Name` node that declares something, or `None` to keep
+    /// it.
+    fn declared(&self, name: &SyntaxNode) -> Option<String>;
+    /// Port and value of an implicit connection `.name`, unless the value
+    /// is `name`.
+    fn connection(&self, arg: &SyntaxNode) -> Option<(String, String)>;
+    /// The connections of a `.*` whose signal is not named like the port.
+    fn wildcard(&self, arg: &SyntaxNode) -> Vec<(String, String)>;
 }
 
 /// One output token with what the layout needs to know about it.
@@ -29,6 +34,7 @@ pub(crate) fn precedence(op: SyntaxKind) -> u8 {
     use SyntaxKind::*;
     match op {
         Arrow | DoubleArrow => 2,
+        AmpAmpAmp => PREDICATE,
         PipePipe => 5,
         AmpAmp => 7,
         Pipe => 9,
@@ -45,6 +51,8 @@ pub(crate) fn precedence(op: SyntaxKind) -> u8 {
 }
 
 const CONDITIONAL: u8 = 4;
+/// `matches` and `&&&`: bare as a condition, bound looser than operators.
+const PREDICATE: u8 = 5;
 const UNARY: u8 = 27;
 const PRIMARY: u8 = 28;
 
@@ -142,6 +150,9 @@ impl<'r> Printer<'r> {
             self.expr(n, 0);
             return;
         }
+        if self.rename.is_some_and(|r| self.renamed(n, r)) {
+            return;
+        }
         self.children(n);
     }
 
@@ -159,21 +170,60 @@ impl<'r> Printer<'r> {
     }
 
     fn name(&mut self, n: &SyntaxNode) {
-        let parent = n.parent().map_or(SyntaxKind::Error, |p| p.kind());
-        let renamed = self
-            .rename
-            .and_then(|r| ast::name_text(n).and_then(|t| r.declared(&t, parent)));
-        match renamed {
-            Some(text) => {
-                let kind = if text.starts_with('\\') {
-                    SyntaxKind::EscapedIdent
-                } else {
-                    SyntaxKind::Ident
-                };
-                self.push(text, kind, SyntaxKind::Name);
-            }
+        match self.rename.and_then(|r| r.declared(n)) {
+            Some(text) => self.ident(text, SyntaxKind::Name),
             None => self.children(n),
         }
+    }
+
+    fn ident(&mut self, text: String, parent: SyntaxKind) {
+        let kind = if text.contains('\\') {
+            SyntaxKind::EscapedIdent
+        } else {
+            SyntaxKind::Ident
+        };
+        self.push(text, kind, parent);
+    }
+
+    fn named_arg(&mut self, port: String, value: String) {
+        self.push(".", SyntaxKind::Dot, SyntaxKind::NamedArg);
+        self.ident(port, SyntaxKind::Name);
+        self.push("(", SyntaxKind::LParen, SyntaxKind::NamedArg);
+        self.ident(value, SyntaxKind::NameExpr);
+        self.push(")", SyntaxKind::RParen, SyntaxKind::NamedArg);
+    }
+
+    /// Prints a node whose names have to change; false when it has none.
+    fn renamed(&mut self, n: &SyntaxNode, r: &dyn Rename) -> bool {
+        match n.kind() {
+            SyntaxKind::TypeName => match r.reference(n) {
+                Some(text) => self.ident(text, SyntaxKind::TypeName),
+                None => return false,
+            },
+            SyntaxKind::EndLabel => {
+                let name = n.parent().and_then(|p| ast::child(&p, SyntaxKind::Name));
+                let Some(text) = name.and_then(|name| r.declared(&name)) else {
+                    return false;
+                };
+                self.push(":", SyntaxKind::Colon, SyntaxKind::EndLabel);
+                self.ident(text, SyntaxKind::EndLabel);
+            }
+            SyntaxKind::NamedArg if !ast::has_token(n, SyntaxKind::LParen) => {
+                let Some((port, value)) = r.connection(n) else {
+                    return false;
+                };
+                self.named_arg(port, value);
+            }
+            SyntaxKind::WildcardArg => {
+                for (port, value) in r.wildcard(n) {
+                    self.named_arg(port, value);
+                    self.push(",", SyntaxKind::Comma, SyntaxKind::ArgList);
+                }
+                return false;
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn open(&mut self, wrap: bool, parent: SyntaxKind) {
@@ -193,7 +243,7 @@ impl<'r> Printer<'r> {
     pub fn expr(&mut self, e: &SyntaxNode, ctx: u8) {
         use SyntaxKind::*;
         if let Some(text) = self.rename.and_then(|r| r.reference(e)) {
-            let kind = if text.starts_with('\\') {
+            let kind = if text.contains('\\') {
                 EscapedIdent
             } else if text.starts_with('-') && ctx > UNARY {
                 self.open(true, ParenExpr);
@@ -228,6 +278,7 @@ impl<'r> Printer<'r> {
                         rowan::NodeOrToken::Token(t) => self.token(&t, BinaryExpr),
                         rowan::NodeOrToken::Node(c) if ast::is_expr(c.kind()) => {
                             let c_ctx = match (first, right) {
+                                _ if op == AmpAmpAmp => p,
                                 (true, false) | (false, true) => p,
                                 _ => p + 1,
                             };
@@ -271,8 +322,9 @@ impl<'r> Printer<'r> {
                                 self.mark_unary();
                             }
                         }
+                        // LRM A.8.3: the operand of a unary operator is a primary.
                         rowan::NodeOrToken::Node(c) if ast::is_expr(c.kind()) => {
-                            self.expr(&c, UNARY)
+                            self.expr(&c, PRIMARY)
                         }
                         rowan::NodeOrToken::Node(c) => self.node(&c),
                     }
@@ -320,11 +372,17 @@ impl<'r> Printer<'r> {
                 }
                 self.close(wrap, InsideExpr);
             }
-            SelectExpr | MemberExpr | CallExpr => {
+            // A cast to a type has no expression before the apostrophe.
+            SelectExpr | MemberExpr | CallExpr | CastExpr | MatchesExpr => {
+                let wrap = e.kind() == MatchesExpr && PREDICATE < ctx;
+                self.open(wrap, MatchesExpr);
                 let mut first = true;
                 for el in e.children_with_tokens() {
                     match el {
-                        rowan::NodeOrToken::Token(t) => self.token(&t, e.kind()),
+                        rowan::NodeOrToken::Token(t) => {
+                            first &= t.kind().is_trivia();
+                            self.token(&t, e.kind());
+                        }
                         rowan::NodeOrToken::Node(c) if ast::is_expr(c.kind()) => {
                             self.expr(&c, if first { PRIMARY } else { 0 });
                             first = false;
@@ -333,6 +391,21 @@ impl<'r> Printer<'r> {
                         rowan::NodeOrToken::Node(c) => self.node(&c),
                     }
                 }
+                self.close(wrap, MatchesExpr);
+            }
+            TaggedExpr => {
+                let wrap = UNARY < ctx;
+                self.open(wrap, TaggedExpr);
+                for el in e.children_with_tokens() {
+                    match el {
+                        rowan::NodeOrToken::Token(t) => self.token(&t, TaggedExpr),
+                        rowan::NodeOrToken::Node(c) if ast::is_expr(c.kind()) => {
+                            self.expr(&c, PRIMARY)
+                        }
+                        rowan::NodeOrToken::Node(c) => self.node(&c),
+                    }
+                }
+                self.close(wrap, TaggedExpr);
             }
             _ => {
                 let k = e.kind();
@@ -415,7 +488,9 @@ pub(crate) fn layout(toks: &[Tok]) -> String {
             let merge = p.text.chars().last().is_some_and(operator_char)
                 && t.text.chars().next().is_some_and(operator_char);
             let escaped = p.kind == EscapedIdent;
-            if escaped || merge || !(p.glue_next || t.glue_prev) {
+            // A size sticks to its base, not to what follows the literal.
+            let sticks = p.glue_next && (p.parent != LiteralExpr || t.parent == LiteralExpr);
+            if escaped || merge || !(sticks || t.glue_prev) {
                 out.push(' ');
             }
         }

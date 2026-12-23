@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output casts the values of enum parameters, declares the constants of an enum without a name and keeps the element type of packed arrays"
+input_file: tests/fixtures/codegen/emit_enum_types.sv
+---
+== diagnostics ==
+(none)
+== output ==
+package p;
+  typedef enum logic [1:0] {OFF, SLOW, FAST} mode_t;
+endpackage
+
+module top (input logic [1:0] a, output p::mode_t y, output p::mode_t z, output logic s);
+  localparam p::mode_t M = p::mode_t'(2'b10);
+  localparam logic READY = 1'b0;
+  localparam logic STALL = 1'b1;
+  p::mode_t [1:0] v;
+  logic state;
+  logic next;
+  assign v = {M, p::mode_t'(a)};
+  always_comb begin
+    state = a[0] ? READY : STALL;
+    next = state;
+  end
+  assign y = v[1];
+  assign z = v[0];
+  assign s = next;
+endmodule

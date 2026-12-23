@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a packed array of an enum type takes values that are not of the enum type, as a whole and in a pattern"
+input_file: tests/fixtures/elab/enum_packed_array.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  port input a: logic[3:0]
+  port output y: logic[3:0]
+  port output z: logic[3:0]
+  net a: logic[3:0] width 4
+  var y: logic[3:0] width 4
+  var z: logic[3:0] width 4
+  var s: top.state_t width 2
+  var v: logic[1:0][1:0] width 4
+  var w: logic[1:0][1:0] width 4
+-- specializations --
+top: 1

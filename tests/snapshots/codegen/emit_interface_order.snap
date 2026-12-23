@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output declares the signals of an interface before its modports, module functions after the signals they read, and lets"
+input_file: tests/fixtures/codegen/emit_interface_order.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [3:0] a, output logic [3:0] y, output logic z);
+  let odd (x) = ^x;
+  logic [3:0] mask;
+  function automatic logic [3:0] masked(input logic [3:0] x);
+    return x & mask;
+  endfunction
+  bus b [2] ();
+  assign mask = {4 {b[0].v}};
+  assign b[0].v = odd(a);
+  assign b[0].d = a;
+  assign y = masked(b[0].d);
+  assign z = b[0].v;
+endmodule
+
+interface bus ();
+  logic v;
+  logic [3:0] d;
+  modport src (output v, output d);
+  modport dst (input v, input d);
+endinterface

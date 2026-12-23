@@ -1,0 +1,74 @@
+{
+  "fixture": "elab/enum_packed_array",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "In",
+          "name": "a"
+        },
+        {
+          "direction": "Out",
+          "name": "y"
+        },
+        {
+          "direction": "Out",
+          "name": "z"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "net",
+          "name": "a",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "s",
+          "signed": false,
+          "type": "top.state_t",
+          "width": 2
+        },
+        {
+          "kind": "var",
+          "name": "v",
+          "signed": false,
+          "type": "top.state_t[1:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "w",
+          "signed": false,
+          "type": "top.state_t[1:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        },
+        {
+          "kind": "var",
+          "name": "z",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

@@ -2169,6 +2169,15 @@ impl Elab<'_> {
                 ty.packed.push((i64::from(ty.elem_width) - 1, 0));
                 ty.elem_width = 1;
             }
+            let count = dims.len() as u32;
+            ty.elem_name = match (ty.name.take(), ty.elem_name.take()) {
+                (Some(name), _) if ty.unpacked.is_empty() => Some(Box::new((name, count))),
+                (None, Some(mut elem)) => {
+                    elem.1 += count;
+                    Some(elem)
+                }
+                _ => None,
+            };
             let mut all = dims;
             all.extend(ty.packed.iter().copied());
             let saved = std::mem::replace(&mut ty.packed, all);
@@ -2176,7 +2185,6 @@ impl Elab<'_> {
                 ty.packed = saved;
                 self.wide_type(dt);
             }
-            ty.name = None;
         }
         if ty.width() > MAX_WIDTH {
             self.wide_type(dt);
@@ -2429,6 +2437,7 @@ impl Elab<'_> {
         base.enum_values = values;
         base.enum_origin = self.lib.span(et);
         base.name = None;
+        base.elem_name = None;
         base
     }
 }
@@ -2600,6 +2609,7 @@ pub(crate) fn select_elem(t: &Ty) -> Ty {
     }
     if !e.packed.is_empty() {
         e.packed.remove(0);
+        e.elem_name = None;
         e.signed = false;
         e.enum_values.clear();
         if e.packed.is_empty() && e.members.is_empty() {

@@ -1,5 +1,5 @@
 // @test: codegen
-// @desc: elaborated output declares a type before the localparams that use it and writes out types that a generate block or a declaration itself declares
+// @desc: elaborated output declares a type before the localparams that use it, keeps the types of generate blocks and writes out those a declaration itself declares
 // @lrm: VLX-EMIT, 6.18, 27.6
 // @top: top
 module top #(parameter int W = 4) (input logic clk, input logic [W-1:0] a, output logic [W-1:0] y);

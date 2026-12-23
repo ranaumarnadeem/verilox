@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output keeps the parentheses of a unary operator applied to another one and writes a select of a genvar as a select of a concatenation
+input_file: tests/fixtures/codegen/emit_unary_operands.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [3:0] a, input logic [3:0] b, output logic [3:0] y, output logic [1:0] z);
+  assign y[0] = ~(|a);
+  assign y[1] = !(&b);
+  assign y[2] = |(~a);
+  assign y[3] = a[0] & ~(^b);
+  assign z[0] = {32'b00000000000000000000000000000000}[0:0] == a[0];
+  assign z[1] = {32'b00000000000000000000000000000001}[0:0] == a[1];
+endmodule

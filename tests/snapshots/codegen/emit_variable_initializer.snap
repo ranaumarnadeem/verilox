@@ -1,15 +1,13 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: elaborated output gives variable initializers as initial assignments
+description: elaborated output keeps variable initializers in the declarations
 input_file: tests/fixtures/codegen/emit_variable_initializer.sv
 ---
 == diagnostics ==
 (none)
 == output ==
-module top (input logic clk, input logic [3:0] a, output logic [3:0] y, output reg w);
-  logic [3:0] q;
-  initial w = 1'b1;
-  initial q = 4'h9;
+module top (input logic clk, input logic [3:0] a, output logic [3:0] y, output reg w = 1'b1);
+  logic [3:0] q = 4'h9;
   always_ff @(posedge clk) begin
     q <= q + a;
     w <= ~w;

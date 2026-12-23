@@ -256,6 +256,10 @@ impl Hier {
                 }
             }
         }
+        // Signal order depends on whether the design is expanded.
+        for ports in hier.ports.values_mut() {
+            ports.sort_by(|a, b| a.name.cmp(&b.name));
+        }
         hier.collect_ups(design, names);
         hier
     }

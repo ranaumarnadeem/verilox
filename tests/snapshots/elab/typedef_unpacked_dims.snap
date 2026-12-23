@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the dimensions of a declaration are outside the unpacked dimensions of its type, for variables, parameters and structure members"
+input_file: tests/fixtures/elab/typedef_unpacked_dims.sv
+---
+== diagnostics ==
+(none)
+== output ==
+top (module top)
+  localparam P = [[1,2,3],[4,5,6]]
+  localparam A = 6
+  localparam B = 2
+  localparam C = 3
+  port output y: int
+  port output z: int
+  var y: int width 32 signed
+  var z: int width 32 signed
+  var m: top.row_t$[0:1]$[0:2] width 32 signed unpacked [2, 3]
+-- specializations --
+top: 1

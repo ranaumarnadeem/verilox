@@ -4,6 +4,7 @@
 
 mod elab_emit;
 mod emit;
+mod names;
 mod printer;
 mod rtlil;
 
