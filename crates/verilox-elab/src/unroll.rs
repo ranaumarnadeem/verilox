@@ -15,14 +15,15 @@ use crate::lower::{flatten, total_width};
 use crate::scope::{Env, Frame, Sym};
 use crate::ty::{dim_size, Ty, Value};
 
-const UNROLL_LIMIT: u64 = 1 << 12;
+/// Like `UNROLL_NODES`, lower for a fuzzer, which reaches it often.
+const UNROLL_LIMIT: u64 = if cfg!(fuzzing) { 1 << 8 } else { 1 << 12 };
 /// Iterations that start only under a run-time condition, each nested in the
 /// one before.
 const NESTED_LIMIT: usize = 256;
 /// Syntax nodes the procedural loops of one instance may lower in total
 /// while unrolling, each iteration counting its whole loop, so nested loops,
 /// long bodies and generate copies do not multiply `UNROLL_LIMIT`.
-pub(crate) const UNROLL_NODES: usize = 1 << 18;
+pub(crate) const UNROLL_NODES: usize = if cfg!(fuzzing) { 1 << 14 } else { 1 << 18 };
 
 /// `break`, `continue` and `disable` of an enclosing block set a flag, a
 /// local of the procedure, and the statements they skip run only while it is

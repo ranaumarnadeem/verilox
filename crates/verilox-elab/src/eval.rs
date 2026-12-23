@@ -21,8 +21,8 @@ use crate::ty::{dim_size, types_match, Base, Member, Ty, Value};
 use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
 
 /// Loop iterations one constant function call may run (slang's default
-/// step limit).
-const LOOP_BUDGET: u64 = 100_000;
+/// step limit). A fuzzer reaches the limit often, so its build has a lower one.
+const LOOP_BUDGET: u64 = if cfg!(fuzzing) { 1_000 } else { 100_000 };
 
 /// Names a constant function call looked up outside its locals, with what
 /// they resolved to from its declaring scope.
