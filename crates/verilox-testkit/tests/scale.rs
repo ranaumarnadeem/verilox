@@ -505,6 +505,26 @@ fn runaway_generate_loop_stops_with_an_error() {
 }
 
 #[test]
+fn runaway_generate_loop_runs_once_per_design() {
+    let text = "module leaf #(parameter int P = 0);
+  for (genvar j = 0; j >= 0; j++) begin : h
+    logic [7:0] t;
+    assign t = 8'(P);
+  end
+endmodule
+
+module top;
+  for (genvar i = 0; i < 1000; i++) begin : g
+    leaf #(i) u ();
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert_eq!(codes(&design), ["E-ELAB-LIMIT"]);
+    assert_eq!(design.instances().len(), 1001);
+}
+
+#[test]
 fn large_enum_range_declares_every_constant() {
     let text = "module top (output logic [15:0] y);
   typedef enum logic [15:0] {S[20000]} big_e;
@@ -566,7 +586,7 @@ endmodule
 #[test]
 fn nested_generate_loops_share_the_instance_budget() {
     let text = "module top;
-  for (genvar i = 0; i | 2; i++) begin : g
+  for (genvar i = 0; i < 4000; i++) begin : g
     for (genvar j = 0; j < 3; j++) begin : h
       logic t;
     end

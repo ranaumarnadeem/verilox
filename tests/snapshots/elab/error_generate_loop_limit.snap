@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a generate loop that never ends is one error and none of its blocks are built, with an endless loop inside it, inside a finite loop or in several instances"
+input_file: tests/fixtures/elab/error_generate_loop_limit.sv
+---
+== diagnostics ==
+E-ELAB-LIMIT 8:3 generate loop runs more than 65536 iterations
+E-ELAB-LIMIT 19:5 generate loop runs more than 65536 iterations
+E-ELAB-LIMIT 23:3 generate loop runs more than 65536 iterations
+== output ==
+top (module top)
+  port output y: logic[3:0]
+  scope u[0]
+  scope u[1]
+  var y: logic[3:0] width 4
+  var u[0].t: logic width 1
+  var u[1].t: logic width 1
+top.u[0].l (module leaf)
+  param P = 0
+  port output y: logic
+  var y: logic width 1
+top.u[1].l (module leaf)
+  param P = 1
+  port output y: logic
+  var y: logic width 1
+-- specializations --
+top: 1
+leaf P=0: 1
+leaf P=1: 1

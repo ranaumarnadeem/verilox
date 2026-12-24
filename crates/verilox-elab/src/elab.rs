@@ -182,6 +182,9 @@ pub(crate) struct Elab<'a> {
     pub(crate) later: bool,
     pub(crate) finalizing: bool,
     loop_blocks: usize,
+    /// Generate loops over the iteration limit, not elaborated in any instance
+    /// from then on.
+    runaway_loops: HashSet<SyntaxNode>,
     instance_limit_reported: bool,
     fallback: Option<Span>,
     /// File of the item being lowered, for cheap span lookups.
@@ -259,6 +262,7 @@ impl<'a> Elab<'a> {
             later: false,
             finalizing: false,
             loop_blocks: 0,
+            runaway_loops: HashSet::new(),
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
@@ -1582,7 +1586,7 @@ impl<'a> Elab<'a> {
         let Some(gv) = ast::name_of(&init) else {
             return;
         };
-        let Some(mut val) = ast::exprs(&init)
+        let Some(first) = ast::exprs(&init)
             .first()
             .and_then(|e| self.eval_self(env, e).as_i64())
         else {
@@ -1612,60 +1616,79 @@ impl<'a> Elab<'a> {
             .filter(|b| b.kind() == SyntaxKind::GenerateBlock)
             .and_then(ast::name_of);
         let base = label.unwrap_or_else(|| self.genblk(n, nodes));
-        let mut blocks = Vec::new();
-        let mut seen = HashSet::new();
         let span = self.lib.span(node);
-        for i in 0..=MAX_ITERATIONS {
-            if !seen.insert(val) {
-                break;
-            }
-            if i == MAX_ITERATIONS {
-                self.diag(
-                    Code::ElabLimit,
-                    span,
-                    format!("generate loop runs more than {MAX_ITERATIONS} iterations"),
-                );
-                break;
-            }
-            let gv_sym = Sym::Const {
-                value: Value::Logic(LogicVec::from_i64(32, val, true)),
-                ty: Rc::new(Ty::integer()),
-            };
-            let frame = self.new_frame();
-            self.frames[frame].names.insert(gv.clone(), gv_sym.clone());
-            let mut iter_env = env.clone();
-            iter_env.frames.push(frame);
-            let go = match &cond {
-                Some(c) => truth(&self.eval_self(&iter_env, c)) == Some(true),
-                None => false,
-            };
-            if !go || !self.room_for(1, span) {
+        let values = if self.runaway_loops.contains(node) {
+            Some(Vec::new())
+        } else {
+            self.genvar_values(env, &gv, first, cond.as_ref(), step.as_ref())
+        };
+        if values.is_none() {
+            self.runaway_loops.insert(node.clone());
+            self.diag(
+                Code::ElabLimit,
+                span,
+                format!("generate loop runs more than {MAX_ITERATIONS} iterations"),
+            );
+        }
+        let mut blocks = Vec::new();
+        for val in values.unwrap_or_default() {
+            if !self.room_for(1, span) {
                 break;
             }
             self.loop_blocks += 1;
-            let mut block_env = iter_env.clone();
+            let frame = self.new_frame();
+            self.frames[frame].names.insert(gv.clone(), genvar(val));
+            let mut block_env = env.clone();
+            block_env.frames.push(frame);
             block_env.scope.push(format!("{base}[{val}]"));
             self.add_scope(&block_env, node);
             if let Some(b) = &body {
                 self.items(&block_env, block_items(b), false);
             }
             blocks.push((val, frame, block_env.scope_name()));
-            let Some(st) = &step else { break };
-            let mut step_env = iter_env.clone();
+        }
+        self.define(env, base, Sym::GenArray(blocks));
+    }
+
+    /// The values a loop generate runs with; `None` over the iteration limit.
+    fn genvar_values(
+        &mut self,
+        env: &Env,
+        gv: &str,
+        first: i64,
+        cond: Option<&SyntaxNode>,
+        step: Option<&SyntaxNode>,
+    ) -> Option<Vec<i64>> {
+        let mut values = Vec::new();
+        let Some(cond) = cond else {
+            return Some(values);
+        };
+        let mut seen = HashSet::new();
+        let frame = self.new_frame();
+        let mut iter_env = env.clone();
+        iter_env.frames.push(frame);
+        let mut next = Some(first);
+        while let Some(val) = next.filter(|v| seen.insert(*v)) {
+            self.frames[frame].names.insert(gv.to_string(), genvar(val));
+            if truth(&self.eval_self(&iter_env, cond)) != Some(true) {
+                break;
+            }
+            if values.len() == MAX_ITERATIONS {
+                return None;
+            }
+            values.push(val);
+            let Some(step) = step else { break };
             let mut locals = Frame::default();
-            locals.names.insert(gv.clone(), gv_sym);
+            locals.names.insert(gv.to_string(), genvar(val));
+            let mut step_env = iter_env.clone();
             step_env.locals.push(locals);
-            self.step(&mut step_env, st);
-            let next = match step_env.locals.last().and_then(|f| f.names.get(&gv)) {
+            self.step(&mut step_env, step);
+            next = match step_env.locals.last().and_then(|f| f.names.get(gv)) {
                 Some(Sym::Const { value, .. }) => value.as_i64(),
                 _ => None,
             };
-            match next {
-                Some(v) => val = v,
-                None => break,
-            }
         }
-        self.define(env, base, Sym::GenArray(blocks));
+        Some(values)
     }
 
     fn select_branch(&mut self, env: &Env, node: &SyntaxNode) -> Option<SyntaxNode> {
@@ -2236,6 +2259,13 @@ fn bare_branch(b: &SyntaxNode) -> SyntaxNode {
         }
     }
     b.clone()
+}
+
+fn genvar(val: i64) -> Sym {
+    Sym::Const {
+        value: Value::Logic(LogicVec::from_i64(32, val, true)),
+        ty: Rc::new(Ty::integer()),
+    }
 }
 
 fn block_items(b: &SyntaxNode) -> Vec<SyntaxNode> {

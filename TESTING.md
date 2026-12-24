@@ -498,6 +498,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-117 | `elab/error_enum_assign_port` | 6.19.3, 23.3.3, 13.5 | 2 | an integer on an enum input port, a non-enum output on an enum variable and an integer for an enum argument; casts and values of the type are accepted; E-ENUM-ASSIGN |
 | EL-118 | `elab/typedef_unpacked_dims` | 7.4.4, 6.18 | 2 | dimensions of a declaration are outside the unpacked dimensions of its type |
 | EL-119 | `elab/enum_packed_array` | 6.19.3, 7.4.1 | 2 | a packed array of an enum type takes values that are not of the enum type |
+| EL-120 | `elab/error_generate_loop_limit` | 27.4 | 2 | endless generate loops, nested, in a finite loop and in several instances, are one error each and build no blocks; E-ELAB-LIMIT |
 
 ### 8.5 Dataflow
 
