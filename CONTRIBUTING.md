@@ -9,6 +9,10 @@ follows the [code of conduct](CODE_OF_CONDUCT.md). Commits need no
 
 ## Finding something to work on
 
+Ask questions and float early ideas in
+[Discussions](https://github.com/ranaumarnadeem/verilox/discussions). Bugs and
+agreed work go in issues.
+
 Issues labeled
 [`help wanted`](https://github.com/ranaumarnadeem/verilox/labels/help%20wanted)
 are open to anyone; those also labeled `good first issue` need no knowledge

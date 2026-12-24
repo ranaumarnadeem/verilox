@@ -155,6 +155,10 @@ and `0.2.0` may break the API. See [Stability](docs/src/stability.md).
 
 ## Contributing
 
+Questions and ideas are welcome in
+[Discussions](https://github.com/ranaumarnadeem/verilox/discussions); report
+bugs as [issues](https://github.com/ranaumarnadeem/verilox/issues).
+
 Setup, required checks and code rules are in
 [CONTRIBUTING.md](CONTRIBUTING.md), the tests in [TESTING.md](TESTING.md).
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
