@@ -1,0 +1,16 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a paste right after a pasted comment opener keeps the tokens before the comment
+input_file: tests/fixtures/preprocess/paste_in_comment.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m (input logic clk, d, output logic y);
+  logic r;
+  always_ff @(posedge clk) r <= d;
+  assign y = r | 0 ;
+endmodule
+-- expansions --
+9:3 `REG defined 4:9: logic r ; always_ff @ ( posedge clk ) r <= d ;
+10:18 `ZERO defined 7:9: 0

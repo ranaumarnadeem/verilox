@@ -253,6 +253,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PP-41 | `preprocess/paste_comment` | 22.5.1, 5.4 | 1 | a comment whose delimiters are pasted together is a comment after expansion |
 | PP-42 | `preprocess/translate_off` | VLX-TRANSLATE, 5.4 | 1 | text between translate_off and translate_on comments is skipped, in the forms slang reads by default |
 | PP-43 | `preprocess/error_translate_off_open` | VLX-TRANSLATE, 5.4 | 1 | a translate_off comment with no translate_on skips the rest of the file and is reported; E-TRANSLATE-OFF |
+| PP-44 | `preprocess/paste_in_comment` | 22.5.1, 5.4 | 1 | a paste right after a pasted comment opener keeps the tokens before the comment |
 
 ### 8.2 Lex
 

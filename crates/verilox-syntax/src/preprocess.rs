@@ -1685,10 +1685,13 @@ impl Pp<'_> {
                     continue;
                 }
                 SyntaxKind::MacroPaste => {
-                    while out.out.last().is_some_and(|r| r.kind().is_trivia()) {
+                    let start = out.comment.unwrap_or(0);
+                    while out.out.len() > start
+                        && out.out.last().is_some_and(|r| r.kind().is_trivia())
+                    {
                         out.out.pop();
                     }
-                    if out.chain.is_none() {
+                    if out.chain.is_none() && out.out.len() > start {
                         if let Some(last) = out.out.pop() {
                             out.chain = Some(self.text(last.tok));
                         }
