@@ -36,7 +36,7 @@ const PULLED_PORT: &[SyntaxKind] = &[
     SyntaxKind::KwSupply1,
 ];
 const MAX_DEPTH: usize = 256;
-const MAX_ITERATIONS: usize = 1 << 16;
+const MAX_ITERATIONS: usize = if cfg!(fuzzing) { 1 << 10 } else { 1 << 16 };
 const MAX_INSTANCES: usize = 1 << 20;
 
 /// A parameter override value, evaluated where the override is written.
