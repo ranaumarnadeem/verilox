@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Source files, spans and source maps for verilox
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{absolute, Path, PathBuf};
 
 /// Index of a file in a [`SourceDb`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -206,6 +207,13 @@ impl SourceFile {
 pub struct SourceDb {
     files: Vec<SourceFile>,
     display_root: Option<PathBuf>,
+    /// Loaded files by resolved path and by the paths they were loaded from.
+    paths: HashMap<PathBuf, FileId>,
+    /// Folders with their resolved paths.
+    folders: HashMap<PathBuf, PathBuf>,
+    /// Paths that are files themselves, not links to one.
+    plain: HashSet<PathBuf>,
+    missing: HashSet<PathBuf>,
 }
 
 impl SourceDb {
@@ -219,8 +227,8 @@ impl SourceDb {
         let root = root.into();
         let root = root.canonicalize().unwrap_or(root);
         SourceDb {
-            files: Vec::new(),
             display_root: Some(root),
+            ..SourceDb::default()
         }
     }
 
@@ -234,8 +242,13 @@ impl SourceDb {
 
     /// Loads a file from disk, or returns the existing id if it is loaded.
     pub fn load(&mut self, path: &Path) -> io::Result<FileId> {
-        let canonical = path.canonicalize()?;
+        let path = absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(id) = self.find(&path) {
+            return Ok(id);
+        }
+        let canonical = self.resolve(&path)?;
         if let Some(id) = self.find(&canonical) {
+            self.paths.insert(path, id);
             return Ok(id);
         }
         let bytes = fs::read(&canonical)?;
@@ -251,17 +264,58 @@ impl SourceDb {
         }
         let name = self.display_path(&canonical);
         let id = FileId(self.files.len() as u32);
+        self.paths.insert(path, id);
+        self.paths.insert(canonical.clone(), id);
         self.files
             .push(SourceFile::new(name, Some(canonical), text));
         Ok(id)
     }
 
+    /// `path.canonicalize()`, which reads every folder of the path, with
+    /// each folder resolved once.
+    fn resolve(&mut self, path: &Path) -> io::Result<PathBuf> {
+        // Windows and macOS also correct the case of the file name.
+        if !cfg!(target_os = "linux") {
+            return path.canonicalize();
+        }
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return path.canonicalize();
+        };
+        if !self.plain.contains(path) && path.symlink_metadata()?.is_symlink() {
+            return path.canonicalize();
+        }
+        if let Some(resolved) = self.folders.get(folder) {
+            return Ok(resolved.join(name));
+        }
+        let resolved = folder.canonicalize()?;
+        let file = resolved.join(name);
+        self.folders.insert(folder.to_path_buf(), resolved);
+        Ok(file)
+    }
+
+    /// Whether [`SourceDb::load`] would find something other than a folder
+    /// at `path`.
+    #[doc(hidden)]
+    pub fn is_file(&mut self, path: &Path) -> bool {
+        if self.paths.contains_key(path) || self.plain.contains(path) {
+            return true;
+        }
+        if self.missing.contains(path) {
+            return false;
+        }
+        match path.symlink_metadata() {
+            Ok(m) if m.is_symlink() => path.metadata().is_ok_and(|m| !m.is_dir()),
+            Ok(m) if !m.is_dir() => self.plain.insert(path.to_path_buf()),
+            _ => {
+                self.missing.insert(path.to_path_buf());
+                false
+            }
+        }
+    }
+
     /// The id of an already loaded file.
     pub fn find(&self, canonical: &Path) -> Option<FileId> {
-        self.files
-            .iter()
-            .position(|f| f.path.as_deref() == Some(canonical))
-            .map(|i| FileId(i as u32))
+        self.paths.get(canonical).copied()
     }
 
     /// The file with this id.

@@ -1969,15 +1969,14 @@ impl Pp<'_> {
                 dirs.push(dir.to_path_buf());
             }
         }
-        dirs.extend(self.options.include_dirs.iter().cloned());
+        let include_dirs = self.options.include_dirs.iter();
+        dirs.extend(include_dirs.map(|d| std::path::absolute(d).unwrap_or_else(|_| d.clone())));
         let candidates: Vec<PathBuf> = if Path::new(&name).is_absolute() {
             vec![PathBuf::from(&name)]
         } else {
             dirs.iter().map(|d| d.join(&name)).collect()
         };
-        let found = candidates
-            .into_iter()
-            .find(|p| p.metadata().is_ok_and(|m| !m.is_dir()));
+        let found = candidates.into_iter().find(|p| self.db.is_file(p));
         let Some(path) = found else {
             let searched: Vec<String> = dirs
                 .iter()
