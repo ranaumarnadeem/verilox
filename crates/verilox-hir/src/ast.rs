@@ -110,11 +110,15 @@ pub fn name_of(node: &SyntaxNode) -> Option<String> {
 /// Identifier tokens of a direct name or `ScopedName` child, as segments:
 /// `a` gives `["a"]`, `p::a` gives `["p", "a"]`.
 pub fn path_segments(node: &SyntaxNode) -> Vec<String> {
+    segments(node).map(str::to_string).collect()
+}
+
+/// [`path_segments`] without copying the text.
+pub fn segments(node: &SyntaxNode) -> impl Iterator<Item = &str> {
     let node = node.green();
     green_tokens(green_child(node, SyntaxKind::ScopedName).unwrap_or(node))
         .filter(|(k, _)| is_ident(*k))
-        .map(|t| unescaped(t).to_string())
-        .collect()
+        .map(unescaped)
 }
 
 /// Whether a node kind is an expression.

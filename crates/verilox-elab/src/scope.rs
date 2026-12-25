@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use verilox_syntax::SyntaxNode;
@@ -10,6 +11,43 @@ use crate::{Direction, InstanceId};
 
 /// Index of a frame in the elaborator's frame arena.
 pub(crate) type FrameId = usize;
+
+/// A map by name. Lookups dominate elaboration, so it hashes faster than
+/// the standard map.
+pub(crate) type Names<T> = HashMap<String, T, BuildHasherDefault<NameHasher>>;
+
+pub(crate) struct NameHasher(u64);
+
+impl Default for NameHasher {
+    fn default() -> NameHasher {
+        NameHasher(0x243f_6a88_85a3_08d3)
+    }
+}
+
+impl NameHasher {
+    fn mix(&mut self, word: u64) {
+        let p = u128::from(self.0 ^ word) * 0x9e37_79b9_7f4a_7c15;
+        self.0 = p as u64 ^ (p >> 64) as u64;
+    }
+}
+
+impl Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.mix(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, byte: u8) {
+        self.mix(byte.into());
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 /// A named thing visible in a scope.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +91,7 @@ pub(crate) enum Sym {
 /// One lexical scope.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Frame {
-    pub names: HashMap<String, Sym>,
+    pub names: Names<Sym>,
     pub wildcard: Vec<String>,
 }
 

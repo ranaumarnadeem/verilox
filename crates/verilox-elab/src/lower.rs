@@ -268,35 +268,38 @@ pub(crate) fn yields_pattern(e: &SyntaxNode) -> bool {
     }
 }
 
-/// `n` copies of `e`.
-/// A comparison or logical operator: its 1-bit value does not depend on the
-/// width of the context (LRM 11.6.1).
+/// Comparisons and logical operators, whose result is one bit and whose
+/// operands do not take the width of the context (LRM 11.6.1).
+pub(crate) fn is_relation(op: SyntaxKind) -> bool {
+    use SyntaxKind::*;
+    matches!(
+        op,
+        EqEq | BangEq
+            | EqEqEq
+            | BangEqEq
+            | EqEqQuestion
+            | BangEqQuestion
+            | Lt
+            | Le
+            | Gt
+            | Ge
+            | AmpAmp
+            | PipePipe
+            | Arrow
+            | DoubleArrow
+    )
+}
+
 fn one_bit_result(e: &SyntaxNode) -> bool {
     use SyntaxKind::*;
     match e.kind() {
-        BinaryExpr => matches!(
-            ast::operator(e),
-            Some(
-                EqEq | BangEq
-                    | EqEqEq
-                    | BangEqEq
-                    | EqEqQuestion
-                    | BangEqQuestion
-                    | Lt
-                    | Le
-                    | Gt
-                    | Ge
-                    | AmpAmp
-                    | PipePipe
-                    | Arrow
-                    | DoubleArrow
-            )
-        ),
+        BinaryExpr => ast::operator(e).is_some_and(is_relation),
         UnaryExpr => matches!(ast::operator(e), Some(Bang)),
         _ => false,
     }
 }
 
+/// `n` copies of `e`.
 fn replicate(e: Expr, n: u32, span: Span) -> Expr {
     if n == 1 {
         return e;

@@ -17,8 +17,8 @@ use crate::check::Res;
 use crate::elab::{fit, to_f64, truth, values_match, Elab};
 use crate::inline::{body_items, Actual, Formal};
 use crate::ir::CaseKind;
-use crate::lower::{case_kind, flatten, is_dollar, total_width, Picked};
-use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
+use crate::lower::{case_kind, flatten, is_dollar, is_relation, total_width, Picked};
+use crate::scope::{Env, Frame, FrameId, ItemUse, Names, Sym};
 use crate::ty::{dim_size, types_match, Base, Member, Ty, Value};
 use crate::unroll::{changed, effects, index_const, index_values, roots, Parts};
 
@@ -30,7 +30,7 @@ const LOOP_BUDGET: u64 = if cfg!(fuzzing) { 1_000 } else { 100_000 };
 /// they resolved to from its declaring scope.
 pub(crate) struct Reads {
     pub frames: Vec<FrameId>,
-    pub names: HashMap<String, Option<Sym>>,
+    pub names: Names<Option<Sym>>,
 }
 
 /// A finished constant function call: its declaring scope, its arguments,
@@ -39,7 +39,7 @@ pub(crate) struct Reads {
 pub(crate) struct ConstCall {
     frames: Vec<FrameId>,
     args: Vec<Value>,
-    reads: HashMap<String, Option<Sym>>,
+    reads: Names<Option<Sym>>,
     value: Option<Value>,
     diags: Vec<Diagnostic>,
     exhausted: bool,
@@ -107,10 +107,11 @@ fn bool_vec(b: Option<bool>) -> LogicVec {
 /// Converts an operand to `shape`, extending by the target signedness
 /// (LRM 11.8.2).
 pub(crate) fn to_shape(v: &LogicVec, shape: Shape) -> LogicVec {
-    v.clone()
-        .with_signed(shape.signed)
-        .resize(shape.width.max(1))
-        .with_signed(shape.signed)
+    let v = v.clone().with_signed(shape.signed);
+    if v.width() == shape.width {
+        return v;
+    }
+    v.resize(shape.width.max(1))
 }
 
 /// Value of an integer literal and whether it was truncated to its size.
@@ -257,10 +258,7 @@ impl Elab<'_> {
                 let a = sub.first().map_or(BIT, |s| self.shape(env, s));
                 let b = sub.get(1).map_or(BIT, |s| self.shape(env, s));
                 match ast::operator(e) {
-                    Some(
-                        EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion | Lt | Le
-                        | Gt | Ge | AmpAmp | PipePipe | Arrow | DoubleArrow,
-                    ) => BIT,
+                    Some(op) if is_relation(op) => BIT,
                     Some(Shl | Shr | AShl | AShr | StarStar) => a,
                     _ => Shape {
                         width: a.width.max(b.width),
@@ -1211,10 +1209,10 @@ impl Elab<'_> {
         if e.kind() != SyntaxKind::NameExpr {
             return None;
         }
-        let segs = ast::path_segments(e);
-        match segs.as_slice() {
-            [name] => self.lookup(env, name),
-            [pkg, name] => self.package_sym(pkg, name),
+        let mut segs = ast::segments(e);
+        match (segs.next(), segs.next(), segs.next()) {
+            (Some(name), None, _) => self.lookup(env, name),
+            (Some(pkg), Some(name), None) => self.package_sym(pkg, name),
             _ => None,
         }
     }
@@ -1491,7 +1489,7 @@ impl Elab<'_> {
         }
         self.reads.push(Reads {
             frames: frames.clone(),
-            names: HashMap::new(),
+            names: Names::default(),
         });
         let value = self.run_function(env, e, &f, &fname, frames);
         self.reads.pop();

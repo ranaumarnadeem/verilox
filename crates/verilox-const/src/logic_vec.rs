@@ -33,6 +33,10 @@ impl LogicVec {
     ) -> LogicVec {
         let width = width.max(1);
         let n = words::word_count(width);
+        if n == 1 {
+            let first = |plane: &[u64]| plane.first().copied().unwrap_or(0);
+            return LogicVec::from_words(width, signed, first(&aval), first(&bval));
+        }
         aval.resize(n, 0);
         bval.resize(n, 0);
         words::mask_top(&mut aval, width);
@@ -42,6 +46,16 @@ impl LogicVec {
             width,
             signed,
             words: aval.into_boxed_slice(),
+        }
+    }
+
+    /// A vector of 1 to 64 bits, with a single allocation.
+    fn from_words(width: u32, signed: bool, aval: u64, bval: u64) -> LogicVec {
+        let mask = words::top_mask(width);
+        LogicVec {
+            width,
+            signed,
+            words: Box::new([aval & mask, bval & mask]),
         }
     }
 
@@ -68,6 +82,9 @@ impl LogicVec {
     pub fn fill(width: u32, bit: Bit) -> LogicVec {
         let (a, b) = bit.planes();
         let n = words::word_count(width.max(1));
+        if n == 1 {
+            return LogicVec::from_words(width.max(1), false, words::splat(a), words::splat(b));
+        }
         LogicVec::from_planes(
             width,
             false,
@@ -98,12 +115,18 @@ impl LogicVec {
 
     /// Returns `value` truncated or zero-extended to `width` bits.
     pub fn from_u64(width: u32, value: u64, signed: bool) -> LogicVec {
+        if width <= 64 {
+            return LogicVec::from_words(width.max(1), signed, value, 0);
+        }
         LogicVec::from_planes(width, signed, vec![value], Vec::new())
     }
 
     /// Returns `value` in two's complement, truncated or sign-extended to `width` bits.
     pub fn from_i64(width: u32, value: i64, signed: bool) -> LogicVec {
         let n = words::word_count(width.max(1));
+        if n == 1 {
+            return LogicVec::from_u64(width, value as u64, signed);
+        }
         let mut aval = vec![words::splat(value < 0); n];
         if let Some(w) = aval.first_mut() {
             *w = value as u64;
@@ -225,6 +248,13 @@ impl LogicVec {
         let width = width.max(1);
         let n = words::word_count(width);
         let (fa, fb) = self.fill_words();
+        if n == 1 {
+            let (a, b) = (
+                self.ext_word(self.aval(), 0, fa),
+                self.ext_word(self.bval(), 0, fb),
+            );
+            return LogicVec::from_words(width, self.signed, a, b);
+        }
         let aval = (0..n).map(|i| self.ext_word(self.aval(), i, fa)).collect();
         let bval = (0..n).map(|i| self.ext_word(self.bval(), i, fb)).collect();
         LogicVec::from_planes(width, self.signed, aval, bval)

@@ -480,10 +480,17 @@ impl<'a> Elab<'a> {
             if let Some(s) = self.frames[fid].names.get(name) {
                 return Some(s.clone());
             }
-            let wild = self.frames[fid].wildcard.clone();
-            for pkg in wild {
-                if let Some(s) = self.package_sym(&pkg, name) {
-                    return Some(s);
+            for i in 0..self.frames[fid].wildcard.len() {
+                let pkg = &self.frames[fid].wildcard[i];
+                let frame = match self.packages.get(pkg) {
+                    Some(f) => *f,
+                    None => {
+                        let pkg = pkg.clone();
+                        self.package_frame(&pkg)
+                    }
+                };
+                if let Some(s) = frame.and_then(|f| self.frames[f].names.get(name)) {
+                    return Some(s.clone());
                 }
             }
         }

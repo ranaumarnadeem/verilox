@@ -11,9 +11,16 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 use crate::elab::{Conn, DeclFrom, Elab};
 use crate::eval::{is_assign_op, select_elem};
 use crate::ir::{Expr, ExprKind, ProcessKind, SignalId, Stmt};
+use crate::lower::is_relation;
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{same_values, Base, Ty, Value};
 use crate::{Direction, InstanceId, InstanceKind, Port, SignalKind};
+
+/// The bits an expression needs; those of a constant depend on its value.
+enum Need {
+    Const,
+    Bits(Option<u32>),
+}
 
 /// What a name or hierarchical reference denotes.
 pub(crate) enum Res {
@@ -140,9 +147,9 @@ impl Elab<'_> {
     pub(crate) fn resolve(&mut self, env: &Env, e: &SyntaxNode) -> Option<Res> {
         match e.kind() {
             SyntaxKind::NameExpr => {
-                let segs = ast::path_segments(e);
-                match segs.as_slice() {
-                    [n] => match self.lookup(env, n) {
+                let mut segs = ast::segments(e);
+                match (segs.next(), segs.next(), segs.next()) {
+                    (Some(n), None, _) => match self.lookup(env, n) {
                         Some(s) => Some(res_of(s)),
                         None => {
                             // LRM 23.8: the first name of a hierarchical name.
@@ -153,7 +160,7 @@ impl Elab<'_> {
                             self.upward(n, dotted)
                         }
                     },
-                    [pkg, n] => {
+                    (Some(pkg), Some(n), None) => {
                         if self.package_frame(pkg).is_none() {
                             return Some(Res::Opaque);
                         }
@@ -543,43 +550,67 @@ impl Elab<'_> {
     /// Width an expression needs (constants count only their significant
     /// bits), or `None` when it is not known.
     pub(crate) fn eff_width(&mut self, env: &Env, e: &SyntaxNode) -> Option<u32> {
+        let need = self.need(env, e);
+        self.bits(env, e, need)
+    }
+
+    fn bits(&mut self, env: &Env, e: &SyntaxNode, need: Need) -> Option<u32> {
+        match need {
+            Need::Bits(n) => n,
+            Need::Const => match self.eval_self(env, e) {
+                Value::Logic(v) => Some(min_bits(&v)),
+                Value::Str(s) => Some((s.len() as u32).saturating_mul(8).max(1)),
+                Value::Real(_) | Value::Array(_) => None,
+            },
+        }
+    }
+
+    /// Asks each operand whether it is constant only once, so a long chain
+    /// of operators takes linear time.
+    fn need(&mut self, env: &Env, e: &SyntaxNode) -> Need {
         use SyntaxKind::*;
         let small = u32::from(e.text_range().len()) <= 1024;
-        let folded = if small { self.try_const(env, e) } else { None };
-        match folded {
-            Some(Value::Logic(v)) => return Some(min_bits(&v)),
-            Some(Value::Str(s)) => return Some((s.len() as u32).saturating_mul(8).max(1)),
-            Some(Value::Real(_) | Value::Array(_)) => return None,
-            None => {}
-        }
         let sub = ast::exprs(e);
-        match e.kind() {
-            NameExpr | MemberExpr | SelectExpr | ConcatExpr | ReplicationExpr | CastExpr
-            | CallExpr | SystemCallExpr | LiteralExpr | InsideExpr => {
-                Some(self.shape(env, e).width)
-            }
-            ParenExpr => self.eff_width(env, sub.first()?),
-            UnaryExpr => match ast::operator(e) {
-                Some(Plus | Minus | Tilde) => self.eff_width(env, sub.first()?),
-                _ => Some(1),
-            },
-            BinaryExpr => match ast::operator(e)? {
-                EqEq | BangEq | EqEqEq | BangEqEq | EqEqQuestion | BangEqQuestion | Lt | Le
-                | Gt | Ge | AmpAmp | PipePipe | Arrow | DoubleArrow => Some(1),
-                Shl | Shr | AShl | AShr | StarStar => self.eff_width(env, sub.first()?),
-                _ => {
-                    let a = self.eff_width(env, sub.first()?)?;
-                    let b = self.eff_width(env, sub.get(1)?)?;
-                    Some(a.max(b))
+        let (operands, rest): (&[SyntaxNode], &[SyntaxNode]) =
+            match (e.kind(), ast::operator(e), sub.as_slice()) {
+                (ParenExpr, _, [_]) | (UnaryExpr, Some(Plus | Minus | Tilde), [_]) => (&sub, &[]),
+                (BinaryExpr, Some(op), [_, _]) if !is_relation(op) => match op {
+                    Shl | Shr | AShl | AShr | StarStar => sub.split_at(1),
+                    _ => (&sub, &[]),
+                },
+                (ConditionalExpr, _, [_, _, _]) => {
+                    let (cond, values) = sub.split_at(1);
+                    (values, cond)
                 }
-            },
-            ConditionalExpr => {
-                let a = self.eff_width(env, sub.get(1)?)?;
-                let b = self.eff_width(env, sub.get(2)?)?;
-                Some(a.max(b))
-            }
-            _ => None,
+                (kind, _, _) => {
+                    if small && self.is_const(env, e) {
+                        return Need::Const;
+                    }
+                    return Need::Bits(match kind {
+                        NameExpr | MemberExpr | SelectExpr | ConcatExpr | ReplicationExpr
+                        | CastExpr | CallExpr | SystemCallExpr | LiteralExpr | InsideExpr => {
+                            Some(self.shape(env, e).width)
+                        }
+                        UnaryExpr => Some(1),
+                        BinaryExpr if ast::operator(e).is_some_and(is_relation) => Some(1),
+                        _ => None,
+                    });
+                }
+            };
+        let needs: Vec<Need> = operands.iter().map(|x| self.need(env, x)).collect();
+        if small
+            && needs.iter().all(|n| matches!(n, Need::Const))
+            && rest.iter().all(|x| self.is_const(env, x))
+        {
+            return Need::Const;
         }
+        let mut most = Some(0);
+        for (x, need) in operands.iter().zip(needs) {
+            most = most
+                .zip(self.bits(env, x, need))
+                .map(|(a, b): (u32, u32)| a.max(b));
+        }
+        Need::Bits(most)
     }
 
     fn root_name(e: &SyntaxNode) -> Option<SyntaxNode> {
