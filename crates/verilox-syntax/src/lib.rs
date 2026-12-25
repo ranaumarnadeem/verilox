@@ -23,7 +23,7 @@ pub use preprocess::{
 pub mod internal {
     pub use crate::lexer::{lex, Lexed, Lexer, Token};
     pub use crate::preprocess::{PpToken, Role};
-    pub use rowan::GreenNode;
+    pub use rowan::{GreenNode, GreenNodeData, TextRange};
 
     /// The tree without its node handles, which unlike them may cross
     /// threads.

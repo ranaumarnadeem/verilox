@@ -397,11 +397,21 @@ impl Parse {
 pub fn node_text(node: &SyntaxNode) -> String {
     let mut out = String::new();
     let mut space = false;
-    for t in node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
-        if t.kind().is_trivia() || t.kind() == SyntaxKind::Unknown {
+    let mut open = vec![node.green().children()];
+    while let Some(children) = open.last_mut() {
+        let t = match children.next() {
+            None => {
+                open.pop();
+                continue;
+            }
+            Some(NodeOrToken::Node(n)) => {
+                open.push(n.children());
+                continue;
+            }
+            Some(NodeOrToken::Token(t)) => t,
+        };
+        let kind = SyntaxKind::from_raw(t.kind().0);
+        if kind.is_trivia() || kind == SyntaxKind::Unknown {
             space = !out.is_empty();
             continue;
         }

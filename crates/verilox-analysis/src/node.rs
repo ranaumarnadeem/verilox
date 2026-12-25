@@ -2,8 +2,9 @@
 use std::fmt::Write;
 
 use verilox_const::LogicVec;
+use verilox_elab::internal::logic_text;
 use verilox_elab::ir::Expr;
-use verilox_elab::{Design, SignalId, Ty, Value};
+use verilox_elab::{Design, SignalId, Ty};
 
 /// A symbolic value: what a signal holds after a process runs, in terms of
 /// the values signals had when it started.
@@ -166,7 +167,7 @@ impl Node {
     /// Appends the text to `out`, with signal names appended by `name`.
     fn write(&self, out: &mut String, name: &impl Fn(&mut String, SignalId, u32, u32)) {
         match self {
-            Node::Const(v) => out.push_str(&Value::Logic(v.clone()).display()),
+            Node::Const(v) => out.push_str(&logic_text(v)),
             Node::Signal { signal, lsb, width } => name(out, *signal, *lsb, *width),
             Node::Dynamic { signal, index, .. } => {
                 name(out, *signal, 0, u32::MAX);

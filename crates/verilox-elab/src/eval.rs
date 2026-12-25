@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -114,7 +115,11 @@ pub(crate) fn to_shape(v: &LogicVec, shape: Shape) -> LogicVec {
 
 /// Value of an integer literal and whether it was truncated to its size.
 pub(crate) fn literal_value(text: &str) -> Option<(LogicVec, bool)> {
-    let text: String = text.split_whitespace().collect();
+    let text = if text.contains(char::is_whitespace) {
+        Cow::Owned(text.split_whitespace().collect())
+    } else {
+        Cow::Borrowed(text)
+    };
     if let Some(rest) = text.strip_prefix('\'') {
         let fill = match rest {
             "0" => Some(Bit::Zero),

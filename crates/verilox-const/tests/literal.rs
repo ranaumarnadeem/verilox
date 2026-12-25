@@ -155,6 +155,17 @@ fn simple_decimal_stays_non_negative() {
     assert_eq!(v.to_i64(), Some(2_147_483_648));
     let v = parse_decimal("0").unwrap().value;
     assert_eq!(v, LogicVec::zeros(32).with_signed(true));
+    for (digits, width) in [
+        ("999_999_999_999_999_999", 61),
+        ("1000000000000000000", 61),
+        ("9223372036854775807", 64),
+        ("9223372036854775808", 65),
+    ] {
+        let v = parse_decimal(digits).unwrap().value;
+        assert_eq!(v.width(), width, "{digits}");
+        assert_eq!(v.to_decimal_string(), digits.replace('_', ""));
+    }
+    assert_eq!(parse_decimal("_"), Err(LiteralError::NoDigits));
     assert_eq!(bad_digit(parse_decimal("1x")), Some((1, Some('x'))));
     assert_eq!(bad_digit(parse_decimal("x")), Some((0, Some('x'))));
 }

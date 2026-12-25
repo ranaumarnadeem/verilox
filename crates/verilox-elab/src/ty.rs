@@ -330,9 +330,18 @@ impl Value {
     }
 }
 
-fn logic_text(v: &LogicVec) -> String {
+/// [`Value::display`] of an integral value.
+pub fn logic_text(v: &LogicVec) -> String {
     let w = v.width();
     let s = if v.is_signed() { "s" } else { "" };
+    if let Some(n) = v.to_u64() {
+        return match w {
+            32 if v.is_signed() => format!("{n}"),
+            0..=7 => format!("{w}'{s}b{n:b}"),
+            8..=32 => format!("{w}'{s}d{n}"),
+            _ => format!("{w}'{s}h{n:x}"),
+        };
+    }
     if w == 32 && v.is_signed() && v.is_known() {
         return v.to_decimal_string();
     }

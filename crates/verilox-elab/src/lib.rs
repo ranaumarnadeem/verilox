@@ -524,6 +524,7 @@ pub mod internal {
 
     pub use crate::lower::{pull, supply};
     pub use crate::range::Range;
+    pub use crate::ty::logic_text;
     pub use crate::Item;
 
     /// [`elaborate`](crate::elaborate) without copying equal instances.

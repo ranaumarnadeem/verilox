@@ -148,12 +148,33 @@ pub fn parse_literal(
 /// The value is signed and its width is the larger of 32 and one more than the bits the
 /// value needs, so it is never negative. Underscores are ignored.
 pub fn parse_decimal(digits: &str) -> Result<Literal, LiteralError> {
+    if let Some(value) = small_decimal(digits) {
+        let bits = u64::BITS - value.leading_zeros();
+        return Ok(Literal {
+            value: LogicVec::from_u64((bits + 1).max(32), value, true),
+            truncated: false,
+        });
+    }
     let raw = decimal(digits, false, None)?;
     let width = unsized_width((raw.significant + 1).max(32))?;
     Ok(Literal {
         value: build(&raw, width, true),
         truncated: false,
     })
+}
+
+/// The value of up to 18 decimal digits, which always fits.
+fn small_decimal(digits: &str) -> Option<u64> {
+    let mut count = 0;
+    let mut value = 0;
+    for b in digits.bytes().filter(|b| *b != b'_') {
+        count += 1;
+        if count > 18 || !b.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + u64::from(b - b'0');
+    }
+    (count > 0).then_some(value)
 }
 
 fn unsized_width(bits: u64) -> Result<u32, LiteralError> {
