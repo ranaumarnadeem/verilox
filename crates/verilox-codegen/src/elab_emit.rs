@@ -167,7 +167,7 @@ fn members_text(ty: &Ty, types: &Types) -> String {
         }
     }
     s.push_str(" {");
-    for m in &ty.members {
+    for m in ty.members.iter() {
         let (t, u) = if ty.tag_width > 0 && m.ty.width() == 0 {
             ("void".to_string(), String::new())
         } else {
@@ -700,7 +700,7 @@ fn module(
         if !unnamed_enum(ty) {
             continue;
         }
-        for (n, v) in &ty.enum_values {
+        for (n, v) in ty.enum_values.iter() {
             if members.insert(n) {
                 let ty = Ty::logic(v.width(), v.is_signed());
                 localparam(p, n, &Value::Logic(v.clone()), &ty, &types);

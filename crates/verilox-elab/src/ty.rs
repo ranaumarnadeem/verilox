@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::sync::Arc;
+
 use verilox_const::LogicVec;
 use verilox_span::Span;
 
@@ -67,9 +69,9 @@ pub struct Ty {
     /// Unpacked dimensions as `(left, right)`, outermost first.
     pub unpacked: Vec<(i64, i64)>,
     /// Struct or union members, first declared first.
-    pub members: Vec<Member>,
+    pub members: Arc<[Member]>,
     /// Enum constants and values.
-    pub enum_values: Vec<(String, LogicVec)>,
+    pub enum_values: Arc<[(String, LogicVec)]>,
     /// Name shown for typedef'd types, such as `pkt_t` or `p::word_t`.
     pub name: Option<String>,
     /// Holds x and z; 2-state types turn them into 0.
@@ -106,13 +108,17 @@ pub(crate) fn types_match(a: &Ty, b: &Ty) -> bool {
         && a.unpacked == b.unpacked
         && a.four_state == b.four_state
         && a.resizable == b.resizable
-        && a.enum_values == b.enum_values
         && a.enum_origin == b.enum_origin
-        && a.members.len() == b.members.len()
-        && a.members
-            .iter()
-            .zip(&b.members)
-            .all(|(x, y)| x.name == y.name && x.offset == y.offset && types_match(&x.ty, &y.ty))
+        && same_values(a, b)
+        && (Arc::ptr_eq(&a.members, &b.members)
+            || a.members.len() == b.members.len()
+                && a.members.iter().zip(b.members.iter()).all(|(x, y)| {
+                    x.name == y.name && x.offset == y.offset && types_match(&x.ty, &y.ty)
+                }))
+}
+
+pub(crate) fn same_values(a: &Ty, b: &Ty) -> bool {
+    Arc::ptr_eq(&a.enum_values, &b.enum_values) || a.enum_values == b.enum_values
 }
 
 pub(crate) fn dim_size((l, r): (i64, i64)) -> u32 {
@@ -128,8 +134,8 @@ impl Ty {
             elem_width: width,
             packed: Vec::new(),
             unpacked: Vec::new(),
-            members: Vec::new(),
-            enum_values: Vec::new(),
+            members: Arc::default(),
+            enum_values: Arc::default(),
             name: None,
             four_state: matches!(
                 base,

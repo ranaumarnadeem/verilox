@@ -1169,7 +1169,7 @@ impl<'a> Elab<'a> {
         let mut elem = ty.clone();
         elem.unpacked.clear();
         let elem = Rc::new(elem);
-        for (n, v) in &ty.enum_values {
+        for (n, v) in ty.enum_values.iter() {
             self.define(
                 env,
                 n.clone(),

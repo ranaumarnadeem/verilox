@@ -3,6 +3,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use verilox_const::{
     parse_decimal, parse_literal, Base as LitBase, Bit, LiteralError, LogicVec, MAX_WIDTH,
@@ -1151,7 +1152,7 @@ impl Elab<'_> {
                 }
             }
         } else {
-            for m in &ty.members {
+            for m in ty.members.iter() {
                 if let Some(bits) = flatten(&self.eval_default(env, d, &m.ty)) {
                     put_bits(&mut out, m.offset, &bits);
                 }
@@ -2335,7 +2336,7 @@ impl Elab<'_> {
         t.tag_width = tag_width;
         t.is_packed = packed;
         t.four_state = members.iter().any(|m| m.ty.four_state);
-        t.members = members;
+        t.members = members.into();
         t
     }
 
@@ -2435,7 +2436,7 @@ impl Elab<'_> {
             }
         }
         base.base = Base::Enum;
-        base.enum_values = values;
+        base.enum_values = values.into();
         base.enum_origin = self.lib.span(et);
         base.name = None;
         base.elem_name = None;
@@ -2598,7 +2599,7 @@ pub(crate) fn same_type(a: &Ty, b: &Ty) -> bool {
         && a.elem_width == b.elem_width
         && a.packed == b.packed
         && a.unpacked == b.unpacked
-        && a.members == b.members
+        && (Arc::ptr_eq(&a.members, &b.members) || a.members == b.members)
 }
 
 pub(crate) fn select_elem(t: &Ty) -> Ty {
@@ -2612,7 +2613,7 @@ pub(crate) fn select_elem(t: &Ty) -> Ty {
         e.packed.remove(0);
         e.elem_name = None;
         e.signed = false;
-        e.enum_values.clear();
+        e.enum_values = Arc::default();
         if e.packed.is_empty() && e.members.is_empty() {
             return Ty::logic(e.elem_width, false);
         }

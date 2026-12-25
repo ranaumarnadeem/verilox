@@ -11,7 +11,7 @@ use crate::elab::{Conn, DeclFrom, Elab};
 use crate::eval::{is_assign_op, select_elem};
 use crate::ir::{Expr, ExprKind, ProcessKind, SignalId, Stmt};
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
-use crate::ty::{Base, Ty, Value};
+use crate::ty::{same_values, Base, Ty, Value};
 use crate::{Direction, InstanceId, InstanceKind, Port, SignalKind};
 
 /// What a name or hierarchical reference denotes.
@@ -689,9 +689,8 @@ impl Elab<'_> {
                 let Some(lty) = self.expr_ty(env, x) else {
                     return;
                 };
-                let same = pty.is_enum()
-                    && pty.enum_origin == lty.enum_origin
-                    && pty.enum_values == lty.enum_values;
+                let same =
+                    pty.is_enum() && pty.enum_origin == lty.enum_origin && same_values(pty, &lty);
                 if lty.is_enum() && !same {
                     let name = lty.name.clone().unwrap_or_else(|| "enum".to_string());
                     let message = format!(
@@ -715,9 +714,7 @@ impl Elab<'_> {
     /// Whether `r` is of the enum type `ty`; `None` when that is not known.
     fn enum_value(&mut self, env: &Env, r: &SyntaxNode, ty: &Ty) -> Option<bool> {
         use SyntaxKind::*;
-        let same = |t: &Ty| {
-            t.is_enum() && t.enum_origin == ty.enum_origin && t.enum_values == ty.enum_values
-        };
+        let same = |t: &Ty| t.is_enum() && t.enum_origin == ty.enum_origin && same_values(t, ty);
         match r.kind() {
             ParenExpr => self.enum_value(env, ast::exprs(r).first()?, ty),
             ConditionalExpr => {
