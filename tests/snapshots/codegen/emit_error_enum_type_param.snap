@@ -4,6 +4,7 @@ description: "elaborated output reports a module's own enum or unpacked structur
 input_file: tests/fixtures/codegen/emit_error_enum_type_param.sv
 ---
 == diagnostics ==
+E-EMIT-UNSUPPORTED 8:33 'q' and 'd' have an unpacked structure type without a name
 E-EMIT-UNSUPPORTED 12:14 enum method 'next' on a type that has no name in this module
 E-EMIT-UNSUPPORTED 22:46 port 'q' has the type of an enum that 'follow' does not declare
 E-EMIT-UNSUPPORTED 23:40 port 'd' has the type of an unpacked structure that 'follow' does not declare

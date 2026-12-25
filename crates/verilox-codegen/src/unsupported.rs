@@ -6,14 +6,14 @@ use std::collections::HashSet;
 
 use verilox_diag::{Code, Diagnostic};
 use verilox_elab::internal::{is_packed, items};
-use verilox_elab::ir::{Expr, ExprKind};
-use verilox_elab::{Base, Design, Direction, Instance, Ty};
+use verilox_elab::ir::{Expr, ExprKind, Stmt};
+use verilox_elab::{Base, Design, Direction, Instance, InstanceKind, SignalId, Ty};
 use verilox_hir::internal as ast;
 use verilox_hir::Library;
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
-use crate::elab_emit::{module_types, Types};
+use crate::elab_emit::{keyword_type, module_types, Types};
 use crate::names::{ItemNames, Known};
 
 fn report(out: &mut Vec<Diagnostic>, span: Span, message: String) {
@@ -91,6 +91,108 @@ pub(crate) fn connections(
             );
             report(out, conn.span, message);
         }
+    }
+}
+
+fn assigns<'s>(s: &'s Stmt, f: &mut impl FnMut(&'s [Expr], &'s Expr)) {
+    match s {
+        Stmt::Assign { lhs, rhs, .. } => f(lhs, rhs),
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            assigns(then_branch, f);
+            if let Some(e) = else_branch {
+                assigns(e, f);
+            }
+        }
+        Stmt::Case { items, default, .. } => {
+            items.iter().for_each(|i| assigns(&i.body, f));
+            if let Some(d) = default {
+                assigns(d, f);
+            }
+        }
+        Stmt::Block(v) => v.iter().for_each(|s| assigns(s, f)),
+        Stmt::Loop { body, .. } => assigns(body, f),
+        _ => {}
+    }
+}
+
+/// The signals that a value is copied from.
+fn sources<'e>(e: &'e Expr, out: &mut Vec<(SignalId, &'e Expr)>) {
+    match &e.kind {
+        ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } => {
+            out.push((*signal, e));
+        }
+        ExprKind::Cond(_, a, b) => {
+            sources(a, out);
+            sources(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// Signals of a type that is not written, and assignments whose value has a
+/// type that is written differently from the type of the target.
+pub(crate) fn copies(
+    design: &Design,
+    lib: &Library,
+    inst: &Instance,
+    types: &Types,
+    out: &mut Vec<Diagnostic>,
+) {
+    for s in &inst.signals {
+        let written = keyword_type(&s.ty).is_some() || types.around(&s.name).names(&s.ty);
+        if s.ty.base == Base::Other && !written {
+            let message = format!("'{}' has a type that has no name in this module", s.name);
+            report(out, s.span, message);
+        }
+    }
+    let mut found = |lhs: &[Expr], rhs: &Expr| {
+        let [target] = lhs else { return };
+        let ExprKind::Signal { signal: to, .. } = &target.kind else {
+            return;
+        };
+        let signal = |id: SignalId| design[id.instance()].signals.get(id.index());
+        let Some(to_signal) = signal(*to) else { return };
+        let mut from = Vec::new();
+        sources(rhs, &mut from);
+        for (id, e) in from {
+            let Some(s) = signal(id).filter(|_| id != *to) else {
+                continue;
+            };
+            let owner = &design[id.instance()];
+            let unnamed_struct = |s: &verilox_elab::Signal| {
+                matches!(s.ty.base, Base::Struct | Base::Union)
+                    && !is_packed(&s.ty)
+                    && !types.around(&s.name).names(&s.ty)
+            };
+            if unnamed_struct(s) && unnamed_struct(to_signal) {
+                let message = format!(
+                    "'{}' and '{}' have an unpacked structure type without a name",
+                    to_signal.name, s.name
+                );
+                report(out, e.span, message);
+            } else if owner.kind == InstanceKind::Interface
+                && enum_width(&s.ty).is_some()
+                && is_enum_object(design, target, types)
+            {
+                let decl = lib.find(&owner.definition).map(|d| &d.node);
+                let names = module_types(decl, &owner.params);
+                let none = HashSet::new();
+                if !Types::new(&owner.definition, &names, &none).names(&s.ty) {
+                    let message = format!(
+                        "'{}' has the type of an enum that '{}' does not declare",
+                        s.name, owner.definition
+                    );
+                    report(out, e.span, message);
+                }
+            }
+        }
+    };
+    for p in &inst.processes {
+        assigns(&p.body, &mut found);
     }
 }
 

@@ -1434,38 +1434,38 @@ N-UNUSED 7:9 'top.never_read' is driven but never read
 
 Construct the elaborated Verilog output cannot represent, error.
 
-Example, `tests/fixtures/codegen/emit_error_enum_type_param.sv`:
+Example, `tests/fixtures/codegen/emit_error_copy_type.sv`:
 
 ```systemverilog
-module follow #(parameter type T = logic) (input logic clk, input T d, output T q);
-  always_ff @(posedge clk) q <= d;
-endmodule
+interface holder #(parameter type T = logic);
+  T value;
+endinterface
 
-module step #(parameter type T = logic) (input T d, output logic [1:0] n);
-  assign n = d.next();
-endmodule
-
-module top (input logic clk, go, output logic [1:0] n, output logic v);
+module top (input logic go, input logic [1:0] d, output logic [1:0] n, m, p);
   typedef enum logic [1:0] {IDLE, RUN, DONE} state_t;
-  typedef struct { logic v; } pair_t;
-  state_t a, b;
-  pair_t x, y;
-  assign a = go ? RUN : IDLE;
-  assign x.v = go;
-  follow #(.T(state_t)) u_enum (.clk, .d(a), .q(b));
-  follow #(.T(pair_t)) u_struct (.clk, .d(x), .q(y));
-  step #(.T(state_t)) u_step (.d(b), .n);
-  assign v = y.v;
+  state_t state, chosen;
+  holder #(.T(state_t)) h ();
+  struct { logic [1:0] v; } x, y;
+  struct packed { logic [1:0] v; } a, b;
+  assign h.value = go ? RUN : IDLE;
+  assign state = h.value;
+  always_comb chosen = go ? h.value : DONE;
+  assign x.v = d;
+  assign y = x;
+  assign a.v = d;
+  assign b = a;
+  assign n = state ^ chosen;
+  assign m = y.v;
+  assign p = b.v;
 endmodule
 ```
 
 Reports:
 
 ```text
-E-EMIT-UNSUPPORTED 12:14 enum method 'next' on a type that has no name in this module
-E-EMIT-UNSUPPORTED 22:46 port 'q' has the type of an enum that 'follow' does not declare
-E-EMIT-UNSUPPORTED 23:40 port 'd' has the type of an unpacked structure that 'follow' does not declare
-E-EMIT-UNSUPPORTED 23:47 port 'q' has the type of an unpacked structure that 'follow' does not declare
+E-EMIT-UNSUPPORTED 18:18 'value' has the type of an enum that 'holder' does not declare
+E-EMIT-UNSUPPORTED 19:29 'value' has the type of an enum that 'holder' does not declare
+E-EMIT-UNSUPPORTED 21:14 'y' and 'x' have an unpacked structure type without a name
 ```
 
 ## `E-RTLIL-UNSUPPORTED`

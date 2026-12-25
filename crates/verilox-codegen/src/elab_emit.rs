@@ -659,6 +659,7 @@ fn module(
     let module_types = module_types(decl.as_ref(), &inst.params);
     let types = Types::new(def, &module_types, &known.declared);
     unsupported::connections(design, lib, inst, &types, diagnostics);
+    unsupported::copies(design, lib, inst, &types, diagnostics);
     unsupported::enum_methods(lib, inst, &known, &types, diagnostics);
     let mut body = body(design, lib, inst, names, &known, &types);
     let blocks = block_decls_text(inst, lib, &known, &types);

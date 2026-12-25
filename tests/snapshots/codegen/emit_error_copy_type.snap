@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output reports an enum variable that copies an interface signal typed by a parameter, and copies between signals of an unpacked structure without a type name; packed ones are fine"
+input_file: tests/fixtures/codegen/emit_error_copy_type.sv
+---
+== diagnostics ==
+E-EMIT-UNSUPPORTED 18:18 'value' has the type of an enum that 'holder' does not declare
+E-EMIT-UNSUPPORTED 19:29 'value' has the type of an enum that 'holder' does not declare
+E-EMIT-UNSUPPORTED 21:14 'y' and 'x' have an unpacked structure type without a name
+== output ==
+module top (input logic go, input logic [1:0] d, output logic [1:0] n, output logic [1:0] m, output logic [1:0] p);
+  typedef enum logic [1:0] {IDLE, RUN, DONE} state_t;
+  state_t state;
+  state_t chosen;
+  struct { logic [1:0] v; } x;
+  struct { logic [1:0] v; } y;
+  struct packed { logic [1:0] v; } a;
+  struct packed { logic [1:0] v; } b;
+  holder h ();
+  assign h.value = go ? RUN : IDLE;
+  assign state = h.value;
+  always_comb chosen = go ? h.value : DONE;
+  assign x.v = d;
+  assign y = x;
+  assign a.v = d;
+  assign b = a;
+  assign n = state ^ chosen;
+  assign m = y.v;
+  assign p = b.v;
+endmodule
+
+interface holder ();
+  localparam type T = logic [1:0];
+  logic [1:0] value;
+endinterface
