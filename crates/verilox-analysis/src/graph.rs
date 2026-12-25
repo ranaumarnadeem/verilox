@@ -10,7 +10,7 @@ use verilox_span::Span;
 
 use crate::dataflow::{Dataflow, DriverKind, Origin};
 use crate::fsm::state_machines;
-use crate::node::{signal_name, Node};
+use crate::node::{node_text, signal_name, write_signal, Node};
 
 fn edge_text(e: Edge) -> &'static str {
     match e {
@@ -47,7 +47,7 @@ fn origin_text(o: &Origin, design: &Design) -> String {
 /// the guide's JSON chapter describes. `loc` renders a source location.
 pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> String {
     let name = |s: SignalId| signal_name(design, s, 0, u32::MAX);
-    let text = |n: &Node| n.text(&|s, lsb, w| signal_name(design, s, lsb, w));
+    let text = |n: &Node| node_text(design, n);
     let names = |set: BTreeSet<SignalId>| -> Vec<String> { set.into_iter().map(name).collect() };
     let mut signals = Vec::new();
     for id in design.preorder() {
@@ -189,7 +189,6 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
 /// Signal dependency graph in Graphviz DOT: an edge from each signal a
 /// driver reads to the signal it drives; registers are boxes.
 pub fn to_dot(design: &Design, df: &Dataflow) -> String {
-    let name = |s: SignalId| signal_name(design, s, 0, u32::MAX);
     let mut nodes = BTreeSet::new();
     let mut edges = BTreeSet::new();
     let mut regs = BTreeSet::new();
@@ -206,10 +205,16 @@ pub fn to_dot(design: &Design, df: &Dataflow) -> String {
     let mut out = String::from("digraph dataflow {\n  rankdir=LR;\n");
     for n in &nodes {
         let shape = if regs.contains(n) { "box" } else { "ellipse" };
-        let _ = writeln!(out, "  \"{}\" [shape={shape}];", name(*n));
+        out.push_str("  \"");
+        write_signal(&mut out, design, *n, 0, u32::MAX);
+        let _ = writeln!(out, "\" [shape={shape}];");
     }
     for (a, b) in &edges {
-        let _ = writeln!(out, "  \"{}\" -> \"{}\";", name(*a), name(*b));
+        out.push_str("  \"");
+        write_signal(&mut out, design, *a, 0, u32::MAX);
+        out.push_str("\" -> \"");
+        write_signal(&mut out, design, *b, 0, u32::MAX);
+        out.push_str("\";\n");
     }
     out.push_str("}\n");
     out

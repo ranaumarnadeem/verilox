@@ -688,12 +688,8 @@ struct Dataflow {
     df: analysis::Dataflow,
 }
 
-fn name(design: &elab::Design) -> impl Fn(SignalId, u32, u32) -> String + '_ {
-    |s, lsb, w| analysis::signal_name(design, s, lsb, w)
-}
-
 fn text(design: &elab::Design, n: &Node) -> String {
-    n.text(&name(design))
+    analysis::internal::node_text(design, n)
 }
 
 fn path(design: &elab::Design, s: SignalId) -> String {

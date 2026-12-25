@@ -303,7 +303,7 @@ fn dataflow(args: &DataflowArgs) -> Result<bool, String> {
     } else if args.dot {
         print!("{}", analysis::to_dot(&b.design, &df));
     } else {
-        print!("{}", analysis::to_text(&b.design, &df, &loc));
+        analysis::internal::write_text(&b.design, &df, &loc, &mut |s| print!("{s}"));
     }
     b.diagnostics.extend(df.diagnostics.iter().cloned());
     let (e, w) = report(&b.db, &b.diagnostics);

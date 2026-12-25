@@ -6,7 +6,7 @@ use verilox_const::LogicVec;
 use verilox_elab::{Design, SignalId, Value};
 
 use crate::dataflow::{Dataflow, DriverKind};
-use crate::node::{signal_name, Node};
+use crate::node::{node_text, signal_name, Node};
 
 /// One transition of a state machine.
 #[derive(Clone, Debug, PartialEq)]
@@ -643,11 +643,7 @@ impl StateMachine {
     }
 
     fn conds_text(&self, design: &Design, t: &Transition) -> String {
-        let parts: Vec<String> = t
-            .when
-            .iter()
-            .map(|c| c.text(&|s, lsb, w| signal_name(design, s, lsb, w)))
-            .collect();
+        let parts: Vec<String> = t.when.iter().map(|c| node_text(design, c)).collect();
         parts.join(" && ")
     }
 }

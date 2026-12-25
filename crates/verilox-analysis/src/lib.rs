@@ -21,3 +21,10 @@ pub use dump::to_text;
 pub use fsm::{fsm_dot, fsm_text, state_machines, StateMachine, Transition};
 pub use graph::{to_dot, to_json};
 pub use node::{signal_name, Node};
+
+/// Items that sibling crates use. Not part of the API.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::dump::write_text;
+    pub use crate::node::node_text;
+}

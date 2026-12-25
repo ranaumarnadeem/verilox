@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use verilox_elab::ir::Edge;
@@ -7,9 +6,9 @@ use verilox_elab::{Design, Direction, SignalId};
 use verilox_span::Span;
 
 use crate::clock::Clock;
-use crate::dataflow::{Dataflow, Driver, DriverKind, Origin};
+use crate::dataflow::{Dataflow, Driver, DriverKind, Origin, Reset};
 use crate::fsm::{fsm_text, state_machines};
-use crate::node::{signal_name, Node};
+use crate::node::{total_width, write_node, write_range, write_signal, Node};
 
 fn edge_name(e: Edge) -> &'static str {
     match e {
@@ -20,53 +19,283 @@ fn edge_name(e: Edge) -> &'static str {
     }
 }
 
-struct Ctx<'a> {
+/// How much text to gather before handing it on.
+const CHUNK: usize = 1 << 16;
+
+struct Dump<'a> {
     design: &'a Design,
     loc: &'a dyn Fn(Span) -> String,
+    out: String,
+    sink: &'a mut dyn FnMut(&str),
 }
 
-impl Ctx<'_> {
-    fn sig(&self, s: SignalId) -> String {
-        signal_name(self.design, s, 0, u32::MAX)
+impl Dump<'_> {
+    fn text(&mut self, s: &str) {
+        self.out.push_str(s);
     }
 
-    fn node(&self, n: &Node) -> String {
-        n.text(&|s, lsb, w| signal_name(self.design, s, lsb, w))
+    fn sig(&mut self, s: SignalId) {
+        write_signal(&mut self.out, self.design, s, 0, u32::MAX);
     }
 
-    fn clock(&self, c: &Clock) -> String {
-        format!("clock {} {}", edge_name(c.edge), self.node(&c.value))
+    /// The bits a driver drives.
+    fn target(&mut self, d: &Driver) {
+        write_signal(&mut self.out, self.design, d.signal, d.lsb, d.width);
     }
 
-    fn origin(&self, d: &Driver) -> String {
+    fn node(&mut self, n: &Node) {
+        write_node(&mut self.out, self.design, n);
+    }
+
+    fn end_line(&mut self) {
+        self.out.push('\n');
+        self.pass_on();
+    }
+
+    fn pass_on(&mut self) {
+        if self.out.len() >= CHUNK {
+            (self.sink)(&self.out);
+            self.out.clear();
+        }
+    }
+
+    fn clock(&mut self, c: &Clock) {
+        self.text("clock ");
+        self.text(edge_name(c.edge));
+        self.text(" ");
+        self.node(&c.value);
+    }
+
+    fn reset(&mut self, kind: &str, r: &Reset) {
+        self.text(kind);
+        self.text(" reset when ");
+        self.node(&r.when);
+        self.text(" to ");
+        self.node(&r.value);
+    }
+
+    fn enables(&mut self, enables: &[Node]) {
+        self.text("enable ");
+        for (i, e) in enables.iter().enumerate() {
+            if i > 0 {
+                self.text(" && ");
+            }
+            self.node(e);
+        }
+    }
+
+    fn origin(&mut self, d: &Driver) {
         match &d.origin {
             Origin::Process { kind, .. } => {
-                format!("{} {}", kind.as_str(), (self.loc)(d.span))
+                self.text(" ");
+                self.text(kind.as_str());
             }
-            Origin::PortIn { .. } | Origin::PortOut { .. } => {
-                format!("connection {}", (self.loc)(d.span))
+            Origin::PortIn { .. } | Origin::PortOut { .. } => self.text(" connection"),
+            Origin::Cell { instance, port } => {
+                self.text(" cell ");
+                self.text(&self.design[*instance].path);
+                self.text(".");
+                self.text(port);
             }
-            Origin::Cell {
-                instance: inst,
-                port,
-            } => format!(
-                "cell {}.{port} {}",
-                self.design[*inst].path,
-                (self.loc)(d.span)
-            ),
-            Origin::MemoryWrite => String::new(),
-            Origin::External => "input".to_string(),
+            Origin::MemoryWrite => return,
+            Origin::External => return self.text(" input"),
+        }
+        self.text(" ");
+        self.text(&(self.loc)(d.span));
+    }
+
+    fn list<'s>(&mut self, signals: impl IntoIterator<Item = &'s SignalId>) {
+        let mut empty = true;
+        for s in signals {
+            if !empty {
+                self.text(", ");
+            }
+            empty = false;
+            self.sig(*s);
+            self.pass_on();
+        }
+        if empty {
+            self.text("(none)");
         }
     }
 
-    fn list(&self, set: &BTreeSet<SignalId>) -> String {
-        if set.is_empty() {
-            return "(none)".to_string();
+    fn signals(&mut self, df: &Dataflow) {
+        self.text("-- signals --\n");
+        let mut readers: Vec<SignalId> = Vec::new();
+        for id in self.design.preorder() {
+            for (index, s) in self.design[id].signals.iter().enumerate() {
+                let sig = SignalId::new(id, index);
+                readers.clear();
+                readers.extend(df.readers_of(sig).map(|d| d.signal));
+                readers.sort_unstable();
+                readers.dedup();
+                let event = df.is_event(sig);
+                if readers.is_empty() && !event && df.drivers_of(sig).next().is_none() {
+                    continue;
+                }
+                self.sig(sig);
+                self.end_line();
+                let total = total_width(&s.ty);
+                for d in df.drivers_of(sig) {
+                    self.text("  ");
+                    if d.lsb != 0 || d.width < total {
+                        write_range(&mut self.out, &s.ty, d.lsb, d.width);
+                        self.text(" ");
+                    }
+                    self.text(d.kind.as_str());
+                    self.origin(d);
+                    if d.origin != Origin::External {
+                        self.text(" <- ");
+                        self.node(&d.value);
+                    }
+                    self.end_line();
+                }
+                if readers.is_empty() && !event {
+                    continue;
+                }
+                self.text("  read by ");
+                if !readers.is_empty() {
+                    self.list(&readers);
+                }
+                if event {
+                    self.text(if readers.is_empty() { "" } else { ", " });
+                    self.text("event control");
+                }
+                self.end_line();
+            }
         }
-        set.iter()
-            .map(|s| self.sig(*s))
-            .collect::<Vec<_>>()
-            .join(", ")
+    }
+
+    fn registers(&mut self, df: &Dataflow) {
+        if !df.registers.is_empty() {
+            self.text("-- registers --\n");
+        }
+        for r in &df.registers {
+            self.target(&df.drivers[r.driver]);
+            self.text(": ");
+            if let Some(c) = &r.clock {
+                self.clock(c);
+                self.text(", ");
+            }
+            if let Some(rs) = &r.async_reset {
+                self.reset("async", rs);
+                self.text(", ");
+            }
+            if let Some(rs) = &r.sync_reset {
+                self.reset("sync", rs);
+                self.text(", ");
+            }
+            if !r.enables.is_empty() {
+                self.enables(&r.enables);
+                self.text(", ");
+            }
+            self.text("next ");
+            self.node(&r.next);
+            self.end_line();
+        }
+    }
+
+    fn latches(&mut self, df: &Dataflow) {
+        if !df.latches.is_empty() {
+            self.text("-- latches --\n");
+        }
+        for l in &df.latches {
+            let d = &df.drivers[l.driver];
+            self.target(d);
+            self.text(": ");
+            self.node(&d.value);
+            self.text(if l.intended { "" } else { ", not intended" });
+            self.end_line();
+        }
+    }
+
+    fn memories(&mut self, df: &Dataflow) {
+        if !df.memories.is_empty() {
+            self.text("-- memories --\n");
+        }
+        for m in &df.memories {
+            let s = &self.design[m.signal.instance()].signals[m.signal.index()];
+            let depth: u32 = s.ty.unpacked_sizes().iter().product();
+            self.sig(m.signal);
+            let _ = write!(self.out, ": {depth} x {}", s.ty.width());
+            self.end_line();
+            for w in &m.writes {
+                self.text("  write: ");
+                if let Some(c) = &w.clock {
+                    self.clock(c);
+                    self.text(", ");
+                }
+                if !w.enables.is_empty() {
+                    self.enables(&w.enables);
+                    self.text(", ");
+                }
+                self.text("address ");
+                self.node(&w.address);
+                self.text(", data ");
+                self.node(&w.data);
+                self.end_line();
+            }
+            for r in &m.reads {
+                self.text("  read: address ");
+                self.node(&r.address);
+                self.text(" to ");
+                self.sig(r.target);
+                self.text(if r.synchronous {
+                    ", synchronous"
+                } else {
+                    ", asynchronous"
+                });
+                self.end_line();
+            }
+        }
+    }
+
+    fn values<'d>(&mut self, title: &str, arrow: &str, drivers: impl Iterator<Item = &'d Driver>) {
+        for (i, d) in drivers.enumerate() {
+            if i == 0 {
+                self.text(title);
+            }
+            self.target(d);
+            self.text(arrow);
+            self.node(&d.value);
+            self.end_line();
+        }
+    }
+
+    fn cones(&mut self, df: &Dataflow) {
+        let design = self.design;
+        let mut title = "-- cones --\n";
+        for &top in &design.tops {
+            let inst = &design[top];
+            for p in &inst.ports {
+                let Some(index) = inst.signals.iter().position(|s| s.name == p.name) else {
+                    continue;
+                };
+                if p.direction == Direction::Interface {
+                    continue;
+                }
+                self.text(std::mem::take(&mut title));
+                let sig = SignalId::new(top, index);
+                if p.direction == Direction::In {
+                    self.text("fan-out of ");
+                    self.sig(sig);
+                    self.text(": ");
+                    self.list(&df.fan_out(design, sig));
+                } else {
+                    let fan_in = df.fan_in(sig);
+                    self.text("fan-in of ");
+                    self.sig(sig);
+                    self.text(": ");
+                    self.list(&fan_in.signals);
+                    for (i, c) in fan_in.cells.iter().enumerate() {
+                        self.text(if i == 0 { " via " } else { ", " });
+                        self.text(&design[*c].path);
+                        self.pass_on();
+                    }
+                }
+                self.end_line();
+            }
+        }
     }
 }
 
@@ -74,206 +303,45 @@ impl Ctx<'_> {
 /// registers, latches, memories, constants, tristate drivers and the cones
 /// of the top-level ports. `loc` renders a source location.
 pub fn to_text(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> String {
-    let cx = Ctx { design, loc };
-    let mut out = String::from("-- signals --\n");
-    for id in design.preorder() {
-        let inst = &design[id];
-        for index in 0..inst.signals.len() {
-            let sig = SignalId::new(id, index);
-            let drivers: Vec<&Driver> = df.drivers_of(sig).collect();
-            let readers: BTreeSet<SignalId> = df.readers_of(sig).map(|d| d.signal).collect();
-            if drivers.is_empty() && readers.is_empty() && !df.is_event(sig) {
-                continue;
-            }
-            let _ = writeln!(out, "{}", cx.sig(sig));
-            for d in &drivers {
-                let range = if d.lsb == 0 && d.width >= signal_width(design, sig) {
-                    String::new()
-                } else {
-                    let n = signal_name(design, sig, d.lsb, d.width);
-                    format!("{} ", &n[cx.sig(sig).len()..])
-                };
-                let mut parts = vec![d.kind.as_str().to_string()];
-                let origin = cx.origin(d);
-                if !origin.is_empty() {
-                    parts.push(origin);
-                }
-                if d.origin != Origin::External {
-                    parts.push(format!("<- {}", cx.node(&d.value)));
-                }
-                let _ = writeln!(out, "  {range}{}", parts.join(" "));
-            }
-            let mut loads: Vec<String> = readers.iter().map(|s| cx.sig(*s)).collect();
-            if df.is_event(sig) {
-                loads.push("event control".to_string());
-            }
-            if !loads.is_empty() {
-                let _ = writeln!(out, "  read by {}", loads.join(", "));
-            }
-        }
-    }
-    if !df.registers.is_empty() {
-        out.push_str("-- registers --\n");
-        for r in &df.registers {
-            let d = &df.drivers[r.driver];
-            let mut parts = Vec::new();
-            if let Some(c) = &r.clock {
-                parts.push(cx.clock(c));
-            }
-            if let Some(rs) = &r.async_reset {
-                parts.push(format!(
-                    "async reset when {} to {}",
-                    cx.node(&rs.when),
-                    cx.node(&rs.value)
-                ));
-            }
-            if let Some(rs) = &r.sync_reset {
-                parts.push(format!(
-                    "sync reset when {} to {}",
-                    cx.node(&rs.when),
-                    cx.node(&rs.value)
-                ));
-            }
-            if !r.enables.is_empty() {
-                let en: Vec<String> = r.enables.iter().map(|e| cx.node(e)).collect();
-                parts.push(format!("enable {}", en.join(" && ")));
-            }
-            parts.push(format!("next {}", cx.node(&r.next)));
-            let _ = writeln!(
-                out,
-                "{}: {}",
-                signal_name(design, d.signal, d.lsb, d.width),
-                parts.join(", ")
-            );
-        }
-    }
-    if !df.latches.is_empty() {
-        out.push_str("-- latches --\n");
-        for l in &df.latches {
-            let d = &df.drivers[l.driver];
-            let note = if l.intended { "" } else { ", not intended" };
-            let _ = writeln!(
-                out,
-                "{}: {}{note}",
-                signal_name(design, d.signal, d.lsb, d.width),
-                cx.node(&d.value)
-            );
-        }
-    }
-    if !df.memories.is_empty() {
-        out.push_str("-- memories --\n");
-        for m in &df.memories {
-            let s = &design[m.signal.instance()].signals[m.signal.index()];
-            let depth: u32 = s.ty.unpacked_sizes().iter().product();
-            let _ = writeln!(out, "{}: {depth} x {}", cx.sig(m.signal), s.ty.width());
-            for w in &m.writes {
-                let mut parts = Vec::new();
-                if let Some(c) = &w.clock {
-                    parts.push(cx.clock(c));
-                }
-                if !w.enables.is_empty() {
-                    let en: Vec<String> = w.enables.iter().map(|e| cx.node(e)).collect();
-                    parts.push(format!("enable {}", en.join(" && ")));
-                }
-                parts.push(format!("address {}", cx.node(&w.address)));
-                parts.push(format!("data {}", cx.node(&w.data)));
-                let _ = writeln!(out, "  write: {}", parts.join(", "));
-            }
-            for r in &m.reads {
-                let mode = if r.synchronous {
-                    "synchronous"
-                } else {
-                    "asynchronous"
-                };
-                let _ = writeln!(
-                    out,
-                    "  read: address {} to {}, {mode}",
-                    cx.node(&r.address),
-                    cx.sig(r.target)
-                );
-            }
-        }
-    }
-    let fsms = state_machines(design, df);
-    if !fsms.is_empty() {
-        out.push_str("-- state machines --\n");
-        out.push_str(&fsm_text(design, &fsms));
-    }
-    let constants: Vec<&Driver> = df
-        .drivers
-        .iter()
-        .filter(|d| d.kind == DriverKind::Comb && matches!(d.value, Node::Const(_)))
-        .collect();
-    if !constants.is_empty() {
-        out.push_str("-- constants --\n");
-        for d in constants {
-            let _ = writeln!(
-                out,
-                "{} = {}",
-                signal_name(design, d.signal, d.lsb, d.width),
-                cx.node(&d.value)
-            );
-        }
-    }
-    let tristate: Vec<&Driver> = df.drivers.iter().filter(|d| d.value.has_z()).collect();
-    if !tristate.is_empty() {
-        out.push_str("-- tristate --\n");
-        for d in tristate {
-            let _ = writeln!(
-                out,
-                "{} <- {}",
-                signal_name(design, d.signal, d.lsb, d.width),
-                cx.node(&d.value)
-            );
-        }
-    }
-    let mut cones = String::new();
-    for &top in &design.tops {
-        let inst = &design[top];
-        for p in &inst.ports {
-            let Some(index) = inst.signals.iter().position(|s| s.name == p.name) else {
-                continue;
-            };
-            let sig = SignalId::new(top, index);
-            if p.direction == Direction::In {
-                let sinks = df.fan_out(design, sig);
-                let _ = writeln!(cones, "fan-out of {}: {}", cx.sig(sig), cx.list(&sinks));
-            } else if p.direction != Direction::Interface {
-                let fan_in = df.fan_in(sig);
-                let via = if fan_in.cells.is_empty() {
-                    String::new()
-                } else {
-                    let names: Vec<&str> = fan_in
-                        .cells
-                        .iter()
-                        .map(|c| design[*c].path.as_str())
-                        .collect();
-                    format!(" via {}", names.join(", "))
-                };
-                let _ = writeln!(
-                    cones,
-                    "fan-in of {}: {}{via}",
-                    cx.sig(sig),
-                    cx.list(&fan_in.signals)
-                );
-            }
-        }
-    }
-    if !cones.is_empty() {
-        out.push_str("-- cones --\n");
-        out.push_str(&cones);
-    }
-    out
+    let mut all = String::new();
+    write_text(design, df, loc, &mut |s| all.push_str(s));
+    all
 }
 
-fn signal_width(design: &Design, sig: SignalId) -> u32 {
-    design[sig.instance()]
-        .signals
-        .get(sig.index())
-        .map(|s| {
-            s.ty.unpacked_sizes()
-                .iter()
-                .fold(s.ty.width(), |w, &n| w.saturating_mul(n))
-        })
-        .unwrap_or(1)
+/// Hands the text of [`to_text`] to `sink` in pieces.
+pub fn write_text(
+    design: &Design,
+    df: &Dataflow,
+    loc: &dyn Fn(Span) -> String,
+    sink: &mut dyn FnMut(&str),
+) {
+    let mut o = Dump {
+        design,
+        loc,
+        out: String::new(),
+        sink,
+    };
+    o.signals(df);
+    o.registers(df);
+    o.latches(df);
+    o.memories(df);
+    let fsms = state_machines(design, df);
+    if !fsms.is_empty() {
+        o.text("-- state machines --\n");
+        o.text(&fsm_text(design, &fsms));
+    }
+    let constant = |d: &&Driver| d.kind == DriverKind::Comb && matches!(d.value, Node::Const(_));
+    o.values(
+        "-- constants --\n",
+        " = ",
+        df.drivers.iter().filter(constant),
+    );
+    let tristate = |d: &&Driver| d.value.has_z();
+    o.values(
+        "-- tristate --\n",
+        " <- ",
+        df.drivers.iter().filter(tristate),
+    );
+    o.cones(df);
+    (o.sink)(&o.out);
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::fmt::Write;
+
 use verilox_const::LogicVec;
 use verilox_elab::ir::Expr;
-use verilox_elab::{Design, SignalId, Value};
+use verilox_elab::{Design, SignalId, Ty, Value};
 
 /// A symbolic value: what a signal holds after a process runs, in terms of
 /// the values signals had when it started.
@@ -154,65 +156,110 @@ impl Node {
 
     /// Readable text, with signal names given by `name`.
     pub fn text(&self, name: &dyn Fn(SignalId, u32, u32) -> String) -> String {
+        let mut out = String::new();
+        self.write(&mut out, &|out: &mut String, s, lsb, w| {
+            out.push_str(&name(s, lsb, w));
+        });
+        out
+    }
+
+    /// Appends the text to `out`, with signal names appended by `name`.
+    fn write(&self, out: &mut String, name: &impl Fn(&mut String, SignalId, u32, u32)) {
         match self {
-            Node::Const(v) => Value::Logic(v.clone()).display(),
-            Node::Signal {
-                signal: sig,
-                lsb,
-                width,
-            } => name(*sig, *lsb, *width),
-            Node::Dynamic {
-                signal: sig, index, ..
-            } => {
-                let base = name(*sig, 0, u32::MAX);
-                format!("{base}[{}]", index.text(name))
+            Node::Const(v) => out.push_str(&Value::Logic(v.clone()).display()),
+            Node::Signal { signal, lsb, width } => name(out, *signal, *lsb, *width),
+            Node::Dynamic { signal, index, .. } => {
+                name(out, *signal, 0, u32::MAX);
+                out.push('[');
+                index.write(out, name);
+                out.push(']');
             }
             Node::Select { base, index, .. } => {
-                format!("{}[{}]", base.text(name), index.text(name))
+                base.write(out, name);
+                out.push('[');
+                index.write(out, name);
+                out.push(']');
             }
             Node::Op { op, args } => match (op.as_str(), args.as_slice()) {
                 ("{}", _) => {
-                    let parts: Vec<String> = args.iter().map(|a| a.text(name)).collect();
-                    format!("{{{}}}", parts.join(", "))
+                    out.push('{');
+                    write_list(out, args, name);
+                    out.push('}');
                 }
-                (o, [a]) if is_operator(o) => format!("{o}{}", a.text(name)),
+                (o, [a]) if is_operator(o) => {
+                    out.push_str(o);
+                    a.write(out, name);
+                }
                 (o, [a, b]) if is_operator(o) => {
-                    format!("({} {o} {})", a.text(name), b.text(name))
+                    out.push('(');
+                    a.write(out, name);
+                    out.push(' ');
+                    out.push_str(o);
+                    out.push(' ');
+                    b.write(out, name);
+                    out.push(')');
                 }
                 (o, _) => {
-                    let parts: Vec<String> = args.iter().map(|a| a.text(name)).collect();
-                    format!("{o}({})", parts.join(", "))
+                    out.push_str(o);
+                    out.push('(');
+                    write_list(out, args, name);
+                    out.push(')');
                 }
             },
             Node::Slice { base, lsb, width } => {
+                base.write(out, name);
                 let hi = lsb.saturating_add(*width).saturating_sub(1);
-                if *width == 1 {
-                    format!("{}[{lsb}]", base.text(name))
+                let _ = if *width == 1 {
+                    write!(out, "[{lsb}]")
                 } else {
-                    format!("{}[{hi}:{lsb}]", base.text(name))
-                }
+                    write!(out, "[{hi}:{lsb}]")
+                };
             }
             Node::Mux {
                 cond,
-                then_value: then,
-                else_value: els,
+                then_value,
+                else_value,
                 parallel,
             } => {
-                let q = if *parallel { "unique " } else { "" };
-                format!(
-                    "({q}{} ? {} : {})",
-                    cond.text(name),
-                    then.text(name),
-                    els.text(name)
-                )
+                out.push_str(if *parallel { "(unique " } else { "(" });
+                cond.write(out, name);
+                out.push_str(" ? ");
+                then_value.write(out, name);
+                out.push_str(" : ");
+                else_value.write(out, name);
+                out.push(')');
             }
-            Node::Hold => "hold".to_string(),
+            Node::Hold => out.push_str("hold"),
             Node::Unknown(args) => {
-                let parts: Vec<String> = args.iter().map(|a| a.text(name)).collect();
-                format!("unknown({})", parts.join(", "))
+                out.push_str("unknown(");
+                write_list(out, args, name);
+                out.push(')');
             }
         }
     }
+}
+
+fn write_list(out: &mut String, args: &[Node], name: &impl Fn(&mut String, SignalId, u32, u32)) {
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        a.write(out, name);
+    }
+}
+
+/// Appends the text of `node` with full signal names.
+pub(crate) fn write_node(out: &mut String, design: &Design, node: &Node) {
+    node.write(out, &|out: &mut String, s, lsb, w| {
+        write_signal(out, design, s, lsb, w);
+    });
+}
+
+/// Text of `node` with full signal names.
+pub fn node_text(design: &Design, node: &Node) -> String {
+    let mut out = String::new();
+    write_node(&mut out, design, node);
+    out
 }
 
 fn is_operator(op: &str) -> bool {
@@ -221,20 +268,37 @@ fn is_operator(op: &str) -> bool {
 
 /// Full name of a signal with a bit range when it is not the whole signal.
 pub fn signal_name(design: &Design, sig: SignalId, lsb: u32, width: u32) -> String {
+    let mut out = String::new();
+    write_signal(&mut out, design, sig, lsb, width);
+    out
+}
+
+/// Appends [`signal_name`] to `out`.
+pub(crate) fn write_signal(out: &mut String, design: &Design, sig: SignalId, lsb: u32, width: u32) {
     let inst = &design[sig.instance()];
+    out.push_str(&inst.path);
+    out.push('.');
     let Some(s) = inst.signals.get(sig.index()) else {
-        return format!("{}.?", inst.path);
+        out.push('?');
+        return;
     };
-    let total =
-        s.ty.unpacked_sizes()
-            .iter()
-            .fold(s.ty.width(), |w, &n| w.saturating_mul(n));
-    let base = format!("{}.{}", inst.path, s.name);
-    if width == u32::MAX || (lsb == 0 && width >= total) {
-        return base;
+    out.push_str(&s.name);
+    if width != u32::MAX && (lsb != 0 || width < total_width(&s.ty)) {
+        write_range(out, &s.ty, lsb, width);
     }
-    let (msb_idx, lsb_idx) = s.ty.msb_lsb();
-    let simple = s.ty.unpacked.is_empty() && s.ty.packed.len() <= 1 && s.ty.members.is_empty();
+}
+
+/// Number of bits of a value of type `ty`, unpacked dimensions included.
+pub(crate) fn total_width(ty: &Ty) -> u32 {
+    ty.unpacked_sizes()
+        .iter()
+        .fold(ty.width(), |w, &n| w.saturating_mul(n))
+}
+
+/// Appends bits `lsb..lsb + width` as a range in the declared numbering.
+pub(crate) fn write_range(out: &mut String, ty: &Ty, lsb: u32, width: u32) {
+    let (msb_idx, lsb_idx) = ty.msb_lsb();
+    let simple = ty.unpacked.is_empty() && ty.packed.len() <= 1 && ty.members.is_empty();
     let index = |bit: u32| -> i64 {
         if simple && msb_idx >= lsb_idx {
             lsb_idx + i64::from(bit)
@@ -246,9 +310,9 @@ pub fn signal_name(design: &Design, sig: SignalId, lsb: u32, width: u32) -> Stri
     };
     let hi = index(lsb.saturating_add(width).saturating_sub(1));
     let lo = index(lsb);
-    if width == 1 {
-        format!("{base}[{lo}]")
+    let _ = if width == 1 {
+        write!(out, "[{lo}]")
     } else {
-        format!("{base}[{hi}:{lo}]")
-    }
+        write!(out, "[{hi}:{lo}]")
+    };
 }
