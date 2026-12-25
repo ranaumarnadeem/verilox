@@ -151,6 +151,7 @@ becomes the source of truth and this table is generated from it.
 | `E-VOID-RETURN` | elab | Return with a value from a void function |
 | `E-WIDTH-LIMIT` | elab | Dimension or packed type wider than 2^24 - 1 bits |
 | `E-ELAB-LIMIT` | elab | Instance array, generate loop, design or constant function over the supported size |
+| `E-GENVAR-REPEAT` | elab | Generate loop whose genvar has the same value twice |
 | `E-RECURSIVE-INST` | elab | Unbounded recursive instantiation |
 | `E-NOT-EXPANDED` | dataflow | Dataflow of a design whose instances are not expanded |
 | `W-DEFPARAM` | elab | defparam used |

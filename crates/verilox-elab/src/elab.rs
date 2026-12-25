@@ -1620,7 +1620,7 @@ impl<'a> Elab<'a> {
         let values = if self.runaway_loops.contains(node) {
             Some(Vec::new())
         } else {
-            self.genvar_values(env, &gv, first, cond.as_ref(), step.as_ref())
+            self.genvar_values(env, &gv, first, cond.as_ref(), step.as_ref(), span)
         };
         if values.is_none() {
             self.runaway_loops.insert(node.clone());
@@ -1658,6 +1658,7 @@ impl<'a> Elab<'a> {
         first: i64,
         cond: Option<&SyntaxNode>,
         step: Option<&SyntaxNode>,
+        span: Option<Span>,
     ) -> Option<Vec<i64>> {
         let mut values = Vec::new();
         let Some(cond) = cond else {
@@ -1668,7 +1669,13 @@ impl<'a> Elab<'a> {
         let mut iter_env = env.clone();
         iter_env.frames.push(frame);
         let mut next = Some(first);
-        while let Some(val) = next.filter(|v| seen.insert(*v)) {
+        while let Some(val) = next {
+            // LRM 27.4: a genvar has each value once.
+            if !seen.insert(val) {
+                let message = format!("genvar '{gv}' has the value {val} more than once");
+                self.diag(Code::GenvarRepeat, span, message);
+                break;
+            }
             self.frames[frame].names.insert(gv.to_string(), genvar(val));
             if truth(&self.eval_self(&iter_env, cond)) != Some(true) {
                 break;

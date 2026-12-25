@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a genvar with the same value twice ends the loop with one error and keeps the blocks before it; E-GENVAR-REPEAT
+input_file: tests/fixtures/elab/error_genvar_repeat.sv
+---
+== diagnostics ==
+E-GENVAR-REPEAT 8:3 genvar 'i' has the value 0 more than once
+E-GENVAR-REPEAT 11:3 genvar 'i' has the value 0 more than once
+== output ==
+top (module top)
+  port output y: logic
+  scope stuck[0]
+  scope around[0]
+  scope around[1]
+  scope around[2]
+  var y: logic width 1
+  net stuck[0].w: logic width 1
+  net around[0].w: logic width 1
+  net around[1].w: logic width 1
+  net around[2].w: logic width 1
+-- specializations --
+top: 1

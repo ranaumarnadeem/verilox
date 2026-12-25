@@ -499,6 +499,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-118 | `elab/typedef_unpacked_dims` | 7.4.4, 6.18 | 2 | dimensions of a declaration are outside the unpacked dimensions of its type |
 | EL-119 | `elab/enum_packed_array` | 6.19.3, 7.4.1 | 2 | a packed array of an enum type takes values that are not of the enum type |
 | EL-120 | `elab/error_generate_loop_limit` | 27.4 | 2 | endless generate loops, nested, in a finite loop and in several instances, are one error each and build no blocks; E-ELAB-LIMIT |
+| EL-121 | `elab/error_genvar_repeat` | 27.4 | 2 | a genvar with the same value twice ends the loop with one error and keeps the blocks before it; E-GENVAR-REPEAT |
 
 ### 8.5 Dataflow
 

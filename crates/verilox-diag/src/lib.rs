@@ -100,6 +100,7 @@ codes! {
     VoidReturn => "E-VOID-RETURN", "Return with a value from a void function";
     WidthLimit => "E-WIDTH-LIMIT", "Dimension or packed type wider than 2^24 - 1 bits";
     ElabLimit => "E-ELAB-LIMIT", "Instance array, generate loop, design or constant function over the supported size";
+    GenvarRepeat => "E-GENVAR-REPEAT", "Generate loop whose genvar has the same value twice";
     RecursiveInst => "E-RECURSIVE-INST", "Unbounded recursive instantiation";
     NotExpanded => "E-NOT-EXPANDED", "Dataflow of a design whose instances are not expanded";
     Defparam => "W-DEFPARAM", "defparam used";

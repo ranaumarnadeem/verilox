@@ -982,6 +982,31 @@ Reports:
 E-ELAB-LIMIT 19:22 constant function 'many' does not finish within 100000 steps
 ```
 
+## `E-GENVAR-REPEAT`
+
+Generate loop whose genvar has the same value twice, error.
+
+Example, `tests/fixtures/elab/error_genvar_repeat.sv`:
+
+```systemverilog
+module top (output logic y);
+  for (genvar i = 0; i < 8; i = i * 2) begin : stuck
+    wire w;
+  end
+  for (genvar i = 0; i < 4; i = (i + 1) % 3) begin : around
+    wire w;
+  end
+  assign y = 1'b0;
+endmodule
+```
+
+Reports:
+
+```text
+E-GENVAR-REPEAT 8:3 genvar 'i' has the value 0 more than once
+E-GENVAR-REPEAT 11:3 genvar 'i' has the value 0 more than once
+```
+
 ## `E-RECURSIVE-INST`
 
 Unbounded recursive instantiation, error.
