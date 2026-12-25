@@ -111,6 +111,7 @@ fn top_item(p: &mut Parser) {
         KwPrimitive => primitive(p),
         KwConfig => {
             let m = p.start();
+            p.note_nonsynth("config", "config block is kept but ignored by analysis");
             while !p.at(Eof) && !p.at(KwEndconfig) {
                 p.bump();
             }

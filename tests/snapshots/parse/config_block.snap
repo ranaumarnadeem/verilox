@@ -1,0 +1,13 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a config block is kept as text and noted once
+input_file: tests/fixtures/parse/config_block.sv
+---
+== diagnostics ==
+N-NONSYNTH 8:1 config block is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl `module top; endmodule`
+    Name `top`
+  ConfigDecl
+  ConfigDecl `config second; design work.top; endconfig`

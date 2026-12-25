@@ -178,6 +178,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 28.10 | pullup and pulldown sources | 3 |
 | 29 | User-defined primitives | 1 |
 | 30 | Specify blocks | 1 |
+| 33.4 | Configurations | 1 |
 | VLX-CLI | Command-line defines and options | 1 |
 | VLX-DIAG | Diagnostic locations and macro traces | 1 |
 | VLX-NETLIST | Gate-level netlists | 1 |
@@ -393,6 +394,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-139 | `parse/pattern_matching` | 12.6.1, 12.6.2, 12.6.3 | 1 | patterns in case matches items with &&& guards, if conditions and conditional operators |
 | PA-140 | `parse/error_resetall_in_module` | 22.3 | 1 | `resetall inside a module is an error, before and between modules it is not; E-RESETALL |
 | PA-141 | `parse/net_alias` | 10.11 | 1 | alias of two and three nets, with selects and concatenations |
+| PA-142 | `parse/config_block` | 33.4 | 1 | a config block is kept as text and noted once |
 
 ### 8.4 Elaboration
 
