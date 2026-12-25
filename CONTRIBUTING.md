@@ -85,10 +85,14 @@ Optional tools:
 | Yosys | `bench/make_netlist.sh` (gate-level netlist for the corpus tests) |
 | Icarus Verilog (`iverilog`) | `bench/compare_pyverilog.sh` (Pyverilog's preprocessor; also needs `pip install pyverilog`) |
 | hyperfine | `bench/compare_pyverilog.sh` (timing) |
+| Valgrind | `scripts/instruction_counts.sh` (instruction counts) |
 
 Corpus tests need the third-party designs: `scripts/fetch_corpus.sh`, then
 `cargo test --workspace -- --ignored`. `scripts/corpus_stats.sh` prints time
 and peak memory per design (the nightly job publishes it).
+`scripts/instruction_counts.sh` fails when a design needs over 10% more
+instructions than `bench/instructions.tsv` says; if a change is worth that,
+run it with `--update`.
 
 ## Checks before a pull request
 

@@ -225,6 +225,11 @@ jobs:
           target/release/verilox emit --elaborated --top picorv32 corpus/picorv32/picorv32.v > picorv32.sv
           target/release/verilox emit --elaborated --top serv_rf_top -D SYNTHESIS corpus/serv/rtl/*.v > serv.sv
           python scripts/check_emitted_with_slang.py ibex.sv picorv32.sv serv.sv
+      - name: No design needs many more instructions than before
+        run: |
+          sudo apt-get install -y valgrind
+          set -o pipefail
+          bash scripts/instruction_counts.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
   proofs:
     # RTLIL against yosys-slang's reading of the same sources, instance by
