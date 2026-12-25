@@ -2149,7 +2149,12 @@ impl Elab<'_> {
                 Some(KwReal | KwRealtime) => Ty::simple(Base::Real, 64, true),
                 Some(KwShortreal) => Ty::simple(Base::Shortreal, 32, true),
                 Some(KwString) => Ty::simple(Base::String, 0, false),
-                Some(KwChandle | KwEvent | KwVoid) => Ty::simple(Base::Other, 0, false),
+                Some(kw @ (KwChandle | KwEvent)) => {
+                    let mut ty = Ty::simple(Base::Other, 0, false);
+                    ty.name = Some(if kw == KwEvent { "event" } else { "chandle" }.into());
+                    ty
+                }
+                Some(KwVoid) => Ty::simple(Base::Other, 0, false),
                 Some(KwType) => self.type_op_ty(env, dt),
                 _ => Ty::simple(Base::Logic, 1, false),
             }

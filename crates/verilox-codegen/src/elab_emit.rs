@@ -184,6 +184,12 @@ fn members_text(ty: &Ty, types: &Types) -> String {
 
 /// Source text of a type, and of its unpacked dimensions to write after
 /// the declared name.
+/// `event` or `chandle`.
+pub(crate) fn keyword_type(ty: &Ty) -> Option<&str> {
+    let name = ty.name.as_deref().filter(|_| ty.base == Base::Other);
+    name.filter(|n| matches!(*n, "event" | "chandle"))
+}
+
 fn type_text(ty: &Ty, types: &Types) -> (String, String) {
     let text = |dims: &[(i64, i64)]| -> String {
         dims.iter().map(|(l, r)| format!("[{l}:{r}]")).collect()
@@ -223,6 +229,7 @@ fn type_text(ty: &Ty, types: &Types) -> (String, String) {
         Base::Real => "real".to_string(),
         Base::Shortreal => "shortreal".to_string(),
         Base::String => "string".to_string(),
+        Base::Other => keyword_type(ty).unwrap_or("logic").to_string(),
         Base::Bit => "bit".to_string(),
         Base::Reg => "reg".to_string(),
         Base::Struct | Base::Union | Base::Enum if !ty.four_state => "bit".to_string(),

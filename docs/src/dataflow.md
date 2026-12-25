@@ -39,6 +39,7 @@ signals had before the process ran.
 - The table of a user-defined primitive becomes logic, a latch or a register
   with its clock, set and reset, for inputs of 0 and 1. The output of any
   other table, such as a toggle flip-flop, is unknown over its inputs.
+- `iff` after a clock edge is the register's enable.
 
 Registers are reported with their clock, asynchronous reset (a condition on
 a signal of the sensitivity list that loads a constant), synchronous reset,

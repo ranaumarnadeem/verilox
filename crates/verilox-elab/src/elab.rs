@@ -185,6 +185,9 @@ pub(crate) struct Elab<'a> {
     /// Generate loops over the iteration limit, not elaborated in any instance
     /// from then on.
     runaway_loops: HashSet<SyntaxNode>,
+    /// The statement whose event control starts the `always` block being
+    /// lowered, or its first statement.
+    pub(crate) timing: Option<SyntaxNode>,
     pub(crate) primitives: HashMap<SyntaxNode, Rc<crate::udp::Primitive>>,
     instance_limit_reported: bool,
     fallback: Option<Span>,
@@ -264,6 +267,7 @@ impl<'a> Elab<'a> {
             finalizing: false,
             loop_blocks: 0,
             runaway_loops: HashSet::new(),
+            timing: None,
             primitives: HashMap::new(),
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),

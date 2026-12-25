@@ -156,6 +156,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 22.12 | `line | 1 |
 | 22.13 | `__FILE__ and `__LINE__ | 1 |
 | 22.14 | `begin_keywords | 1 |
+| 15.5 | Named events | 3 |
 | 21.4 | Loading memory array data from a file | 2 |
 | 23.2 | Module definitions and ports | 1 |
 
@@ -607,6 +608,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-102 | `dataflow/udp_flip_flop` | VLX-DATAFLOW, 29.5, 29.6, 29.7 | 3 | edge rows of a primitive make a register: with an asynchronous reset given as a level, with set over reset, with an enable and a falling clock, and with an initial value |
 | DF-103 | `dataflow/udp_latch` | VLX-DATAFLOW, 29.5, 29.7 | 3 | level rows of a primitive that keep the value make a latch, also when some rows are written as edges |
 | DF-104 | `dataflow/udp_not_followed` | VLX-DATAFLOW, 29.6 | 3 | a table that is neither logic, a latch nor a register with a known next value: the output is unknown and reads the inputs; W-UNFOLLOWED |
+| DF-105 | `dataflow/clock_iff` | VLX-DATAFLOW, 9.4.2, 9.4.2.3 | 3 | the condition after iff enables the register, and an event control that starts the block of an always is its clock |
+| DF-106 | `dataflow/event_not_followed` | VLX-DATAFLOW, 9.4.2.3, 9.4.3, 15.5.1 | 3 | iff in a list of events, a second event control or a wait in an always block, and an event trigger give an unknown condition or value; W-UNFOLLOWED |
 
 ### 8.6 Codegen
 
@@ -684,3 +687,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-70 | `codegen/emit_tagged_union` | VLX-EMIT, 7.3.2, 11.9, 6.20.3 | 3 | elaborated output writes out a tagged union that has no name in reach, with its void member |
 | CG-71 | `codegen/rtlil_udp` | VLX-RTLIL, 29.4, 29.5, 29.6 | 3 | rtlil of primitives: logic as cells, a register with an asynchronous reset and a latch as processes, one instance per bit of an array |
 | CG-72 | `codegen/emit_udp` | VLX-EMIT, 29.3, 29.7, 29.8 | 3 | elaborated output has the primitives that the design uses, with their delays and initial values, and not the others |
+| CG-76 | `codegen/rtlil_clock_iff` | VLX-RTLIL, 9.4.2.3 | 3 | rtlil of a clock with iff loads the register only when the condition holds; an event control inside the block is a clock |

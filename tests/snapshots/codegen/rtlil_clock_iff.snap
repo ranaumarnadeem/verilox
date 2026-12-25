@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: rtlil of a clock with iff loads the register only when the condition holds; an event control inside the block is a clock
+input_file: tests/fixtures/codegen/rtlil_clock_iff.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \en
+  wire input 3 \d
+  wire output 4 \q
+  wire output 5 \r
+  wire $1\q
+  wire $0\q
+  wire $0\r
+  process $proc$2
+    assign $1\q \q
+    assign $0\q $1\q
+    switch \en
+      case 1'1
+        assign $1\q \d
+      case 
+    end
+    sync posedge \clk
+      update \q $0\q
+  end
+  process $proc$3
+    assign $0\r \d
+    sync negedge \clk
+      update \r $0\r
+  end
+end

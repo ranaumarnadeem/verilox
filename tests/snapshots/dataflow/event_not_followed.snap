@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "iff in a list of events, a second event control or a wait in an always block, and an event trigger give an unknown condition or value; W-UNFOLLOWED"
+input_file: tests/fixtures/dataflow/event_not_followed.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 12:31 'iff' in a list of events is not followed, when the block runs is unknown
+W-UNFOLLOWED 17:5 wait inside an always block is not followed, when what comes after it runs is unknown
+N-NONSYNTH 19:25 wait statement is kept but ignored by analysis
+W-UNFOLLOWED 19:25 wait inside an always block is not followed, when what comes after it runs is unknown
+W-UNFOLLOWED 20:25 event trigger is not followed, when what waits for the event runs is unknown
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.listed, event control
+top.d
+  comb input
+  read by top.listed, top.first, top.second, top.triggered
+top.listed
+  register always_ff @12:3 <- (unknown((top.rst == 0)) ? (top.rst ? 1'b0 : top.d) : hold)
+top.first
+  register always @15:3 <- top.d
+top.second
+  register always @15:3 <- (unknown() ? top.d : hold)
+top.waited
+  register always @19:3 <- (unknown() ? 1'b1 : hold)
+top.triggered
+  comb always @21:3 <- top.d
+top.go
+  register always @20:3 <- unknown()
+  read by event control
+-- registers --
+top.listed: clock posedge top.clk, enable unknown((top.rst == 0)), next (top.rst ? 1'b0 : top.d)
+top.first: clock posedge top.clk, next top.d
+top.second: clock posedge top.clk, enable unknown(), next top.d
+top.waited: clock posedge top.clk, enable unknown(), next 1'b1
+top.go: clock posedge top.clk, next unknown()
+-- cones --
+fan-out of top.clk: top.listed, top.first, top.second, top.waited, top.go
+fan-out of top.rst: top.listed
+fan-out of top.d: top.listed, top.first, top.second, top.triggered
+fan-in of top.listed: top.rst, top.d
+fan-in of top.first: top.d
+fan-in of top.second: top.d
+fan-in of top.waited: (none)
+fan-in of top.triggered: top.d

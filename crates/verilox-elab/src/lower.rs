@@ -2,6 +2,7 @@
 use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
+use verilox_diag::Code;
 use verilox_hir::internal as ast;
 use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
@@ -2263,9 +2264,21 @@ impl Elab<'_> {
                     return Vec::new();
                 };
                 let mut events = Vec::new();
-                if stmt.kind() == TimingStmt {
-                    if let Some(ec) = ast::child(&stmt, EventControl) {
-                        events = self.lower_events(env, &ec, dflt);
+                let mut enable = None;
+                let mut timing = stmt.clone();
+                while timing.kind() == SeqBlock {
+                    match timing
+                        .children()
+                        .find(|c| !matches!(c.kind(), Name | Attribute))
+                    {
+                        Some(first) => timing = first,
+                        None => break,
+                    }
+                }
+                if let Some(ec) = ast::child(&timing, EventControl) {
+                    events = self.lower_events(env, &ec, dflt);
+                    enable = self.event_enable(env, &ec, dflt);
+                    if timing == stmt {
                         if let Some(inner) = stmt
                             .children()
                             .find(|c| !matches!(c.kind(), EventControl | DelayControl))
@@ -2274,10 +2287,21 @@ impl Elab<'_> {
                         }
                     }
                 }
+                self.timing =
+                    (!matches!(kind, ProcessKind::Initial | ProcessKind::Final)).then_some(timing);
                 let mut e = env.clone();
                 self.jumps = Jumps::default();
                 self.inlining = Inlining::default();
-                let body = self.lower_stmt(&mut e, &stmt, dflt);
+                let mut body = self.lower_stmt(&mut e, &stmt, dflt);
+                self.timing = None;
+                if let Some(cond) = enable {
+                    body = Stmt::If {
+                        cond,
+                        then_branch: Box::new(body),
+                        else_branch: None,
+                        qualifier: Qualifier::None,
+                    };
+                }
                 vec![Process {
                     kind,
                     events,
@@ -2288,6 +2312,34 @@ impl Elab<'_> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// LRM 9.4.2.3: what the `iff` clauses of an event control let through.
+    /// Which of several events happened is not known in the body.
+    fn event_enable(&mut self, env: &Env, ec: &SyntaxNode, dflt: Span) -> Option<Expr> {
+        let events: Vec<SyntaxNode> = ast::children(ec, SyntaxKind::EventExpr).collect();
+        let mut conds: Vec<Expr> = Vec::new();
+        for ev in &events {
+            if let Some(c) = ast::exprs(ev).get(1) {
+                conds.push(self.lower_expr(env, c, dflt));
+            }
+        }
+        let first = conds.first()?;
+        if events.len() == 1 {
+            return Some(first.clone());
+        }
+        let span = first.span;
+        self.diag(
+            Code::Unfollowed,
+            Some(span),
+            "'iff' in a list of events is not followed, when the block runs is unknown",
+        );
+        Some(Expr {
+            kind: ExprKind::Opaque(conds),
+            width: 1,
+            signed: false,
+            span,
+        })
     }
 
     fn lower_events(&mut self, env: &Env, ec: &SyntaxNode, dflt: Span) -> Vec<Event> {
@@ -2749,6 +2801,30 @@ impl Elab<'_> {
                 Stmt::Return(value)
             }
             AssignStmt | ProcAssignStmt => self.lower_assign(env, s, span),
+            EventTriggerStmt => {
+                let event = ast::exprs(s).into_iter().next();
+                let Some(event) = event.filter(|_| self.timing.is_some()) else {
+                    return Stmt::Null;
+                };
+                self.diag(
+                    Code::Unfollowed,
+                    Some(span),
+                    "event trigger is not followed, when what waits for the event runs is unknown",
+                );
+                let lhs = self.lower_lhs(env, &event, span);
+                let rhs = Expr {
+                    width: lhs.iter().fold(0, |w, e| w.saturating_add(e.width)),
+                    signed: false,
+                    span,
+                    kind: ExprKind::Opaque(Vec::new()),
+                };
+                Stmt::Assign {
+                    lhs,
+                    rhs,
+                    blocking: true,
+                    span,
+                }
+            }
             ExprStmt => match ast::exprs(s).first() {
                 Some(x) => self.lower_expr_stmt(env, x, span),
                 None => Stmt::Null,
@@ -2876,7 +2952,8 @@ impl Elab<'_> {
                 s
             }
             TimingStmt | LabeledStmt | WaitStmt => {
-                match s
+                let waits = s.kind() == WaitStmt || ast::child(s, EventControl).is_some();
+                let inner = match s
                     .children()
                     .filter(|c| {
                         !ast::is_expr(c.kind())
@@ -2886,6 +2963,25 @@ impl Elab<'_> {
                 {
                     Some(b) => self.lower_stmt(env, &b, span),
                     None => Stmt::Null,
+                };
+                if !waits || self.timing.as_ref().is_none_or(|t| t == s) {
+                    return inner;
+                }
+                self.diag(
+                    Code::Unfollowed,
+                    Some(span),
+                    "wait inside an always block is not followed, when what comes after it runs is unknown",
+                );
+                Stmt::If {
+                    cond: Expr {
+                        kind: ExprKind::Opaque(Vec::new()),
+                        width: 1,
+                        signed: false,
+                        span,
+                    },
+                    then_branch: Box::new(inner),
+                    else_branch: None,
+                    qualifier: Qualifier::None,
                 }
             }
             _ => Stmt::Null,
