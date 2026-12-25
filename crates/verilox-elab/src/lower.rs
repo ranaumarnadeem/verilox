@@ -804,6 +804,20 @@ pub fn supply(declarator: &SyntaxNode) -> Option<bool> {
     }
 }
 
+/// The value that a `tri0` or `tri1` net declarator is pulled to
+/// (LRM 6.6.5).
+pub fn pull(declarator: &SyntaxNode) -> Option<bool> {
+    let decl = declarator
+        .parent()
+        .filter(|d| d.kind() == SyntaxKind::NetDecl)?;
+    let has = |k| ast::has_token(&decl, k);
+    match (has(SyntaxKind::KwTri0), has(SyntaxKind::KwTri1)) {
+        (true, _) => Some(false),
+        (_, true) => Some(true),
+        _ => None,
+    }
+}
+
 /// The unbounded `$` side of a value range.
 pub(crate) fn is_dollar(e: &SyntaxNode) -> bool {
     e.kind() == SyntaxKind::LiteralExpr
@@ -2221,7 +2235,11 @@ impl Elab<'_> {
                     signed: ty.signed,
                     span: dflt,
                 }];
-                let rhs = match (ast::exprs(node).last(), supply(node)) {
+                let level = supply(node).or_else(|| pull(node));
+                if pull(node).is_some() && ast::exprs(node).is_empty() {
+                    self.pulls.push((cur, dflt));
+                }
+                let rhs = match (ast::exprs(node).last(), level) {
                     (Some(r), _) if yields_pattern(r) || kind == ProcessKind::Initial => {
                         self.lower_to(env, r, &ty, dflt)
                     }
@@ -2251,6 +2269,37 @@ impl Elab<'_> {
             }
             GateInstantiation => self.lower_gates(env, node, dflt, &scope),
             HierInstance => self.lower_primitive(env, node, dflt, &scope),
+            NetAlias => {
+                self.diag(
+                    Code::Unfollowed,
+                    Some(dflt),
+                    "'alias' connects both ways, only the way to the net on the left is followed",
+                );
+                let nets = ast::exprs(node);
+                nets.iter()
+                    .zip(nets.iter().skip(1))
+                    .map(|(l, r)| {
+                        let span = self.span_or(l, dflt);
+                        let lhs = self.lower_lhs(env, l, span);
+                        let from = self.lower_expr(env, r, span);
+                        let rhs = Expr {
+                            width: from.width,
+                            signed: false,
+                            span,
+                            kind: ExprKind::Opaque(vec![from]),
+                        };
+                        continuous(
+                            Stmt::Assign {
+                                lhs,
+                                rhs,
+                                blocking: true,
+                                span,
+                            },
+                            span,
+                        )
+                    })
+                    .collect()
+            }
             AlwaysConstruct | InitialConstruct | FinalConstruct => {
                 let kind = match ast::first_token(node).map(|t| t.kind()) {
                     Some(KwAlwaysComb) => ProcessKind::AlwaysComb,
@@ -2380,6 +2429,18 @@ impl Elab<'_> {
         let Some(kw) = ast::first_token(node).map(|t| t.kind()) else {
             return Vec::new();
         };
+        let driver = |target: Expr, rhs: Expr, span: Span| Process {
+            kind: ProcessKind::Continuous,
+            events: Vec::new(),
+            body: Stmt::Assign {
+                lhs: vec![target],
+                rhs,
+                blocking: true,
+                span,
+            },
+            scope: scope.to_string(),
+            span,
+        };
         let mut out = Vec::new();
         for gi in ast::children(node, GateInstance) {
             let span = self.span_or(&gi, dflt);
@@ -2398,6 +2459,31 @@ impl Elab<'_> {
                     None => continue,
                 },
             };
+            if matches!(kw, KwPullup | KwPulldown) {
+                let level = Bit::from(kw == KwPullup);
+                for o in outs {
+                    self.pulls.extend(self.current().map(|id| (id, span)));
+                    let value = Expr {
+                        kind: ExprKind::Const(LogicVec::fill(o.width, level)),
+                        width: o.width,
+                        signed: false,
+                        span,
+                    };
+                    out.push(driver(o, value, span));
+                }
+                continue;
+            }
+            if matches!(
+                kw,
+                KwTran | KwTranif0 | KwTranif1 | KwRtran | KwRtranif0 | KwRtranif1
+            ) {
+                let name = ast::first_token(node).map(|t| t.text().to_string());
+                let message = format!(
+                    "'{}' connects both ways, only the way to its first terminal is followed",
+                    name.unwrap_or_default()
+                );
+                self.diag(Code::Unfollowed, Some(span), message);
+            }
             let Some(first) = ins.first().cloned() else {
                 continue;
             };
@@ -2452,18 +2538,7 @@ impl Elab<'_> {
                 };
             }
             for o in outs {
-                out.push(Process {
-                    kind: ProcessKind::Continuous,
-                    events: Vec::new(),
-                    body: Stmt::Assign {
-                        lhs: vec![o],
-                        rhs: value.clone(),
-                        blocking: true,
-                        span,
-                    },
-                    scope: scope.to_string(),
-                    span,
-                });
+                out.push(driver(o, value.clone(), span));
             }
         }
         out
@@ -2800,7 +2875,8 @@ impl Elab<'_> {
                 self.end_loops(0);
                 Stmt::Return(value)
             }
-            AssignStmt | ProcAssignStmt => self.lower_assign(env, s, span),
+            AssignStmt => self.lower_assign(env, s, span),
+            ProcAssignStmt => self.lower_proc_assign(env, s, span),
             EventTriggerStmt => {
                 let event = ast::exprs(s).into_iter().next();
                 let Some(event) = event.filter(|_| self.timing.is_some()) else {
@@ -3001,6 +3077,25 @@ impl Elab<'_> {
             },
             None => Stmt::Null,
         }
+    }
+
+    /// LRM 10.6: `assign` and `force` drive their target until `deassign` and
+    /// `release`, whatever else is assigned to it.
+    fn lower_proc_assign(&mut self, env: &mut Env, s: &SyntaxNode, span: Span) -> Stmt {
+        let name = ast::first_token(s).map(|t| t.text().to_string());
+        let message = format!(
+            "procedural '{}' is not followed, the value of its target is unknown",
+            name.unwrap_or_default()
+        );
+        self.diag(Code::Unfollowed, Some(span), message);
+        if self.timing.is_none() {
+            return Stmt::Null;
+        }
+        let mut stmt = self.lower_assign(env, s, span);
+        if let Stmt::Assign { rhs, .. } = &mut stmt {
+            rhs.kind = ExprKind::Opaque(vec![rhs.clone()]);
+        }
+        stmt
     }
 
     /// The targets of an assignment, the value they take, and whether it is

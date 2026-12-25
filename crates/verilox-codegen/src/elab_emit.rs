@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use verilox_diag::Diagnostic;
 use verilox_elab::internal::{
-    block_decls, elem_name, is_packed, items, name_dims, port_default, supply,
+    block_decls, elem_name, is_packed, items, name_dims, port_default, pull, supply,
 };
 use verilox_elab::{
     Base, Design, Direction, Instance, InstanceId, InstanceKind, Param, ParamValue, SignalKind, Ty,
@@ -352,6 +352,7 @@ fn push_text(p: &mut Printer, words: &str, parent: SyntaxKind) {
         };
         match w.as_str() {
             "(" => p.push(w, SyntaxKind::LParen, parent),
+            ")" => p.push(w, SyntaxKind::RParen, parent),
             "{" => p.push(w, SyntaxKind::LBrace, SyntaxKind::StructType),
             "}" => p.push(w, SyntaxKind::RBrace, SyntaxKind::StructType),
             _ => p.push(w, kind, parent),
@@ -597,8 +598,14 @@ fn body(
                         continue;
                     }
                 }
+                let pulled = pull(&node).filter(|_| value.is_none());
                 match net {
-                    true => sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign),
+                    true => {
+                        sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
+                        if pulled.is_some() {
+                            push_text(&mut sub, "( pull0 , pull1 )", SyntaxKind::Strength);
+                        }
+                    }
                     false => sub.push(
                         "initial",
                         SyntaxKind::KwInitial,
@@ -614,7 +621,7 @@ fn body(
                 if let Some(e) = value {
                     sub.expr(&e, 0);
                 } else {
-                    let level = supply(&node).unwrap_or_default();
+                    let level = supply(&node).or(pulled).unwrap_or_default();
                     let text = if level { "'1" } else { "'0" };
                     sub.push(text, SyntaxKind::UnbasedUnsized, SyntaxKind::LiteralExpr);
                 }

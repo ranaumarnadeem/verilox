@@ -504,6 +504,7 @@ syntax_kinds! {
         NamedArg,
         WildcardArg,
         GateInstantiation,
+        NetAlias,
         GateInstance,
         FunctionDecl,
         TaskDecl,

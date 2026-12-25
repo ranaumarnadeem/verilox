@@ -40,6 +40,12 @@ signals had before the process ran.
   with its clock, set and reset, for inputs of 0 and 1. The output of any
   other table, such as a toggle flip-flop, is unknown over its inputs.
 - `iff` after a clock edge is the register's enable.
+- `pullup`, `pulldown`, `tri0` and `tri1` give a constant to a net that has
+  no other driver.
+- These have an unknown value or condition, with `W-UNFOLLOWED`: a pull on a
+  net with other drivers, `force` and procedural `assign`, `iff` in a list of
+  events, and an event control or `wait` after the start of an `always`
+  block. `tran` gates and `alias` are followed one way.
 
 Registers are reported with their clock, asynchronous reset (a condition on
 a signal of the sensitivity list that loads a constant), synchronous reset,

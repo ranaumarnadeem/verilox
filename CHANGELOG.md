@@ -31,6 +31,8 @@ First release, as a Rust crate and a Python package.
   loop whose iterations are not known and a call that cannot be followed.
 - User-defined primitives as logic, latches and flip-flops, so that cell
   libraries show their registers and clocks.
+- A warning for what the dataflow does not follow, such as `force`, `tran`
+  gates and waits inside an `always` block. RTLIL reports it as an error.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with

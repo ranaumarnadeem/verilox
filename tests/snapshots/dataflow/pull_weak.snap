@@ -1,0 +1,79 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED"
+input_file: tests/fixtures/dataflow/pull_weak.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 15:18 pull on a net with other drivers is not followed, what the net is without them is unknown
+W-UNFOLLOWED 17:10 pull on a net with other drivers is not followed, what the net is without them is unknown
+W-UNFOLLOWED 19:12 pull on a net with other drivers is not followed, what the net is without them is unknown
+W-UNFOLLOWED 24:8 pull on a net with other drivers is not followed, what the net is without them is unknown
+N-UNUSED 26:8 'top.given' is driven but never read
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.shared, top.bits, top.zero, top.given, top.u_buffer.a
+top.en
+  comb input
+  read by top.shared, top.zero, top.given
+top.pad
+  comb assign @15:18 <- unknown(1'bz)
+  comb input
+top.high
+  comb assign @15:10 <- 1'b1
+top.low
+  comb assign @16:12 <- 1'b0
+top.shared
+  comb assign @17:10 <- unknown(1'bz)
+  comb assign @18:10 <- (top.en ? top.a : 1'bz)
+top.from_child
+  comb assign @19:12 <- unknown(1'bz)
+  comb connection @20:23 <- top.u_buffer.y
+top.bits
+  [0] comb assign @21:10 <- 1'b1
+  [1] comb assign @22:10 <- top.a
+top.undriven
+  comb assign @28:10 <- top.one
+top.driven
+  comb assign @29:10 <- top.zero
+top.one
+  comb assign @23:8 <- 1'b1
+  read by top.undriven
+top.zero
+  comb assign @24:8 <- unknown(1'bz)
+  comb assign @25:10 <- (top.en ? 1'bz : top.a)
+  read by top.driven
+top.given
+  comb assign @26:8 <- top.a
+  comb assign @27:10 <- (top.en ? top.a : 1'bz)
+top.u_buffer.a
+  comb connection @20:20 <- top.a
+  read by top.u_buffer.y
+top.u_buffer.y
+  comb assign @8:10 <- top.u_buffer.a
+  read by top.from_child
+-- constants --
+top.high = 1'b1
+top.low = 1'b0
+top.bits[0] = 1'b1
+top.one = 1'b1
+-- tristate --
+top.pad <- unknown(1'bz)
+top.shared <- unknown(1'bz)
+top.shared <- (top.en ? top.a : 1'bz)
+top.from_child <- unknown(1'bz)
+top.zero <- unknown(1'bz)
+top.zero <- (top.en ? 1'bz : top.a)
+top.given <- (top.en ? top.a : 1'bz)
+-- cones --
+fan-out of top.a: top.shared, top.from_child, top.bits, top.driven
+fan-out of top.en: top.shared, top.driven
+fan-in of top.pad: (none)
+fan-in of top.high: (none)
+fan-in of top.low: (none)
+fan-in of top.shared: top.a, top.en
+fan-in of top.from_child: top.a
+fan-in of top.bits: top.a
+fan-in of top.undriven: (none)
+fan-in of top.driven: top.a, top.en

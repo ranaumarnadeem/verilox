@@ -5,6 +5,7 @@ use std::rc::Rc;
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::Code;
 use verilox_hir::internal as ast;
+use verilox_span::Span;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::elab::{Conn, DeclFrom, Elab};
@@ -357,6 +358,11 @@ impl Elab<'_> {
                 let mut e = env.clone();
                 for c in node.children() {
                     self.stmt(&mut e, &c);
+                }
+            }
+            SyntaxKind::NetAlias => {
+                for x in ast::exprs(node) {
+                    self.connection_expr(env, &x);
                 }
             }
             SyntaxKind::GateInstantiation | SyntaxKind::HierInstance => {
@@ -1067,6 +1073,79 @@ impl Elab<'_> {
         for (span, name) in found {
             let message = format!("variable '{name}' has a continuous driver and another driver");
             self.diag(Code::VarDrivers, Some(span), message);
+        }
+    }
+
+    /// LRM 28.10: a `pullup` or `pulldown` gives way to any other driver, so
+    /// it is a constant only on a net that has none.
+    pub(crate) fn weak_pulls(&mut self, id: InstanceId) {
+        let here = |p: &(InstanceId, Span)| p.0 == id;
+        if !self.pulls.iter().any(here) {
+            return;
+        }
+        let pulls: Vec<Span> = self.pulls.iter().filter(|p| here(p)).map(|p| p.1).collect();
+        self.pulls.retain(|p| !here(p));
+        let inst = &self.instances[id];
+        let width = |s: SignalId| {
+            self.instances[s.instance()]
+                .signals
+                .get(s.index())
+                .map_or(0, |x| x.ty.width())
+        };
+        // (source, signal, low bit, high bit)
+        let mut driven: Vec<(usize, SignalId, u32, u32)> = Vec::new();
+        let mut add = |k: usize, e: &Expr| {
+            for part in concat_parts(e) {
+                driven
+                    .extend(written(part, &width).map(|(s, l, w)| (k, s, l, l.saturating_add(w))));
+            }
+        };
+        for (k, p) in inst.processes.iter().enumerate() {
+            let mut out = Vec::new();
+            targets(&p.body, &mut out);
+            out.into_iter().for_each(|(e, _)| add(k, e));
+        }
+        for &c in &inst.children {
+            let child = &self.instances[c];
+            for conn in &child.connections {
+                let input = child
+                    .port(&conn.port)
+                    .is_some_and(|p| p.direction == Direction::In)
+                    && child.kind != InstanceKind::Blackbox;
+                if let Some(e) = conn.expr.as_ref().filter(|_| !input) {
+                    add(usize::MAX, e);
+                }
+            }
+        }
+        let outside = |s: SignalId| {
+            let name = inst.signals.get(s.index()).map(|x| &x.name);
+            name.and_then(|n| inst.port(n))
+                .is_some_and(|p| matches!(p.direction, Direction::In | Direction::InOut))
+        };
+        let weak: Vec<usize> = (0..inst.processes.len())
+            .filter(|&k| pulls.contains(&inst.processes[k].span))
+            .filter(|&k| {
+                driven.iter().filter(|d| d.0 == k).any(|own| {
+                    let clash = |d: &(usize, SignalId, u32, u32)| {
+                        d.0 != k && d.1 == own.1 && d.2 < own.3 && own.2 < d.3
+                    };
+                    outside(own.1) || driven.iter().any(clash)
+                })
+            })
+            .collect();
+        for k in weak {
+            let p = &mut self.instances[id].processes[k];
+            let span = p.span;
+            if let Stmt::Assign { rhs, .. } = &mut p.body {
+                let off = ExprKind::Const(LogicVec::fill(rhs.width, Bit::Z));
+                rhs.kind = ExprKind::Opaque(vec![Expr {
+                    kind: off,
+                    ..rhs.clone()
+                }]);
+            }
+            let message = "pull on a net with other drivers is not followed, \
+                           what the net is without them is unknown";
+            self.diag(Code::Unfollowed, Some(span), message);
         }
     }
 

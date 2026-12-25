@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output keeps the pull of tri0 and tri1 nets as an assignment that gives way to other drivers, and alias and event as written"
+input_file: tests/fixtures/codegen/emit_pulled_net.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 8:8 pull on a net with other drivers is not followed, what the net is without them is unknown
+W-UNFOLLOWED 14:3 'alias' connects both ways, only the way to the net on the left is followed
+W-UNFOLLOWED 16:24 event trigger is not followed, when what waits for the event runs is unknown
+== output ==
+module top (input logic a, input logic en, output wire logic y, output wire logic [1:0] z, output wire logic [1:0] joined);
+  wire logic one;
+  wire logic [1:0] zero;
+  wire logic [1:0] bits;
+  event done;
+  assign (pull0, pull1) one = '1;
+  assign (pull0, pull1) zero = '0;
+  bufif1 (one, a, en);
+  assign y = one;
+  assign z = zero;
+  assign bits = {a, en};
+  alias joined = bits;
+  always @(posedge en) -> done;
+endmodule

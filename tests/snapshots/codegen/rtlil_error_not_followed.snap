@@ -1,0 +1,93 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "rtlil reports what the design does not follow: iff in a list of events, force, a wait in an always block, a pull on a driven net, tran, alias and a toggling primitive"
+input_file: tests/fixtures/codegen/rtlil_error_not_followed.sv
+---
+== diagnostics ==
+E-RTLIL-UNSUPPORTED 24:31 this expression has no rtlil form
+W-UNFOLLOWED 24:31 'iff' in a list of events is not followed, when the block runs is unknown
+E-RTLIL-UNSUPPORTED 25:28 this expression has no rtlil form
+N-NONSYNTH 25:28 wait statement is kept but ignored by analysis
+W-UNFOLLOWED 25:28 wait inside an always block is not followed, when what comes after it runs is unknown
+W-UNFOLLOWED 27:25 procedural 'force' is not followed, the value of its target is unknown
+E-RTLIL-UNSUPPORTED 27:43 this expression has no rtlil form
+E-RTLIL-UNSUPPORTED 28:10 this expression has no rtlil form
+W-UNFOLLOWED 28:10 pull on a net with other drivers is not followed, what the net is without them is unknown
+E-RTLIL-UNSUPPORTED 29:8 this expression has no rtlil form
+W-UNFOLLOWED 29:8 'tran' connects both ways, only the way to its first terminal is followed
+W-UNFOLLOWED 30:3 'alias' connects both ways, only the way to the net on the left is followed
+E-RTLIL-UNSUPPORTED 30:9 this expression has no rtlil form
+E-RTLIL-UNSUPPORTED 31:14 this expression has no rtlil form
+W-UNFOLLOWED 31:14 the table of primitive 'udp_toggle' is not followed, its output has an unknown value
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \rst
+  wire input 3 \d
+  wire inout 4 \pad
+  wire inout 5 \near
+  wire output 6 \alias_y
+  wire output 7 \t
+  wire output 8 \listed
+  wire output 9 \waited
+  wire output 10 \q
+  wire $1\listed
+  wire $mux$2_Y
+  wire $0\listed
+  wire $4\waited
+  wire $0\waited
+  wire \u_child.q
+  wire $0\u_child.q
+  cell $mux $mux$2
+    parameter \WIDTH 1
+    connect \A \d
+    connect \B 1'0
+    connect \S \rst
+    connect \Y $mux$2_Y
+  end
+  cell \child \u_child
+    connect \d \d
+    connect \q \q
+    connect \q \u_child.q
+  end
+  process $proc$3
+    assign $1\listed \listed
+    assign $0\listed $1\listed
+    switch 1'x
+      case 1'1
+        assign $1\listed $mux$2_Y
+      case 
+    end
+    sync posedge \clk
+      update \listed $0\listed
+    sync posedge \rst
+      update \listed $0\listed
+  end
+  process $proc$5
+    assign $4\waited \waited
+    assign $0\waited $4\waited
+    switch 1'x
+      case 1'1
+        assign $4\waited \d
+      case 
+    end
+    sync posedge \clk
+      update \waited $0\waited
+  end
+  process $proc$6
+    assign $0\u_child.q 1'x
+    sync posedge \rst
+      update \u_child.q $0\u_child.q
+  end
+  connect \pad 1'x
+  connect \near 1'x
+  connect \alias_y 1'x
+  connect \t 1'x
+end
+module \child
+  wire input 1 \d
+  wire output 2 \q
+  connect \q \d
+end

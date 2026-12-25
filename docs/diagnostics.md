@@ -1226,38 +1226,57 @@ N-UNCONNECTED 12:8 input 'en' of 'u_missing' is unconnected
 
 Same bits driven by more than one driver, warning.
 
-Example, `tests/fixtures/dataflow/multiple_drivers.sv`:
+Example, `tests/fixtures/dataflow/force_release.sv`:
 
 ```systemverilog
-module top (input logic a, b, output wire y);
-  assign y = a;
-  assign y = b;
+module cell_ff (input logic clk, d, output logic q);
+  always_ff @(posedge clk) q <= d;
+endmodule
+
+module top (input logic clk, d, test, output logic q, r);
+  cell_ff u_ff (.*);
+  always @(test)
+    if (test) force u_ff.q = 1'b0;
+    else release u_ff.q;
+  always @(test, d)
+    if (test) assign r = d;
+    else deassign r;
 endmodule
 ```
 
 Reports:
 
 ```text
-W-MULTI-DRIVER 9:10 'top.y' has more than one driver
+W-MULTI-DRIVER 10:3 'top.u_ff.q' has more than one driver
 ```
 
 ## `W-LATCH-INFERRED`
 
 Latch inferred from incomplete assignment, warning.
 
-Example, `tests/fixtures/dataflow/latch_inferred.sv`:
+Example, `tests/fixtures/dataflow/force_release.sv`:
 
 ```systemverilog
-module top (input logic en, d, output logic q);
-  always_comb
-    if (en) q = d;
+module cell_ff (input logic clk, d, output logic q);
+  always_ff @(posedge clk) q <= d;
+endmodule
+
+module top (input logic clk, d, test, output logic q, r);
+  cell_ff u_ff (.*);
+  always @(test)
+    if (test) force u_ff.q = 1'b0;
+    else release u_ff.q;
+  always @(test, d)
+    if (test) assign r = d;
+    else deassign r;
 endmodule
 ```
 
 Reports:
 
 ```text
-W-LATCH-INFERRED 8:3 latch inferred for 'top.q'
+W-LATCH-INFERRED 15:3 latch inferred for 'top.u_ff.q'
+W-LATCH-INFERRED 18:3 latch inferred for 'top.r'
 ```
 
 ## `W-COMB-LOOP`

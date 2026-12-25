@@ -1,0 +1,50 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "alias of two and three nets, with selects and concatenations"
+input_file: tests/fixtures/parse/net_alias.sv
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(inout wire [7:0] a, b, inout wire [3:0] hi, lo)`
+      AnsiPort `inout wire [7:0] a`
+        DataType `[7:0]`
+          PackedDim `[7:0]`
+            LiteralExpr `7`
+            LiteralExpr `0`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `inout wire [3:0] hi`
+        DataType `[3:0]`
+          PackedDim `[3:0]`
+            LiteralExpr `3`
+            LiteralExpr `0`
+        Name `hi`
+      AnsiPort `lo`
+        Name `lo`
+    NetDecl `wire [7:0] c;`
+      DataType `[7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `c`
+        Name `c`
+    NetAlias `alias a = b;`
+      NameExpr `a`
+      NameExpr `b`
+    NetAlias `alias {hi, lo} = c = b;`
+      ConcatExpr `{hi, lo}`
+        NameExpr `hi`
+        NameExpr `lo`
+      NameExpr `c`
+      NameExpr `b`
+    NetAlias `alias a[3:0] = lo;`
+      SelectExpr `a[3:0]`
+        NameExpr `a`
+        LiteralExpr `3`
+        LiteralExpr `0`
+      NameExpr `lo`

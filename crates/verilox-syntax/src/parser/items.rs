@@ -195,6 +195,7 @@ pub(crate) fn module_item(p: &mut Parser) {
         KwImport => import_decl(p),
         KwExport => export_decl(p),
         KwAssign => continuous_assign(p),
+        KwAlias => net_alias(p),
         KwAlways | KwAlwaysComb | KwAlwaysFf | KwAlwaysLatch => {
             let m = p.start();
             p.bump();
@@ -736,6 +737,21 @@ fn continuous_assign(p: &mut Parser) {
     }
     p.expect(Semi);
     m.complete(p, ContinuousAssign);
+}
+
+/// LRM 10.11: `alias a = b = c;`.
+fn net_alias(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    expect_expr(p);
+    if p.expect(Eq) {
+        expect_expr(p);
+    }
+    while p.eat(Eq) {
+        expect_expr(p);
+    }
+    p.expect(Semi);
+    m.complete(p, NetAlias);
 }
 
 pub(crate) fn param_value_assign(p: &mut Parser) {

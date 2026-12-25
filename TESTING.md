@@ -130,7 +130,9 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 9.6 | Process execution control | 1 |
 | 10.3 | Continuous assignments | 1 |
 | 10.4 | Procedural assignments | 1 |
+| 10.6 | Procedural continuous assignments | 3 |
 | 10.9 | Assignment patterns | 1 |
+| 10.11 | Net aliasing | 1 |
 | 11.3 | Operators and precedence | 1 |
 | 11.4 | Operator descriptions | 1 |
 | 11.5 | Operands and selects | 1 |
@@ -172,6 +174,8 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 27.4 | Loop generate constructs | 1 |
 | 27.5 | Conditional generate constructs | 1 |
 | 28.3 | Gate and switch declarations | 1 |
+| 28.8 | Bidirectional pass switches | 3 |
+| 28.10 | pullup and pulldown sources | 3 |
 | 29 | User-defined primitives | 1 |
 | 30 | Specify blocks | 1 |
 | VLX-CLI | Command-line defines and options | 1 |
@@ -388,6 +392,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-138 | `parse/tagged_union_expr` | 7.3.2, 11.9 | 1 | tagged union types; tagged expressions without a value, with a value, a pattern and a nested tagged value |
 | PA-139 | `parse/pattern_matching` | 12.6.1, 12.6.2, 12.6.3 | 1 | patterns in case matches items with &&& guards, if conditions and conditional operators |
 | PA-140 | `parse/error_resetall_in_module` | 22.3 | 1 | `resetall inside a module is an error, before and between modules it is not; E-RESETALL |
+| PA-141 | `parse/net_alias` | 10.11 | 1 | alias of two and three nets, with selects and concatenations |
 
 ### 8.4 Elaboration
 
@@ -610,6 +615,9 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-104 | `dataflow/udp_not_followed` | VLX-DATAFLOW, 29.6 | 3 | a table that is neither logic, a latch nor a register with a known next value: the output is unknown and reads the inputs; W-UNFOLLOWED |
 | DF-105 | `dataflow/clock_iff` | VLX-DATAFLOW, 9.4.2, 9.4.2.3 | 3 | the condition after iff enables the register, and an event control that starts the block of an always is its clock |
 | DF-106 | `dataflow/event_not_followed` | VLX-DATAFLOW, 9.4.2.3, 9.4.3, 15.5.1 | 3 | iff in a list of events, a second event control or a wait in an always block, and an event trigger give an unknown condition or value; W-UNFOLLOWED |
+| DF-107 | `dataflow/pull_weak` | VLX-DATAFLOW, 28.10, 6.6.5 | 3 | pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED |
+| DF-108 | `dataflow/net_two_way` | VLX-DATAFLOW, 28.8, 10.11, 6.6.4 | 3 | tran gates and alias connect both ways and are followed one way, a trireg net keeps a charge that is not followed; W-UNFOLLOWED |
+| DF-109 | `dataflow/force_release` | VLX-DATAFLOW, 10.6.1, 10.6.2 | 3 | procedural assign and force give an unknown value, also to a signal of another instance; W-UNFOLLOWED for them, deassign and release |
 
 ### 8.6 Codegen
 
@@ -687,4 +695,6 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-70 | `codegen/emit_tagged_union` | VLX-EMIT, 7.3.2, 11.9, 6.20.3 | 3 | elaborated output writes out a tagged union that has no name in reach, with its void member |
 | CG-71 | `codegen/rtlil_udp` | VLX-RTLIL, 29.4, 29.5, 29.6 | 3 | rtlil of primitives: logic as cells, a register with an asynchronous reset and a latch as processes, one instance per bit of an array |
 | CG-72 | `codegen/emit_udp` | VLX-EMIT, 29.3, 29.7, 29.8 | 3 | elaborated output has the primitives that the design uses, with their delays and initial values, and not the others |
+| CG-73 | `codegen/emit_pulled_net` | VLX-EMIT, 6.6.5, 10.3.4, 10.11, 15.5.1 | 3 | elaborated output keeps the pull of tri0 and tri1 nets as an assignment that gives way to other drivers, and alias and event as written |
+| CG-75 | `codegen/rtlil_error_not_followed` | VLX-RTLIL, 9.4.2.3, 9.4.3, 10.6.2, 10.11, 28.8, 28.10, 29.6 | 3 | rtlil reports what the design does not follow: iff in a list of events, force, a wait in an always block, a pull on a driven net, tran, alias and a toggling primitive |
 | CG-76 | `codegen/rtlil_clock_iff` | VLX-RTLIL, 9.4.2.3 | 3 | rtlil of a clock with iff loads the register only when the condition holds; an event control inside the block is a clock |

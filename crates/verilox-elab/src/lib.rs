@@ -522,7 +522,7 @@ pub mod internal {
 
     use crate::{Design, InstanceId, Options};
 
-    pub use crate::lower::supply;
+    pub use crate::lower::{pull, supply};
     pub use crate::range::Range;
     pub use crate::Item;
 

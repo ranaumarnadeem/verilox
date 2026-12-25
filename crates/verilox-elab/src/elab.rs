@@ -16,7 +16,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::eval::{literal_too_wide, literal_value, ConstCall, Reads};
 use crate::ir::SignalId;
-use crate::lower::{flatten, supply};
+use crate::lower::{flatten, pull, supply};
 use crate::scope::{Env, Frame, FrameId, Modport, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::unroll::UNROLL_NODES;
@@ -27,6 +27,14 @@ use crate::{
 use modules::{Interface, Module, Open};
 use share::{Context, Copied, Finished};
 
+/// Net types that give an undriven port a value.
+const PULLED_PORT: &[SyntaxKind] = &[
+    SyntaxKind::KwTri0,
+    SyntaxKind::KwTri1,
+    SyntaxKind::KwTrireg,
+    SyntaxKind::KwSupply0,
+    SyntaxKind::KwSupply1,
+];
 const MAX_DEPTH: usize = 256;
 const MAX_ITERATIONS: usize = 1 << 16;
 const MAX_INSTANCES: usize = 1 << 20;
@@ -188,6 +196,8 @@ pub(crate) struct Elab<'a> {
     /// The statement whose event control starts the `always` block being
     /// lowered, or its first statement.
     pub(crate) timing: Option<SyntaxNode>,
+    /// Instance and position of each `pullup` and `pulldown`.
+    pub(crate) pulls: Vec<(InstanceId, Span)>,
     pub(crate) primitives: HashMap<SyntaxNode, Rc<crate::udp::Primitive>>,
     instance_limit_reported: bool,
     fallback: Option<Span>,
@@ -268,6 +278,7 @@ impl<'a> Elab<'a> {
             loop_blocks: 0,
             runaway_loops: HashSet::new(),
             timing: None,
+            pulls: Vec::new(),
             primitives: HashMap::new(),
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
@@ -779,7 +790,8 @@ impl<'a> Elab<'a> {
                 | SyntaxKind::AlwaysConstruct
                 | SyntaxKind::InitialConstruct
                 | SyntaxKind::FinalConstruct
-                | SyntaxKind::GateInstantiation => self.record(env, item, true),
+                | SyntaxKind::GateInstantiation
+                | SyntaxKind::NetAlias => self.record(env, item, true),
                 SyntaxKind::Instantiation => self.instantiation(env, item),
                 SyntaxKind::ModportDecl => self.modport(env, item),
                 SyntaxKind::LoopGenerate => {
@@ -1232,6 +1244,7 @@ impl<'a> Elab<'a> {
             Some(d) => self.resolve_type(env, d),
             None => Ty::logic(1, false),
         };
+        self.net_strength(node, &[SyntaxKind::KwTrireg]);
         for d in ast::children(node, SyntaxKind::Declarator) {
             let Some(name) = ast::name_of(&d) else {
                 continue;
@@ -1240,13 +1253,27 @@ impl<'a> Elab<'a> {
             let span = self.lib.span(&d);
             self.declare_signal(env, &name, SignalKind::Net, t, span, DeclFrom::Net);
             self.note_wired(env, &name, wired_of(node));
-            if !ast::exprs(&d).is_empty() || supply(&d).is_some() {
+            if !ast::exprs(&d).is_empty() || supply(&d).or_else(|| pull(&d)).is_some() {
                 self.record(env, &d, true);
             }
         }
     }
 
+    /// Reports a declaration whose net type, one of `kinds`, gives the net a
+    /// value while nothing drives it.
+    fn net_strength(&mut self, node: &SyntaxNode, kinds: &[SyntaxKind]) {
+        let Some(t) = kinds.iter().find_map(|k| ast::token(node, *k)) else {
+            return;
+        };
+        let message = format!(
+            "'{}' is not followed, the value while nothing drives it is unknown",
+            t.text()
+        );
+        self.diag(Code::Unfollowed, self.lib.span(node), message);
+    }
+
     fn port_decl(&mut self, env: &Env, node: &SyntaxNode) {
+        self.net_strength(node, PULLED_PORT);
         let dir = direction_of(node).unwrap_or(Direction::InOut);
         let net = has_net_type(node);
         let var = ast::has_token(node, SyntaxKind::KwVar);
@@ -1386,6 +1413,7 @@ impl<'a> Elab<'a> {
         let mut prev: Option<(Direction, SignalKind, Ty)> = None;
         let mut last_wired = None;
         for p in ast::children(list, SyntaxKind::AnsiPort) {
+            self.net_strength(&p, PULLED_PORT);
             let Some(name) = ast::name_of(&p) else {
                 continue;
             };
