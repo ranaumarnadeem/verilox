@@ -8,11 +8,26 @@ use std::path::PathBuf;
 
 use verilox_elab::Direction;
 use verilox_hir::internal as ast;
-use verilox_hir::{DefKind, Definition};
+use verilox_hir::{DefKind, Definition, Library};
 use verilox_span::{FileId, SourceDb, Span};
 use verilox_syntax::{KeywordVersion, Options, ParseOptions, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::Compiled;
+
+/// A design's sources with their syntax trees open.
+struct Opened<'a> {
+    db: &'a SourceDb,
+    library: Library,
+}
+
+impl Opened<'_> {
+    fn new(c: &Compiled) -> Opened<'_> {
+        Opened {
+            db: &c.db,
+            library: c.library(),
+        }
+    }
+}
 
 /// Why a [`Rewriter`] refused an edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,6 +182,7 @@ impl Rewriter {
         old: &str,
         new: &str,
     ) -> Result<(), RewriteError> {
+        let c = &Opened::new(c);
         let def = find_module(c, module)?;
         check_name(new)?;
         let names = declared(&def.node);
@@ -212,6 +228,7 @@ impl Rewriter {
         ty: &str,
         name: &str,
     ) -> Result<(), RewriteError> {
+        let c = &Opened::new(c);
         let def = find_module(c, module)?;
         check_name(name)?;
         let dir = match direction {
@@ -258,6 +275,7 @@ impl Rewriter {
         module: &str,
         name: &str,
     ) -> Result<(), RewriteError> {
+        let c = &Opened::new(c);
         let def = find_module(c, module)?;
         let m = &def.node;
         let mut edits = Vec::new();
@@ -329,6 +347,7 @@ impl Rewriter {
     /// Inserts `text`, one or more module items, before the end keyword of
     /// `module`, each line indented like the module's last item.
     pub fn insert(&mut self, c: &Compiled, module: &str, text: &str) -> Result<(), RewriteError> {
+        let c = &Opened::new(c);
         let def = find_module(c, module)?;
         let m = &def.node;
         if !text.contains('`')
@@ -385,6 +404,7 @@ impl Rewriter {
     /// in the order the files were loaded. Added lines end like the file's
     /// first line.
     pub fn finish(mut self, c: &Compiled) -> Result<Vec<(PathBuf, String)>, RewriteError> {
+        let c = &Opened::new(c);
         let ports = std::mem::take(&mut self.ports);
         let mut modules: Vec<&str> = Vec::new();
         for p in &ports {
@@ -403,7 +423,7 @@ impl Rewriter {
         let mut out = Vec::new();
         for mut edits in by_file.into_values() {
             let file = edits[0].file;
-            let path = path_of(&c.db, file);
+            let path = path_of(c.db, file);
             edits.sort_by_key(|e| (e.start, e.end));
             edits.dedup();
             if edits.windows(2).any(|w| w[1].start < w[0].end) {
@@ -431,7 +451,7 @@ impl Rewriter {
 
     fn port_edits(
         &mut self,
-        c: &Compiled,
+        c: &Opened,
         module: &str,
         new: &[&NewPort],
     ) -> Result<(), RewriteError> {
@@ -516,7 +536,7 @@ impl Rewriter {
     /// line with the indentation of the existing entries.
     fn append(
         &mut self,
-        c: &Compiled,
+        c: &Opened,
         list: &SyntaxNode,
         items: &[SyntaxNode],
         texts: &[&str],
@@ -595,7 +615,7 @@ impl Rewriter {
 }
 
 struct Renamer<'a> {
-    c: &'a Compiled,
+    c: &'a Opened<'a>,
     module: &'a str,
     old: &'a str,
     new: &'a str,
@@ -862,7 +882,7 @@ struct Scopes {
 }
 
 impl Scopes {
-    fn new(c: &Compiled) -> Scopes {
+    fn new(c: &Opened) -> Scopes {
         let mut instances: HashMap<String, HashMap<String, String>> = HashMap::new();
         let mut labels: HashMap<String, HashSet<String>> = HashMap::new();
         for d in &c.library.definitions {
@@ -898,7 +918,7 @@ impl Scopes {
     /// Whether `path`, written in module `from`, names the own scope of
     /// module `target`: its last step is an instance of `target`, or the
     /// path is `target`'s name.
-    fn leads_to(&self, c: &Compiled, from: &str, path: &[String], target: &str) -> bool {
+    fn leads_to(&self, c: &Opened, from: &str, path: &[String], target: &str) -> bool {
         let mut cur = from.to_string();
         let mut into_module = false;
         for (i, s) in path.iter().enumerate() {
@@ -943,7 +963,7 @@ fn unsupported(what: &str) -> RewriteError {
     RewriteError::Unsupported(what.into())
 }
 
-fn find_module<'c>(c: &'c Compiled, name: &str) -> Result<&'c Definition, RewriteError> {
+fn find_module<'c>(c: &'c Opened, name: &str) -> Result<&'c Definition, RewriteError> {
     match c.library.find(name) {
         Some(d) if matches!(d.kind, DefKind::Module | DefKind::Interface) => Ok(d),
         _ => Err(RewriteError::UnknownModule(name.into())),
@@ -1060,7 +1080,7 @@ fn is_param(m: &SyntaxNode, name: &str) -> bool {
 }
 
 /// Every instantiation of `module`, with the definition that contains it.
-fn instances_of<'c>(c: &'c Compiled, module: &str) -> Vec<(&'c Definition, SyntaxNode)> {
+fn instances_of<'c>(c: &'c Opened, module: &str) -> Vec<(&'c Definition, SyntaxNode)> {
     let mut out = Vec::new();
     for d in &c.library.definitions {
         for inst in d
@@ -1131,7 +1151,7 @@ fn last_significant(node: &SyntaxNode) -> Option<SyntaxToken> {
 
 /// Where a node starts in a source file, when its first token is source
 /// text.
-fn source_start(c: &Compiled, node: &SyntaxNode) -> Option<Span> {
+fn source_start(c: &Opened, node: &SyntaxNode) -> Option<Span> {
     let tok = first_significant(node)?;
     if c.library.token_expansion(&tok).is_some() {
         return None;
@@ -1141,7 +1161,7 @@ fn source_start(c: &Compiled, node: &SyntaxNode) -> Option<Span> {
 
 /// Span of a token whose text can be replaced: source text, or a macro
 /// argument written at the macro's usage.
-fn editable(c: &Compiled, tok: &SyntaxToken) -> Result<Span, RewriteError> {
+fn editable(c: &Opened, tok: &SyntaxToken) -> Result<Span, RewriteError> {
     let span = c
         .library
         .token_span(tok)
@@ -1160,7 +1180,7 @@ fn editable(c: &Compiled, tok: &SyntaxToken) -> Result<Span, RewriteError> {
 }
 
 /// Span of a token of plain source text, outside macros and directives.
-fn plain(c: &Compiled, tok: &SyntaxToken) -> Result<Span, RewriteError> {
+fn plain(c: &Opened, tok: &SyntaxToken) -> Result<Span, RewriteError> {
     if let Some(e) = c.library.token_expansion(tok) {
         return Err(RewriteError::InMacro(e.name.clone()));
     }
@@ -1186,7 +1206,7 @@ fn plain(c: &Compiled, tok: &SyntaxToken) -> Result<Span, RewriteError> {
 
 /// The source text from the start of `first` to the end of `last`, which
 /// must be contiguous text of one file.
-fn range(c: &Compiled, first: &SyntaxToken, last: &SyntaxToken) -> Result<Edit, RewriteError> {
+fn range(c: &Opened, first: &SyntaxToken, last: &SyntaxToken) -> Result<Edit, RewriteError> {
     let mut tok = first.clone();
     let span = plain(c, &tok)?;
     let mut end = span.end;
@@ -1211,7 +1231,7 @@ fn range(c: &Compiled, first: &SyntaxToken, last: &SyntaxToken) -> Result<Edit, 
 /// Removes `items[i]` with one separating comma. An item on lines of its
 /// own goes with those lines, its comment included; comments on other
 /// lines stay.
-fn remove_item(c: &Compiled, items: &[SyntaxNode], i: usize) -> Result<Vec<Edit>, RewriteError> {
+fn remove_item(c: &Opened, items: &[SyntaxNode], i: usize) -> Result<Vec<Edit>, RewriteError> {
     let empty = || unsupported("an empty list item");
     let item = &items[i];
     let first = first_significant(item).ok_or_else(empty)?;
@@ -1274,11 +1294,7 @@ fn significant_after(tok: &SyntaxToken) -> Option<SyntaxToken> {
 /// Removes an ANSI port. A following port that inherits its direction and
 /// type keeps them: from `input logic a, b` removing `a` leaves `input
 /// logic b`.
-fn remove_ansi_port(
-    c: &Compiled,
-    ports: &[SyntaxNode],
-    i: usize,
-) -> Result<Vec<Edit>, RewriteError> {
+fn remove_ansi_port(c: &Opened, ports: &[SyntaxNode], i: usize) -> Result<Vec<Edit>, RewriteError> {
     let port = &ports[i];
     let explicit = |p: &SyntaxNode| {
         ast::child(p, SyntaxKind::DataType).is_some()
@@ -1300,7 +1316,7 @@ fn remove_ansi_port(
 
 /// Removes a declaration with the rest of its lines when nothing else is
 /// on them.
-fn remove_lines(c: &Compiled, decl: &SyntaxNode) -> Result<Edit, RewriteError> {
+fn remove_lines(c: &Opened, decl: &SyntaxNode) -> Result<Edit, RewriteError> {
     let empty = || unsupported("an empty declaration");
     let first = first_significant(decl).ok_or_else(empty)?;
     let last = last_significant(decl).ok_or_else(empty)?;

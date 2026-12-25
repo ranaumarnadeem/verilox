@@ -23,6 +23,13 @@ pub use preprocess::{
 pub mod internal {
     pub use crate::lexer::{lex, Lexed, Lexer, Token};
     pub use crate::preprocess::{PpToken, Role};
+    pub use rowan::GreenNode;
+
+    /// The tree without its node handles, which unlike them may cross
+    /// threads.
+    pub fn green(parse: &crate::Parse) -> &GreenNode {
+        parse.green()
+    }
 
     /// A node found again by kind and range in the tree it came from, which
     /// unlike the node may cross threads.

@@ -434,7 +434,7 @@ impl Design {
     /// The sources as normalized Verilog.
     fn emit(&self) -> String {
         self.c
-            .library
+            .library()
             .units
             .iter()
             .filter(|u| !u.library)
@@ -445,7 +445,7 @@ impl Design {
     /// The elaborated design in Verilog: one module per parameter set with
     /// generate blocks flattened.
     fn emit_elaborated(&self) -> Verilog {
-        let out = verilox::codegen::emit_elaborated(&self.c.design, &self.c.library);
+        let out = verilox::codegen::emit_elaborated(&self.c.design, &self.c.library());
         let diagnostics = out.diagnostics.iter();
         Verilog {
             diagnostics: diagnostics.map(|d| diagnostic(&self.c.db, d)).collect(),

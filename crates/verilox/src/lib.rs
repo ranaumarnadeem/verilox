@@ -77,15 +77,21 @@ impl Default for Sources {
 pub struct Compiled {
     /// The source files and their text.
     pub db: SourceDb,
-    /// Definitions and syntax trees of every file.
-    pub library: hir::Library,
     /// The elaborated design.
     pub design: elab::Design,
     /// Diagnostics of every stage, in stage order.
     pub diagnostics: Vec<Diagnostic>,
+    index: hir::internal::Index,
 }
 
 impl Compiled {
+    /// Definitions and syntax trees of every file. Syntax nodes cannot
+    /// leave the thread that made them, so each call opens the trees again:
+    /// keep the result while you need it.
+    pub fn library(&self) -> hir::Library {
+        self.index.library()
+    }
+
     /// Whether any diagnostic is an error.
     pub fn has_errors(&self) -> bool {
         diag::has_errors(&self.diagnostics)
@@ -125,33 +131,10 @@ impl std::error::Error for CompileError {}
 /// Preprocesses, parses and elaborates `sources`. Errors in the design are
 /// diagnostics; only unreadable files are an `Err`.
 pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
-    let (db, files, pps, trees, design) = on_large_stack(|| front_end(sources))?;
-    let library = hir::internal::library(&inputs(&files, &pps, &trees));
-    let mut diagnostics: Vec<Diagnostic> = pps
-        .iter()
-        .flat_map(|p| p.diagnostics.iter().cloned())
-        .collect();
-    diagnostics.extend(trees.iter().flat_map(|t| t.diagnostics.iter().cloned()));
-    diagnostics.extend(design.diagnostics.iter().cloned());
-    Ok(Compiled {
-        db,
-        library,
-        design,
-        diagnostics,
-    })
+    on_large_stack(|| front_end(sources))
 }
 
-type FrontEnd = (
-    SourceDb,
-    Vec<(FileId, bool)>,
-    Vec<syntax::Preprocessed>,
-    Vec<syntax::Parse>,
-    elab::Design,
-);
-
-/// Everything from reading the files to elaboration. The syntax trees it
-/// builds stay on its thread, so the caller builds its own library.
-fn front_end(sources: &Sources) -> Result<FrontEnd, CompileError> {
+fn front_end(sources: &Sources) -> Result<Compiled, CompileError> {
     let mut db = SourceDb::new();
     let mut files = Vec::new();
     for (path, library) in sources
@@ -178,7 +161,7 @@ fn front_end(sources: &Sources) -> Result<FrontEnd, CompileError> {
         .iter()
         .map(|pp| syntax::parse(&db, pp, &parse_options))
         .collect();
-    let library = hir::internal::library(&inputs(&files, &pps, &trees));
+    let index = hir::internal::Index::new(&inputs(&files, &pps, &trees));
     let mut elab_options = elab::Options::default();
     elab_options.tops.clone_from(&sources.tops);
     elab_options.blackbox_unknown = sources.blackbox_unknown;
@@ -188,8 +171,17 @@ fn front_end(sources: &Sources) -> Result<FrontEnd, CompileError> {
             elab_options.files.insert(id, path.to_path_buf());
         }
     }
-    let design = elab::elaborate(&library, &elab_options);
-    Ok((db, files, pps, trees, design))
+    let design = elab::elaborate(&index.library(), &elab_options);
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    diagnostics.extend(pps.into_iter().flat_map(|p| p.diagnostics));
+    diagnostics.extend(trees.into_iter().flat_map(|t| t.diagnostics));
+    diagnostics.extend(design.diagnostics.iter().cloned());
+    Ok(Compiled {
+        db,
+        design,
+        diagnostics,
+        index,
+    })
 }
 
 fn inputs<'a>(

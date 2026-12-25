@@ -11,6 +11,7 @@ use verilox::{analysis, codegen, diag, elab, hir, syntax, value};
 fn entry_points_keep_their_signatures() {
     let _: fn(&verilox::Sources) -> Result<verilox::Compiled, verilox::CompileError> =
         verilox::compile;
+    let _: fn(&verilox::Compiled) -> hir::Library = verilox::Compiled::library;
     let _: fn(&mut SourceDb, FileId, &syntax::Options) -> syntax::Preprocessed = syntax::preprocess;
     let _: fn(&SourceDb, &syntax::Preprocessed, &syntax::ParseOptions) -> syntax::Parse =
         syntax::parse;
@@ -42,6 +43,7 @@ fn send_sync<T: Send + Sync + 'static>() {}
 fn value_types_are_send_and_sync() {
     send_sync::<verilox::Sources>();
     send_sync::<verilox::CompileError>();
+    send_sync::<verilox::Compiled>();
     send_sync::<Span>();
     send_sync::<FileId>();
     send_sync::<SourceDb>();

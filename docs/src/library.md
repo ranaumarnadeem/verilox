@@ -25,8 +25,9 @@ comes first. Other directives, such as `` `default_nettype``, apply to the
 file they are in.
 
 `Compiled` holds the source database (for rendering diagnostics), the
-library of definitions with their syntax trees, the elaborated `Design` and
-every diagnostic. Index a `Design` with an `InstanceId` for an instance, or
+elaborated `Design` and every diagnostic, and can be sent to other threads.
+Its method `library` returns the definitions with their syntax trees, which
+stay on the thread that asked for them. Index a `Design` with an `InstanceId` for an instance, or
 walk them all with `Design::instances`; a `SignalId` names an instance and
 the index of one of its signals. Both IDs are valid only for the design
 that produced them.

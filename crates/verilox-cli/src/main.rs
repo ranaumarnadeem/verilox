@@ -10,7 +10,7 @@ use verilox::diag::{Diagnostic, Severity};
 use verilox::span::Span;
 use verilox::span::{FileId, SourceDb};
 use verilox::syntax::{self, Define, KeywordVersion, Options, ParseOptions};
-use verilox::{analysis, codegen, elab, hir};
+use verilox::{analysis, codegen, elab};
 
 #[derive(Parser)]
 #[command(
@@ -253,14 +253,7 @@ fn finish(errors: usize, warnings: usize) -> bool {
     errors == 0
 }
 
-struct Built {
-    db: SourceDb,
-    diags: Vec<Diagnostic>,
-    design: elab::Design,
-    lib: hir::Library,
-}
-
-fn build(args: &DesignArgs) -> Result<Built, String> {
+fn build(args: &DesignArgs) -> Result<verilox::Compiled, String> {
     let s = collect(&args.sources)?;
     let mut sources = verilox::Sources::default();
     sources.files = s.files;
@@ -271,13 +264,7 @@ fn build(args: &DesignArgs) -> Result<Built, String> {
     sources.strict = s.strict;
     sources.tops.clone_from(&args.top);
     sources.blackbox_unknown = args.blackbox_unknown;
-    let c = verilox::compile(&sources).map_err(|e| e.to_string())?;
-    Ok(Built {
-        db: c.db,
-        diags: c.diagnostics,
-        design: c.design,
-        lib: c.library,
-    })
+    verilox::compile(&sources).map_err(|e| e.to_string())
 }
 
 fn elaborate(args: &ElabArgs) -> Result<bool, String> {
@@ -287,7 +274,7 @@ fn elaborate(args: &ElabArgs) -> Result<bool, String> {
     } else if args.dump {
         print!("{}", elab::to_text(&b.design));
     }
-    let (e, w) = report(&b.db, &b.diags);
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
@@ -298,7 +285,7 @@ fn hierarchy(args: &DesignArgs) -> Result<bool, String> {
         let depth = std::iter::successors(inst.parent, |p| b.design[*p].parent).count();
         println!("{}{} ({})", "  ".repeat(depth), inst.path, inst.definition);
     }
-    let (e, w) = report(&b.db, &b.diags);
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
@@ -318,8 +305,8 @@ fn dataflow(args: &DataflowArgs) -> Result<bool, String> {
     } else {
         print!("{}", analysis::to_text(&b.design, &df, &loc));
     }
-    b.diags.extend(df.diagnostics.iter().cloned());
-    let (e, w) = report(&b.db, &b.diags);
+    b.diagnostics.extend(df.diagnostics.iter().cloned());
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
@@ -344,7 +331,7 @@ fn cone(args: &ConeArgs) -> Result<bool, String> {
             println!("cell {}", b.design[c].path);
         }
     }
-    let (e, w) = report(&b.db, &b.diags);
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
@@ -357,7 +344,7 @@ fn fsm(args: &FsmArgs) -> Result<bool, String> {
     } else {
         print!("{}", analysis::fsm_text(&b.design, &fsms));
     }
-    let (e, w) = report(&b.db, &b.diags);
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
@@ -366,17 +353,17 @@ fn emit(args: &EmitArgs) -> Result<bool, String> {
     if args.rtlil {
         let out = codegen::emit_rtlil(&b.design);
         print!("{}", out.text);
-        b.diags.extend(out.diagnostics);
+        b.diagnostics.extend(out.diagnostics);
     } else if args.elaborated {
-        let out = codegen::emit_elaborated(&b.design, &b.lib);
+        let out = codegen::emit_elaborated(&b.design, &b.library());
         print!("{}", out.text);
-        b.diags.extend(out.diagnostics);
+        b.diagnostics.extend(out.diagnostics);
     } else {
-        for unit in b.lib.units.iter().filter(|u| !u.library) {
+        for unit in b.library().units.iter().filter(|u| !u.library) {
             print!("{}", codegen::emit(&unit.root));
         }
     }
-    let (e, w) = report(&b.db, &b.diags);
+    let (e, w) = report(&b.db, &b.diagnostics);
     Ok(finish(e, w))
 }
 
