@@ -219,7 +219,11 @@ pub struct Dataflow {
     /// Drivers of each signal and drivers that read it, by signal number.
     by_sig: Lists,
     readers: Lists,
-    events: HashMap<SignalId, BTreeSet<(InstanceId, usize)>>,
+    /// Processes each signal starts, and the drivers of those processes.
+    events: HashMap<SignalId, BTreeSet<usize>>,
+    by_process: Lists,
+    /// Memories written on an edge of each signal.
+    clocked: HashMap<SignalId, BTreeSet<SignalId>>,
     proc_reads: BTreeSet<SignalId>,
 }
 
@@ -335,7 +339,6 @@ impl Dataflow {
     /// Top-level outputs and registers that `sig` reaches through
     /// combinational logic.
     pub fn fan_out(&self, design: &Design, sig: SignalId) -> BTreeSet<SignalId> {
-        let outputs: BTreeSet<SignalId> = top_ports(design, |d| d != Direction::In);
         let mut sinks = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut stack = vec![sig];
@@ -343,22 +346,10 @@ impl Dataflow {
             if !seen.insert(s) {
                 continue;
             }
-            for m in &self.memories {
-                if m.writes
-                    .iter()
-                    .filter_map(|w| w.clock.as_ref())
-                    .any(|c| c.value.signals().contains(&s))
-                {
-                    sinks.insert(m.signal);
-                }
-            }
-            for (inst, index) in self.events.get(&s).into_iter().flatten() {
-                for d in &self.drivers {
-                    if matches!(d.origin, Origin::Process { instance: i, index: x, .. } if i == *inst && x == *index)
-                    {
-                        sinks.insert(d.signal);
-                    }
-                }
+            sinks.extend(self.clocked.get(&s).into_iter().flatten());
+            for &p in self.events.get(&s).into_iter().flatten() {
+                let started = self.by_process.of(p).iter();
+                sinks.extend(started.filter_map(|&i| Some(self.drivers.get(i)?.signal)));
             }
             for d in self.readers_of(s) {
                 let t = d.signal;
@@ -366,7 +357,7 @@ impl Dataflow {
                     sinks.insert(t);
                     continue;
                 }
-                if outputs.contains(&t) {
+                if is_output(design, t) {
                     sinks.insert(t);
                 }
                 stack.push(t);
@@ -376,12 +367,24 @@ impl Dataflow {
     }
 }
 
-fn top_ports(design: &Design, want: impl Fn(Direction) -> bool) -> BTreeSet<SignalId> {
+/// Whether `sig` is a port of a top module other than an input.
+fn is_output(design: &Design, sig: SignalId) -> bool {
+    let id = sig.instance();
+    if !design.tops.contains(&id) {
+        return false;
+    }
+    let inst = &design[id];
+    let name = inst.signals.get(sig.index()).map(|s| s.name.as_str());
+    name.and_then(|n| inst.port(n))
+        .is_some_and(|p| p.direction != Direction::In)
+}
+
+fn top_inputs(design: &Design) -> BTreeSet<SignalId> {
     let mut out = BTreeSet::new();
     for &top in &design.tops {
         let inst = &design[top];
         for p in &inst.ports {
-            if !want(p.direction) {
+            if p.direction != Direction::In {
                 continue;
             }
             if let Some(index) = inst.signals.iter().position(|s| s.name == p.name) {
@@ -592,12 +595,11 @@ pub fn analyze(design: &Design) -> Dataflow {
     df.by_sig = Lists::new(df.numbers.len(), &driven);
     df.readers = Lists::new(df.numbers.len(), &read);
     drop((driven, read));
-    for (s, inst, index) in found.event_users {
-        df.events.entry(s).or_default().insert((inst, index));
-    }
+    index_processes(&mut df, found.event_users);
     df.proc_reads = found.proc_reads;
     infer_registers(&mut df, &found.timing);
     infer_memories(&mut df, found.mem_writes);
+    index_memories(&mut df);
     check(design, &mut df, &order, &found.task_reads);
     df.diagnostics.extend(found.loops.into_iter().map(|span| {
         Diagnostic::new(
@@ -613,6 +615,38 @@ pub fn analyze(design: &Design) -> Dataflow {
             .map(|(span, message)| Diagnostic::new(Code::Unfollowed, span, message)),
     );
     df
+}
+
+fn index_processes(df: &mut Dataflow, event_users: Vec<(SignalId, InstanceId, usize)>) {
+    let mut numbers = HashMap::new();
+    for (s, inst, index) in event_users {
+        let next = numbers.len();
+        let n = *numbers.entry((inst, index)).or_insert(next);
+        df.events.entry(s).or_default().insert(n);
+    }
+    let process = |d: &Driver| match d.origin {
+        Origin::Process {
+            instance, index, ..
+        } => numbers.get(&(instance, index)).copied(),
+        _ => None,
+    };
+    let started: Vec<(usize, usize)> = df
+        .drivers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| Some((process(d)?, i)))
+        .collect();
+    df.by_process = Lists::new(numbers.len(), &started);
+}
+
+fn index_memories(df: &mut Dataflow) {
+    for m in &df.memories {
+        for clock in m.writes.iter().filter_map(|w| w.clock.as_ref()) {
+            for s in clock.value.signals() {
+                df.clocked.entry(s).or_default().insert(m.signal);
+            }
+        }
+    }
 }
 
 fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
@@ -978,7 +1012,7 @@ fn check(
             format!("latch inferred for '{}'", name(d.signal)),
         ));
     }
-    let tops_in = top_ports(design, |d| d == Direction::In);
+    let tops_in = top_inputs(design);
     for &id in order {
         let inst = &design[id];
         if inst.kind == InstanceKind::Blackbox {
