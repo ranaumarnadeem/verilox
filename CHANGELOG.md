@@ -42,4 +42,5 @@ First release, as a Rust crate and a Python package.
   without an RTLIL form is written as x and reported.
 - `Rewriter`: renames, port changes and insertions that keep the rest of
   the source file byte for byte.
-- Python bindings with type stubs, for CPython 3.10 and newer.
+- Python bindings with type stubs, for CPython 3.10 and newer. Objects work
+  on any thread, and a thread pool compiles several designs at once.

@@ -6,6 +6,7 @@ import ast
 import gc
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import verilox
@@ -329,6 +330,46 @@ class Emit(unittest.TestCase):
         self.assertFalse(d.has_errors)
         (x,) = d.emit_rtlil().diagnostics
         self.assertEqual((x.code, x.severity), ("E-RTLIL-UNSUPPORTED", "error"))
+
+
+class Threads(unittest.TestCase):
+    def test_designs_compile_in_a_thread_pool(self):
+        files = [
+            "elab/param_override.sv",
+            "dataflow/reg_with_reset.sv",
+            "dataflow/fanout_multi_level.sv",
+            "dataflow/sync_reset_register.sv",
+        ]
+
+        def outputs(rel):
+            d = verilox.compile([fixture(rel)])
+            return d, d.to_json(), d.emit_rtlil().text, d.dataflow().to_text()
+
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(outputs, files))
+        for rel, (d, *texts) in zip(files, results):
+            self.assertEqual(texts, list(outputs(rel)[1:]), rel)
+            self.assertEqual(d.instances()[0].path, d.tops[0])
+
+    def test_threads_share_one_design(self):
+        d = verilox.compile([fixture("dataflow/fanout_multi_level.sv")])
+        df = d.dataflow()
+        rewriter = verilox.Rewriter(d)
+        paths = [s.path for i in d.instances() for s in i.signals]
+
+        def query(_):
+            return [
+                (d.signal(p).width, df.fan_in(p), df.fan_out(p), len(df.drivers(p)))
+                for p in paths
+            ]
+
+        with ThreadPoolExecutor(2) as pool:
+            pool.submit(rewriter.insert, "top", "wire added;").result()
+            first, second = pool.map(query, range(2))
+        self.assertEqual(first, second)
+        self.assertEqual(first, query(0))
+        [(_, text)] = rewriter.finish()
+        self.assertIn("wire added;", text)
 
 
 class Stub(unittest.TestCase):

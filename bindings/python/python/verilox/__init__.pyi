@@ -144,9 +144,6 @@ class Instance:
 
 @final
 class Design:
-    """Use a design, and the Instance and Dataflow objects made from it, on
-    the thread that compiled it; other threads get an error."""
-
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
     @property

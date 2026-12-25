@@ -106,9 +106,11 @@ with open("top.il", "w") as f:
 - Rust crate: <https://crates.io/crates/verilox>
 
 The names declared in the type stub are the API; other names, and names
-that start with an underscore, are private. Use a `Design`, and the
-`Instance` and `Dataflow` objects made from it, on the thread that
-compiled it.
+that start with an underscore, are private.
+
+Every object can be used from any thread. `compile`, `dataflow`, the
+rewriter and the methods that return a whole design as text release the
+GIL, so a thread pool compiles several designs at the same time.
 
 ## Build from a checkout
 
