@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the table of a combinational primitive as logic: a multiplexer, an exclusive or, and x for the inputs that no row gives"
+input_file: tests/fixtures/dataflow/udp_combinational.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.s
+  comb input
+  read by top.m, top.w
+top.a
+  comb input
+  read by top.m, top.x, top.p
+top.b
+  comb input
+  read by top.m, top.x, top.p
+top.v
+  comb input
+  read by top.w
+top.m
+  comb assign @34:14 <- (top.s ? top.b : top.a)
+top.x
+  comb assign @35:11 <- (top.a ^ top.b)
+top.p
+  comb assign @36:13 <- (top.b ? top.a : 1'bx)
+top.w
+  [1] comb assign @37:11 <- (top.v[1] ^ top.s)
+  [0] comb assign @37:11 <- (top.v[0] ^ top.s)
+-- cones --
+fan-out of top.s: top.m, top.w
+fan-out of top.a: top.m, top.x, top.p
+fan-out of top.b: top.m, top.x, top.p
+fan-out of top.v: top.w
+fan-in of top.m: top.s, top.a, top.b
+fan-in of top.x: top.a, top.b
+fan-in of top.p: top.a, top.b
+fan-in of top.w: top.s, top.v

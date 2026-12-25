@@ -185,6 +185,7 @@ pub(crate) struct Elab<'a> {
     /// Generate loops over the iteration limit, not elaborated in any instance
     /// from then on.
     runaway_loops: HashSet<SyntaxNode>,
+    pub(crate) primitives: HashMap<SyntaxNode, Rc<crate::udp::Primitive>>,
     instance_limit_reported: bool,
     fallback: Option<Span>,
     /// File of the item being lowered, for cheap span lookups.
@@ -263,6 +264,7 @@ impl<'a> Elab<'a> {
             finalizing: false,
             loop_blocks: 0,
             runaway_loops: HashSet::new(),
+            primitives: HashMap::new(),
             instance_limit_reported: false,
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
@@ -1825,7 +1827,7 @@ impl<'a> Elab<'a> {
     /// Index tuples of an instance array in instance order: each dimension
     /// from its left bound to its right, the leftmost dimension outermost.
     /// Empty for one over the size limit (slang's limit).
-    fn array_indices(&mut self, env: &Env, hier: &SyntaxNode) -> Option<Vec<Vec<i64>>> {
+    pub(crate) fn array_indices(&mut self, env: &Env, hier: &SyntaxNode) -> Option<Vec<Vec<i64>>> {
         let dims: Vec<SyntaxNode> = ast::children(hier, SyntaxKind::UnpackedDim).collect();
         let first = dims.first()?;
         let mut ranges = Vec::new();

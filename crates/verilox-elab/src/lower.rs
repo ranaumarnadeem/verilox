@@ -2249,6 +2249,7 @@ impl Elab<'_> {
                 vec![Process { kind, ..assign }]
             }
             GateInstantiation => self.lower_gates(env, node, dflt, &scope),
+            HierInstance => self.lower_primitive(env, node, dflt, &scope),
             AlwaysConstruct | InitialConstruct | FinalConstruct => {
                 let kind = match ast::first_token(node).map(|t| t.kind()) {
                     Some(KwAlwaysComb) => ProcessKind::AlwaysComb,

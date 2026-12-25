@@ -1,0 +1,31 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "level rows of a primitive that keep the value make a latch, also when some rows are written as edges"
+input_file: tests/fixtures/dataflow/udp_latch.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.d
+  comb input
+  read by top.q, top.qr
+top.g
+  comb input
+  read by top.q, top.qr
+top.r
+  comb input
+  read by top.qr
+top.q
+  latch always_latch @29:13 <- (top.g ? top.d : hold)
+top.qr
+  latch always_latch @30:15 <- (top.r ? 1'b0 : (top.g ? top.d : hold))
+-- latches --
+top.q: (top.g ? top.d : hold)
+top.qr: (top.r ? 1'b0 : (top.g ? top.d : hold))
+-- cones --
+fan-out of top.d: top.q, top.qr
+fan-out of top.g: top.q, top.qr
+fan-out of top.r: top.qr
+fan-in of top.q: top.d, top.g
+fan-in of top.qr: top.d, top.g, top.r

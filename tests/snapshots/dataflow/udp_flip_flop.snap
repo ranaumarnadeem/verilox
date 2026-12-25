@@ -1,0 +1,44 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "edge rows of a primitive make a register: with an asynchronous reset given as a level, with set over reset, with an enable and a falling clock, and with an initial value"
+input_file: tests/fixtures/dataflow/udp_flip_flop.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.d
+  comb input
+  read by top.q, top.sr, top.e
+top.rst
+  comb input
+  read by top.q, top.sr, event control
+top.en
+  comb input
+  read by top.e
+top.set_n
+  comb input
+  read by top.sr, event control
+top.q
+  initial initial @48:12 <- 1'b0
+  register always @48:12 <- (top.rst ? 1'b0 : top.d)
+top.sr
+  register always @49:13 <- (~top.set_n ? 1'b1 : (top.rst ? 1'b0 : top.d))
+top.e
+  register always @50:12 <- (top.en ? top.d : hold)
+-- registers --
+top.q: clock posedge top.clk, async reset when top.rst to 1'b0, next top.d
+top.sr: clock negedge top.clk, async reset when ~top.set_n to 1'b1, next (top.rst ? 1'b0 : top.d)
+top.e: clock posedge top.clk, enable top.en, next top.d
+-- cones --
+fan-out of top.clk: top.q, top.sr, top.e
+fan-out of top.d: top.q, top.sr, top.e
+fan-out of top.rst: top.q, top.sr
+fan-out of top.en: top.e
+fan-out of top.set_n: top.sr
+fan-in of top.q: top.d, top.rst
+fan-in of top.sr: top.d, top.rst, top.set_n
+fan-in of top.e: top.d, top.en

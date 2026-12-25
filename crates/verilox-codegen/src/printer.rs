@@ -117,6 +117,14 @@ impl<'r> Printer<'r> {
         {
             glue_prev = true;
         }
+        if parent == UdpEntry && kind != RParen {
+            // An edge such as (01) is one symbol.
+            glue_next = kind == LParen
+                || self
+                    .toks
+                    .last()
+                    .is_some_and(|t| t.kind == LParen && t.parent == UdpEntry);
+        }
         if parent == LiteralExpr {
             glue_next = matches!(kind, IntLiteral | IntegerBase);
         }
@@ -134,6 +142,14 @@ impl<'r> Printer<'r> {
         if k.is_trivia() || matches!(k, SyntaxKind::Unknown | SyntaxKind::Eof) {
             return;
         }
+        // The value of a primitive's `initial` is not an expression node.
+        let parent = match (k, parent) {
+            (
+                SyntaxKind::IntLiteral | SyntaxKind::IntegerBase | SyntaxKind::BasedDigits,
+                SyntaxKind::UdpInitial | SyntaxKind::UdpPortList,
+            ) => SyntaxKind::LiteralExpr,
+            _ => parent,
+        };
         self.push(t.text(), k, parent);
     }
 

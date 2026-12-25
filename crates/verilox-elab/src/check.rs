@@ -373,11 +373,9 @@ impl Elab<'_> {
             }
             _ => {}
         }
-        if node.kind() != SyntaxKind::HierInstance {
-            let procs = self.lower_item(env, node);
-            if let Some(id) = self.current() {
-                self.instances[id].processes.extend(procs);
-            }
+        let procs = self.lower_item(env, node);
+        if let Some(id) = self.current() {
+            self.instances[id].processes.extend(procs);
         }
     }
 

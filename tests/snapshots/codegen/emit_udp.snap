@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output has the primitives that the design uses, with their delays and initial values, and not the others"
+input_file: tests/fixtures/codegen/emit_udp.v
+---
+== diagnostics ==
+(none)
+== output ==
+primitive udp_latch (q, g, d);
+  output q;
+  input g, d;
+  reg q;
+  initial q = 1'b0;
+  table
+    0 ? : ? : -;
+    1 0 : ? : 0;
+    (01) 1 : ? : 1;
+    1 (?1) : ? : 1;
+  endtable
+endprimitive
+
+module top (input logic g, input logic [1:0] d, output wire logic [1:0] q);
+  udp_latch #(1, 2) \bits[0].u_latch (q[0], g, d[0]);
+  udp_latch #(1, 2) \bits[1].u_latch (q[1], g, d[1]);
+endmodule

@@ -510,6 +510,24 @@ struct Body {
     initial: HashMap<String, Vec<Tok>>,
 }
 
+fn is_primitive(lib: &Library, name: &str) -> bool {
+    lib.find(name).is_some_and(|d| d.kind == DefKind::Primitive)
+}
+
+/// Names of the primitives that the modules of `specs` instantiate.
+fn primitives(design: &Design, lib: &Library, specs: &[Spec]) -> HashSet<String> {
+    let mut used = HashSet::new();
+    for spec in specs {
+        for node in items(&design[spec.inst]).iter().filter_map(|i| i.node(lib)) {
+            let name = ast::child(&node, SyntaxKind::TypeName)
+                .filter(|_| node.kind() == SyntaxKind::Instantiation)
+                .and_then(|t| ast::path_segments(&t).pop());
+            used.extend(name);
+        }
+    }
+    used
+}
+
 fn body(
     design: &Design,
     lib: &Library,
@@ -540,6 +558,12 @@ fn body(
                     ident_kind(&ident(&type_name)),
                     SyntaxKind::TypeName,
                 );
+                if is_primitive(lib, &type_name) {
+                    let delay = |n: &SyntaxNode| {
+                        !matches!(n.kind(), SyntaxKind::TypeName | SyntaxKind::HierInstance)
+                    };
+                    node.children().filter(delay).for_each(|d| sub.node(&d));
+                }
                 sub.node(&h);
                 sub.push(";", SyntaxKind::Semi, SyntaxKind::Instantiation);
                 out.toks.extend(sub.toks);
@@ -793,6 +817,12 @@ pub fn emit_elaborated(design: &Design, lib: &Library) -> Verilog {
         p.node(&d.node);
     }
     let (specs, names) = specializations(design);
+    let used = primitives(design, lib, &specs);
+    for d in lib.definitions.iter() {
+        if d.kind == DefKind::Primitive && used.contains(&d.name) {
+            p.node(&d.node);
+        }
+    }
     let mut diagnostics = Vec::new();
     for spec in &specs {
         module(&mut p, design, lib, spec, &names, &mut diagnostics);

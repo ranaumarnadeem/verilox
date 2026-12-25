@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a table that is neither logic, a latch nor a register with a known next value: the output is unknown and reads the inputs; W-UNFOLLOWED"
+input_file: tests/fixtures/dataflow/udp_not_followed.v
+---
+== diagnostics ==
+W-UNFOLLOWED 18:14 the table of primitive 'udp_toggle' is not followed, its output has an unknown value
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by top.q
+top.t
+  comb input
+  read by top.q
+top.q
+  comb assign @18:14 <- unknown(top.clk, top.t)
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.t: top.q
+fan-in of top.q: top.clk, top.t

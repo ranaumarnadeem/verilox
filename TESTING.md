@@ -603,6 +603,10 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-98 | `dataflow/clock_inverted` | VLX-DATAFLOW, 9.4.2 | 3 | a rising edge of an inverted clock is a falling edge of the clock and the reverse; two edges of one clock are both edges |
 | DF-99 | `dataflow/clock_async_set_reset` | VLX-DATAFLOW, 9.4.2 | 3 | the clock is the edge the block does not test, wherever it is listed, also for a register that keeps its value in reset or loads the reset value; no clock when two edges are left |
 | DF-100 | `dataflow/memory_clock_bit` | VLX-DATAFLOW, 9.4.2 | 3 | write ports of a memory on two bits of one vector have two clocks |
+| DF-101 | `dataflow/udp_combinational` | VLX-DATAFLOW, 29.3.4, 29.4 | 3 | the table of a combinational primitive as logic: a multiplexer, an exclusive or, and x for the inputs that no row gives |
+| DF-102 | `dataflow/udp_flip_flop` | VLX-DATAFLOW, 29.5, 29.6, 29.7 | 3 | edge rows of a primitive make a register: with an asynchronous reset given as a level, with set over reset, with an enable and a falling clock, and with an initial value |
+| DF-103 | `dataflow/udp_latch` | VLX-DATAFLOW, 29.5, 29.7 | 3 | level rows of a primitive that keep the value make a latch, also when some rows are written as edges |
+| DF-104 | `dataflow/udp_not_followed` | VLX-DATAFLOW, 29.6 | 3 | a table that is neither logic, a latch nor a register with a known next value: the output is unknown and reads the inputs; W-UNFOLLOWED |
 
 ### 8.6 Codegen
 
@@ -678,3 +682,5 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-68 | `codegen/emit_cast_parens` | VLX-EMIT, 6.24.1, 11.9, 12.6.2 | 3 | parentheses around the size of a cast, in tagged values and in pattern conditions |
 | CG-69 | `codegen/emit_error_enum_type_param` | VLX-EMIT, 6.19.3, 6.19.5, 6.20.3, 6.22.2 | 3 | elaborated output reports a module's own enum or unpacked structure passed as a type parameter: an output driving the enum, an enum method and a structure port |
 | CG-70 | `codegen/emit_tagged_union` | VLX-EMIT, 7.3.2, 11.9, 6.20.3 | 3 | elaborated output writes out a tagged union that has no name in reach, with its void member |
+| CG-71 | `codegen/rtlil_udp` | VLX-RTLIL, 29.4, 29.5, 29.6 | 3 | rtlil of primitives: logic as cells, a register with an asynchronous reset and a latch as processes, one instance per bit of an array |
+| CG-72 | `codegen/emit_udp` | VLX-EMIT, 29.3, 29.7, 29.8 | 3 | elaborated output has the primitives that the design uses, with their delays and initial values, and not the others |

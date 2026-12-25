@@ -29,6 +29,8 @@ First release, as a Rust crate and a Python package.
   latches, combinational loops, undriven and unused signals. Loops are
   unrolled and tasks followed where they are called, with a warning for a
   loop whose iterations are not known and a call that cannot be followed.
+- User-defined primitives as logic, latches and flip-flops, so that cell
+  libraries show their registers and clocks.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with

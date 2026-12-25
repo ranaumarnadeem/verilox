@@ -36,6 +36,9 @@ signals had before the process ran.
   vector, element or member it selects from are not written.
 - A `case` is complete when its labels cover every selector value, or when
   it is `unique`, `priority` or marked `(* full_case *)`.
+- The table of a user-defined primitive becomes logic, a latch or a register
+  with its clock, set and reset, for inputs of 0 and 1. The output of any
+  other table, such as a toggle flip-flop, is unknown over its inputs.
 
 Registers are reported with their clock, asynchronous reset (a condition on
 a signal of the sensitivity list that loads a constant), synchronous reset,
@@ -87,6 +90,6 @@ sequential.
 | `W-LATCH-INFERRED` | combinational logic keeps a value on some path |
 | `W-COMB-LOOP` | a combinational path from a bit back to itself |
 | `W-LOOP-UNROLL` | a loop runs a number of times that is not known, or over 4096 times (256 when a signal can end it) |
-| `W-UNFOLLOWED` | a call or assignment target whose effect is not known, so what it assigns has no driver |
+| `W-UNFOLLOWED` | a call, an assignment target or another construct whose effect is not known, or known only in part |
 | `W-UNDRIVEN` | a signal is read but never driven |
 | `N-UNUSED` | a signal is driven but never read |

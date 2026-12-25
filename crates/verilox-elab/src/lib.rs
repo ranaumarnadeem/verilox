@@ -16,6 +16,7 @@ mod range;
 mod readmem;
 mod scope;
 mod ty;
+mod udp;
 mod unroll;
 
 use std::collections::HashMap;

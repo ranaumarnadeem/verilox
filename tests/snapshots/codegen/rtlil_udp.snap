@@ -1,0 +1,83 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "rtlil of primitives: logic as cells, a register with an asynchronous reset and a latch as processes, one instance per bit of an array"
+input_file: tests/fixtures/codegen/rtlil_udp.v
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \clk
+  wire input 2 \rst
+  wire width 2 input 3 \d
+  wire output 4 \y
+  wire output 5 \l
+  wire width 2 output 6 \q
+  wire $not$1_Y
+  wire $and$2_Y
+  wire width 2 $3\q
+  wire $0\q
+  wire width 2 $5\q
+  wire $0\q$6
+  wire $8\l
+  wire $0\l
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \d [1]
+    connect \Y $not$1_Y
+  end
+  cell $and $and$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \d [0]
+    connect \B $not$1_Y
+    connect \Y $and$2_Y
+  end
+  process $proc$4
+    assign $3\q \q
+    assign $0\q $3\q [1]
+    switch \rst
+      case 1'1
+        assign $3\q [1] 1'0
+      case 
+        assign $3\q [1] \d [1]
+    end
+    sync posedge \clk
+      update \q [1] $0\q
+    sync posedge \rst
+      update \q [1] $0\q
+  end
+  process $proc$7
+    assign $5\q \q
+    assign $0\q$6 $5\q [0]
+    switch \rst
+      case 1'1
+        assign $5\q [0] 1'0
+      case 
+        assign $5\q [0] \d [0]
+    end
+    sync posedge \clk
+      update \q [0] $0\q$6
+    sync posedge \rst
+      update \q [0] $0\q$6
+  end
+  process $proc$9
+    assign $8\l \l
+    assign $0\l $8\l
+    switch \clk
+      case 1'1
+        assign $8\l \d [0]
+      case 
+    end
+    sync always
+      update \l $0\l
+  end
+  connect \y $and$2_Y
+end

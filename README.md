@@ -88,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Supported language
 
 - **Verilog-2005:** modules, parameters and `defparam`, generate blocks,
-  functions and tasks, gate primitives.
+  functions and tasks, gates and user-defined primitives.
 - **SystemVerilog (IEEE 1800):** packages, interfaces and modports, structs,
   unions, enums and typedefs, `always_ff`, `always_comb` and
   `always_latch`, type parameters, casts, `inside` and assignment patterns.

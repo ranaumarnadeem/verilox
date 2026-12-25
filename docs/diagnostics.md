@@ -1327,7 +1327,7 @@ W-LOOP-UNROLL 30:5 loop cannot be unrolled, the values it assigns are unknown
 
 ## `W-UNFOLLOWED`
 
-Call or assignment whose effect the dataflow does not have, warning.
+Construct whose effect the dataflow does not have, or has only in part, warning.
 
 Example, `tests/fixtures/dataflow/call_not_followed.sv`:
 
