@@ -14,8 +14,8 @@ top.b
   comb input
   read by top.p
 top.p
-  [7:4] comb assign @11:10 <- top.a
-  [3:0] comb assign @12:10 <- top.b
+  .hi comb assign @11:10 <- top.a
+  .lo comb assign @12:10 <- top.b
 -- cones --
 fan-out of top.a: top.p
 fan-out of top.b: top.p

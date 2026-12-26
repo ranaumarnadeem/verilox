@@ -11,17 +11,17 @@ top.a
   comb input
   read by top.s, top.p, top.x, top.o, top.n, top.w
 top.s
-  comb assign @7:10 <- ((top.a[11:8] + top.a[7:4]) + top.a[3:0])
+  comb assign @7:10 <- ((top.a[0] + top.a[1]) + top.a[2])
 top.p
-  comb assign @8:10 <- ((top.a[11:8] * top.a[7:4]) * top.a[3:0])
+  comb assign @8:10 <- ((top.a[0] * top.a[1]) * top.a[2])
 top.x
-  comb assign @9:10 <- ((top.a[11:8] ^ top.a[7:4]) ^ top.a[3:0])
+  comb assign @9:10 <- ((top.a[0] ^ top.a[1]) ^ top.a[2])
 top.o
-  comb assign @10:10 <- ((top.a[11:8] | top.a[7:4]) | top.a[3:0])
+  comb assign @10:10 <- ((top.a[0] | top.a[1]) | top.a[2])
 top.n
-  comb assign @11:10 <- ((top.a[11:8] & top.a[7:4]) & top.a[3:0])
+  comb assign @11:10 <- ((top.a[0] & top.a[1]) & top.a[2])
 top.w
-  comb assign @12:10 <- ($unsigned(((top.a[11:8] + top.a[7:4]) + top.a[3:0])) + 4'b110)
+  comb assign @12:10 <- ($unsigned(((top.a[0] + top.a[1]) + top.a[2])) + 4'b110)
 -- cones --
 fan-out of top.a: top.s, top.p, top.x, top.o, top.n, top.w
 fan-in of top.s: top.a

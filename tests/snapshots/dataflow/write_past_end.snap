@@ -32,17 +32,17 @@ top.steps
   [2:0] comb always_comb @16:3 <- {top.d, top.i[0]}
   [3] comb always_comb @16:3 <- {top.d, top.i[0]}[0]
 top.elem
-  [0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d[0] : {top.q, top.q}[0])
-  [1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d[0] : {top.q, top.q}[1])
-  [2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d[0] : {top.q, top.q}[2])
-  [3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : {top.q, top.q}[3])
-  [7:4] comb always_comb @16:3 <- {top.q, top.q}[7:4]
+  [0][0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d[0] : {top.q, top.q}[0])
+  [0][1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d[0] : {top.q, top.q}[1])
+  [0][2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d[0] : {top.q, top.q}[2])
+  [0][3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : {top.q, top.q}[3])
+  [1] comb always_comb @16:3 <- {top.q, top.q}[7:4]
 top.pair
-  [0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[0]
-  [1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[0]
-  [2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[0]
-  [3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[1])
-  [4] comb always_comb @16:3 <- {top.d[1], top.q}[4]
+  .mid[0] comb always_comb @16:3 <- ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[0]
+  .mid[1] comb always_comb @16:3 <- ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[0]
+  .mid[2] comb always_comb @16:3 <- ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[0]
+  .mid[3] comb always_comb @16:3 <- ((top.j == 3'b11) ? top.d[0] : ((top.j == 3'b10) ? top.d : {{top.d[1], top.q}[3], ((top.j == 3'b1) ? top.d : {{top.d[1], top.q}[2], ((top.j == 3'b0) ? top.d : {top.d[1], top.q}[1:0])[1]})[1]})[1])
+  .hi comb always_comb @16:3 <- {top.d[1], top.q}[4]
 -- cones --
 fan-out of top.i: top.up, top.down, top.steps
 fan-out of top.j: top.elem, top.pair

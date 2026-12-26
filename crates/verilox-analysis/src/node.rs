@@ -6,6 +6,8 @@ use verilox_elab::internal::logic_text;
 use verilox_elab::ir::Expr;
 use verilox_elab::{Design, SignalId, Ty};
 
+use crate::select::write_select;
+
 /// A symbolic value: what a signal holds after a process runs, in terms of
 /// the values signals had when it started.
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +131,32 @@ impl Node {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// Number of bits, when the value alone says so.
+    pub(crate) fn width(&self) -> Option<u32> {
+        let widest = |args: &[Node]| args.iter().try_fold(0u32, |w, a| Some(w.max(a.width()?)));
+        match self {
+            Node::Const(v) => Some(v.width()),
+            Node::Signal { width, .. }
+            | Node::Dynamic { width, .. }
+            | Node::Select { width, .. }
+            | Node::Slice { width, .. } => Some(*width).filter(|w| *w != u32::MAX),
+            Node::Mux {
+                then_value,
+                else_value,
+                ..
+            } => Some(then_value.width()?.max(else_value.width()?)),
+            Node::Op { op, args } => match (op.as_str(), args.as_slice()) {
+                ("{}", _) => args.iter().try_fold(0u32, |w, a| w.checked_add(a.width()?)),
+                ("~" | "+" | "-", [_]) => widest(args),
+                ("&" | "|" | "^" | "~^" | "+" | "-" | "*" | "/" | "%", [_, _]) => widest(args),
+                ("<<" | "<<<" | ">>" | ">>>" | "**", [a, _]) => a.width(),
+                (o, _) if is_operator(o) => Some(1),
+                _ => None,
+            },
+            Node::Hold | Node::Unknown(_) => None,
+        }
     }
 
     /// Whether some path keeps the previous value.
@@ -267,7 +295,9 @@ fn is_operator(op: &str) -> bool {
     op.chars().all(|c| "+-*/%&|^~!<>=?".contains(c))
 }
 
-/// Full name of a signal with a bit range when it is not the whole signal.
+/// Full name of a signal, with the member or the select that gives bits
+/// `lsb..lsb + width` when they are not the whole signal. Bits that no select
+/// gives, such as parts of two array elements, are written `{high:low}`.
 pub fn signal_name(design: &Design, sig: SignalId, lsb: u32, width: u32) -> String {
     let mut out = String::new();
     write_signal(&mut out, design, sig, lsb, width);
@@ -285,7 +315,7 @@ pub(crate) fn write_signal(out: &mut String, design: &Design, sig: SignalId, lsb
     };
     out.push_str(&s.name);
     if width != u32::MAX && (lsb != 0 || width < total_width(&s.ty)) {
-        write_range(out, &s.ty, lsb, width);
+        write_select(out, &s.ty, lsb, width);
     }
 }
 
@@ -294,26 +324,4 @@ pub(crate) fn total_width(ty: &Ty) -> u32 {
     ty.unpacked_sizes()
         .iter()
         .fold(ty.width(), |w, &n| w.saturating_mul(n))
-}
-
-/// Appends bits `lsb..lsb + width` as a range in the declared numbering.
-pub(crate) fn write_range(out: &mut String, ty: &Ty, lsb: u32, width: u32) {
-    let (msb_idx, lsb_idx) = ty.msb_lsb();
-    let simple = ty.unpacked.is_empty() && ty.packed.len() <= 1 && ty.members.is_empty();
-    let index = |bit: u32| -> i64 {
-        if simple && msb_idx >= lsb_idx {
-            lsb_idx + i64::from(bit)
-        } else if simple {
-            lsb_idx - i64::from(bit)
-        } else {
-            i64::from(bit)
-        }
-    };
-    let hi = index(lsb.saturating_add(width).saturating_sub(1));
-    let lo = index(lsb);
-    let _ = if width == 1 {
-        write!(out, "[{lo}]")
-    } else {
-        write!(out, "[{hi}:{lo}]")
-    };
 }

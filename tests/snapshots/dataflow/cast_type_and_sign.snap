@@ -22,7 +22,7 @@ top.s
 top.is_jal
   comb assign @20:10 <- (top.op == 7'b1101111)
 top.hi
-  comb assign @22:10 <- top.p[7:4]
+  comb assign @22:10 <- top.p.hi
 top.lt
   comb assign @23:10 <- ($signed(top.u) < top.s)
 top.word

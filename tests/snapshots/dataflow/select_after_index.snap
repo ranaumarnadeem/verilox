@@ -17,7 +17,7 @@ top.j
   comb input
   read by top.y3
 top.y0
-  comb assign @11:10 <- top.a[23]
+  comb assign @11:10 <- top.a[2].v
 top.y1
   comb assign @12:10 <- top.a[top.i][7]
 top.y3

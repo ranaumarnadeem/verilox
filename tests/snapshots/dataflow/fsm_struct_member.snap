@@ -17,31 +17,31 @@ top.go
   comb input
   read by top.rin, top.link
 top.busy
-  comb assign @38:10 <- (top.r[5:4] == 2'b1)
+  comb assign @38:10 <- (top.r.state == 2'b1)
 top.sent
-  comb assign @39:10 <- (top.link[2:1] == 2)
+  comb assign @39:10 <- (top.link.tx.mode == 2)
 top.r
   register always_ff @26:3 <- (!top.rst_n ? 6'b0 : top.rin)
   read by top.busy, top.rin
 top.rin
-  [3:0] comb always_comb @15:3 <- ((top.r[5:4] == 2'b0) ? top.r[3:0] : ((top.r[5:4] == 2'b1) ? (top.r[3:0] + 1) : top.r[3:0]))
-  [5:4] comb always_comb @15:3 <- ((top.r[5:4] == 2'b0) ? (top.go ? 2'b1 : top.r[5:4]) : ((top.r[5:4] == 2'b1) ? ((top.r[3:0] == 9) ? 2'b10 : top.r[5:4]) : 2'b0))
+  .count comb always_comb @15:3 <- ((top.r.state == 2'b0) ? top.r[3:0] : ((top.r.state == 2'b1) ? (top.r.count + 1) : top.r[3:0]))
+  .state comb always_comb @15:3 <- ((top.r.state == 2'b0) ? (top.go ? 2'b1 : top.r[5:4]) : ((top.r.state == 2'b1) ? ((top.r.count == 9) ? 2'b10 : top.r[5:4]) : 2'b0))
   read by top.r
 top.link
-  [2:1] register always_ff @30:3 <- ((top.link[2:1] == 0) ? (top.link[3] ? 2'b10 : hold) : 2'b0)
-  [3] register always_ff @30:3 <- top.go
+  .tx.mode register always_ff @30:3 <- ((top.link.tx.mode == 0) ? (top.link.valid ? 2'b10 : hold) : 2'b0)
+  .valid register always_ff @30:3 <- top.go
   read by top.sent, top.link
 -- registers --
 top.r: clock posedge top.clk, async reset when !top.rst_n to 6'b0, next top.rin
-top.link[2:1]: clock posedge top.clk, next ((top.link[2:1] == 0) ? (top.link[3] ? 2'b10 : hold) : 2'b0)
-top.link[3]: clock posedge top.clk, next top.go
+top.link.tx.mode: clock posedge top.clk, next ((top.link.tx.mode == 0) ? (top.link.valid ? 2'b10 : hold) : 2'b0)
+top.link.valid: clock posedge top.clk, next top.go
 -- state machines --
-top.r[5:4]: states IDLE, RUN, DONE, reset IDLE
+top.r.state: states IDLE, RUN, DONE, reset IDLE
   IDLE -> RUN when top.go
-  RUN -> DONE when (top.r[3:0] == 9)
+  RUN -> DONE when (top.r.count == 9)
   DONE -> IDLE
-top.link[2:1]: states 2'b0, 2'b10
-  2'b0 -> 2'b10 when top.link[3]
+top.link.tx.mode: states 2'b0, 2'b10
+  2'b0 -> 2'b10 when top.link.valid
   2'b10 -> 2'b0
 -- cones --
 fan-out of top.clk: top.r, top.link

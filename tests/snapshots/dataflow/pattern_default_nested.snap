@@ -17,9 +17,9 @@ top.a
   comb input
   read by top.n
 top.y
-  comb assign @13:10 <- top.q[8:6]
+  comb assign @13:10 <- top.q[1][0]
 top.z
-  comb assign @14:10 <- top.n[5:3]
+  comb assign @14:10 <- top.n[0][1]
 top.q
   register always_ff @10:3 <- (!top.rst_n ? 12'd0 : top.n)
   read by top.y

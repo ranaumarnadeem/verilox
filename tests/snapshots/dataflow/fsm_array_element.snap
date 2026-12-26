@@ -17,10 +17,10 @@ top.req
   comb input
   read by top.lock
 top.ack
-  comb assign @22:10 <- ({(top.lock[0] == 1'b1), (top.lock[1] == 1'b1)} & replicate2({(top.count[0] & top.flags[2])}))
+  comb assign @22:10 <- ({(top.lock[1] == 1'b1), (top.lock[0] == 1'b1)} & replicate2({(top.count[0] & top.flags[2])}))
 top.lock
-  [0] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[0] == 1'b0) ? (top.req[1] ? 1'b1 : hold) : (!top.req[1] ? 1'b0 : hold)))
-  [1] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[1] == 1'b0) ? (top.req[0] ? 1'b1 : hold) : (!top.req[0] ? 1'b0 : hold)))
+  [1] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[1] == 1'b0) ? (top.req[1] ? 1'b1 : hold) : (!top.req[1] ? 1'b0 : hold)))
+  [0] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[0] == 1'b0) ? (top.req[0] ? 1'b1 : hold) : (!top.req[0] ? 1'b0 : hold)))
   read by top.ack, top.lock
 top.count
   register always_ff @16:3 <- ((top.count == 2) ? 2'b0 : (top.count + 1))
@@ -29,16 +29,16 @@ top.flags
   register always_ff @16:3 <- ((top.flags[1] == 0) ? 4'b10 : 4'b100)
   read by top.ack, top.flags
 -- registers --
-top.lock[0]: clock posedge top.clk, sync reset when top.rst to 1'b0, next ((top.lock[0] == 1'b0) ? (top.req[1] ? 1'b1 : hold) : (!top.req[1] ? 1'b0 : hold))
-top.lock[1]: clock posedge top.clk, sync reset when top.rst to 1'b0, next ((top.lock[1] == 1'b0) ? (top.req[0] ? 1'b1 : hold) : (!top.req[0] ? 1'b0 : hold))
+top.lock[1]: clock posedge top.clk, sync reset when top.rst to 1'b0, next ((top.lock[1] == 1'b0) ? (top.req[1] ? 1'b1 : hold) : (!top.req[1] ? 1'b0 : hold))
+top.lock[0]: clock posedge top.clk, sync reset when top.rst to 1'b0, next ((top.lock[0] == 1'b0) ? (top.req[0] ? 1'b1 : hold) : (!top.req[0] ? 1'b0 : hold))
 top.count: clock posedge top.clk, next ((top.count == 2) ? 2'b0 : (top.count + 1))
 top.flags: clock posedge top.clk, next ((top.flags[1] == 0) ? 4'b10 : 4'b100)
 -- state machines --
-top.lock[0]: states FREE, HELD, reset FREE
+top.lock[1]: states FREE, HELD, reset FREE
   HELD -> FREE when top.rst
   FREE -> HELD when !top.rst && top.req[1]
   HELD -> FREE when !top.rst && !top.req[1]
-top.lock[1]: states FREE, HELD, reset FREE
+top.lock[0]: states FREE, HELD, reset FREE
   HELD -> FREE when top.rst
   FREE -> HELD when !top.rst && top.req[0]
   HELD -> FREE when !top.rst && !top.req[0]

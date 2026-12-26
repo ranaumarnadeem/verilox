@@ -14,13 +14,13 @@ top.b
   comb input
   read by top.t
 top.s
-  comb always_comb @7:3 <- ((((top.a[31:24] * 2) + (top.a[23:16] * 2)) + (top.a[15:8] * 2)) + (top.a[7:0] * 2))
+  comb always_comb @7:3 <- ((((top.a[0] * 2) + (top.a[1] * 2)) + (top.a[2] * 2)) + (top.a[3] * 2))
 top.t
-  comb always_comb @7:3 <- ((((top.b[15:12] + 3) + (top.b[11:8] + 2)) + (top.b[7:4] + 1)) + (top.b[3:0] + 0))
+  comb always_comb @7:3 <- ((((top.b[3] + 3) + (top.b[2] + 2)) + (top.b[1] + 1)) + (top.b[0] + 0))
 top.x
-  comb always_comb @7:3 <- (((8'd0 ^ top.a[23:16]) ^ 8'd0) ^ top.a[7:0])
+  comb always_comb @7:3 <- (((8'd0 ^ top.a[1]) ^ 8'd0) ^ top.a[3])
 top.d
-  comb always_comb @7:3 <- $unsigned(((((top.a[31:24] > 8'd3) + (top.a[23:16] > 8'd3)) + (top.a[15:8] > 8'd3)) + (top.a[7:0] > 8'd3)))
+  comb always_comb @7:3 <- $unsigned(((((top.a[0] > 8'd3) + (top.a[1] > 8'd3)) + (top.a[2] > 8'd3)) + (top.a[3] > 8'd3)))
 -- cones --
 fan-out of top.a: top.s, top.x, top.d
 fan-out of top.b: top.t

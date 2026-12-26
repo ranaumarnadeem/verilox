@@ -553,6 +553,11 @@ pub mod internal {
         id.slot()
     }
 
+    /// The instance at a position in [`Design::instances`].
+    pub fn instance_at(position: usize) -> InstanceId {
+        InstanceId::from_slot(position)
+    }
+
     /// The value an input port has when it is not connected.
     pub fn port_default<'a>(inst: &'a crate::Instance, port: &str) -> Option<&'a LogicVec> {
         inst.default_of(port)

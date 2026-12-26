@@ -8,7 +8,8 @@ use verilox_span::Span;
 use crate::clock::Clock;
 use crate::dataflow::{Dataflow, Driver, DriverKind, Origin, Reset};
 use crate::fsm::{fsm_text, state_machines};
-use crate::node::{total_width, write_node, write_range, write_signal, Node};
+use crate::node::{total_width, write_node, write_signal, Node};
+use crate::select::write_select;
 
 fn edge_name(e: Edge) -> &'static str {
     match e {
@@ -139,7 +140,7 @@ impl Dump<'_> {
                 for d in df.drivers_of(sig) {
                     self.text("  ");
                     if d.lsb != 0 || d.width < total {
-                        write_range(&mut self.out, &s.ty, d.lsb, d.width);
+                        write_select(&mut self.out, &s.ty, d.lsb, d.width);
                         self.text(" ");
                     }
                     self.text(d.kind.as_str());

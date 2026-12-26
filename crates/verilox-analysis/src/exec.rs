@@ -205,6 +205,25 @@ pub(crate) fn slice(node: Node, off: u32, width: u32, total: u32) -> Node {
     }
 }
 
+/// `v`, of `width` bits, as an operand of `e` (LRM 11.8.2).
+fn extend(v: V, width: u32, e: &ir::Expr) -> V {
+    let pad = e.width.saturating_sub(width);
+    let Some(top) = width.checked_sub(1).filter(|_| pad > 0) else {
+        return v;
+    };
+    let fill = match e.signed {
+        true => Kind::Op {
+            op: format!("replicate{pad}"),
+            args: vec![cut(Rc::clone(&v), top, 1, width)],
+        },
+        false => Kind::Const(LogicVec::zeros(pad)),
+    };
+    val(Kind::Op {
+        op: "{}".into(),
+        args: vec![val(fill), v],
+    })
+}
+
 /// `slice` for a running value.
 fn cut(v: V, off: u32, width: u32, total: u32) -> V {
     if off == 0 && width >= total {
@@ -1446,8 +1465,8 @@ impl Exec<'_> {
             ExprKind::Cond(c, a, b) => {
                 let c = self.eval(c);
                 match truth(&c) {
-                    Some(true) => self.eval(a),
-                    Some(false) => self.eval(b),
+                    Some(true) => extend(self.eval(a), a.width, e),
+                    Some(false) => extend(self.eval(b), b.width, e),
                     None => {
                         let then = self.eval(a);
                         let els = self.eval(b);

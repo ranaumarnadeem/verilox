@@ -44,6 +44,6 @@ top.r: (top.test ? unknown(top.d) : hold), not intended
 -- cones --
 fan-out of top.clk: top.u_ff.q
 fan-out of top.d: top.r, top.u_ff.q
-fan-out of top.test: top.q, top.r, top.u_ff.q
-fan-in of top.q: top.u_ff.q
+fan-out of top.test: top.q, top.r
+fan-in of top.q: top.test, top.u_ff.q
 fan-in of top.r: top.d, top.test

@@ -14,9 +14,9 @@ top.d
   comb input
   read by top.q
 top.q
-  register always_ff @11:3 <- (!top.cr[0] ? 1'b0 : top.d)
+  register always_ff @11:3 <- (!top.cr.rst_n ? 1'b0 : top.d)
 -- registers --
-top.q: clock posedge top.cr[1], async reset when !top.cr[0] to 1'b0, next top.d
+top.q: clock posedge top.cr.clk, async reset when !top.cr.rst_n to 1'b0, next top.d
 -- cones --
 fan-out of top.cr: top.q
 fan-out of top.d: top.q

@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 use verilox_elab::{internal, Design, SignalId};
 
+use crate::node::total_width;
+
 /// Consecutive numbers for the signals of a design, in `SignalId` order.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Numbers {
     /// Number of each instance's first signal, then the number of signals.
     first: Vec<usize>,
+    widths: Vec<u32>,
 }
 
 impl Numbers {
     pub fn new(design: &Design) -> Numbers {
         let mut first = vec![0];
-        let mut n = 0;
+        let mut widths = Vec::new();
         for (_, inst) in design.instances() {
-            n += inst.signals.len();
-            first.push(n);
+            widths.extend(inst.signals.iter().map(|s| total_width(&s.ty).max(1)));
+            first.push(widths.len());
         }
-        Numbers { first }
+        Numbers { first, widths }
     }
 
     pub fn len(&self) -> usize {
@@ -27,6 +30,11 @@ impl Numbers {
         let i = internal::position(sig.instance());
         let n = self.first.get(i)?.checked_add(sig.index())?;
         (n < *self.first.get(i + 1)?).then_some(n)
+    }
+
+    /// Number of bits of a signal, 1 for one without a value.
+    pub fn width(&self, sig: SignalId) -> u32 {
+        self.get(sig).map_or(0, |n| self.widths[n])
     }
 }
 

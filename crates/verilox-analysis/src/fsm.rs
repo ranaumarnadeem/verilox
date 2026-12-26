@@ -428,7 +428,7 @@ impl Walk<'_> {
             Node::Op { op, args } if op == "{}" => {
                 let mut low = 0u32;
                 for a in args.iter().rev() {
-                    let Some(w) = width_of(a) else {
+                    let Some(w) = a.width() else {
                         return false;
                     };
                     let high = low.saturating_add(w);
@@ -467,26 +467,6 @@ impl Walk<'_> {
             }
             _ => false,
         }
-    }
-}
-
-/// Bits of a value whose text alone says how many it has.
-fn width_of(n: &Node) -> Option<u32> {
-    match n {
-        Node::Const(v) => Some(v.width()),
-        Node::Signal { width, .. }
-        | Node::Dynamic { width, .. }
-        | Node::Select { width, .. }
-        | Node::Slice { width, .. } => Some(*width),
-        Node::Mux {
-            then_value,
-            else_value,
-            ..
-        } => width_of(then_value).or_else(|| width_of(else_value)),
-        Node::Op { op, args } if op == "{}" => args
-            .iter()
-            .try_fold(0u32, |w, a| Some(w.saturating_add(width_of(a)?))),
-        _ => None,
     }
 }
 
