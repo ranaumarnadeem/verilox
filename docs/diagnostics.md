@@ -489,6 +489,37 @@ Reports:
 E-UNKNOWN-MODULE 8:3 unknown module 'missing_cell'
 ```
 
+## `E-INSTANCE-NAME`
+
+Instance without a name of something that is not a primitive, error.
+
+Example, `tests/fixtures/elab/error_instance_name.sv`:
+
+```systemverilog
+primitive inv (output y, input a);
+  table
+    0 : 1;
+    1 : 0;
+  endtable
+endprimitive
+
+module child (input logic a, output logic y);
+  assign y = !a;
+endmodule
+
+module top (input logic a, output logic x, y, z);
+  inv (x, a);
+  child (.a(a), .y(y));
+  child u_child (.a(a), .y(z));
+endmodule
+```
+
+Reports:
+
+```text
+E-INSTANCE-NAME 20:3 instance of 'child' has no name
+```
+
 ## `E-MODPORT-DIR`
 
 Signal driven against its modport direction, error.

@@ -164,7 +164,7 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                 })
                 .collect();
             json!({
-                "signal": name(m.signal),
+                "signal": signal_name(design, m.signal, m.lsb, m.width),
                 "states": m.states.iter().map(state).collect::<Vec<_>>(),
                 "reset": m.reset.as_ref().map(state),
                 "transitions": transitions,

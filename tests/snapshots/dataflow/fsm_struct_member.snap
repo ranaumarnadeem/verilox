@@ -1,0 +1,51 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "state machines in members of structures: an enum member loaded with the whole structure, and a member of a nested structure assigned on its own"
+input_file: tests/fixtures/dataflow/fsm_struct_member.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.r, event control
+top.go
+  comb input
+  read by top.rin, top.link
+top.busy
+  comb assign @38:10 <- (top.r[5:4] == 2'b1)
+top.sent
+  comb assign @39:10 <- (top.link[2:1] == 2)
+top.r
+  register always_ff @26:3 <- (!top.rst_n ? 6'b0 : top.rin)
+  read by top.busy, top.rin
+top.rin
+  [3:0] comb always_comb @15:3 <- ((top.r[5:4] == 2'b0) ? top.r[3:0] : ((top.r[5:4] == 2'b1) ? (top.r[3:0] + 1) : top.r[3:0]))
+  [5:4] comb always_comb @15:3 <- ((top.r[5:4] == 2'b0) ? (top.go ? 2'b1 : top.r[5:4]) : ((top.r[5:4] == 2'b1) ? ((top.r[3:0] == 9) ? 2'b10 : top.r[5:4]) : 2'b0))
+  read by top.r
+top.link
+  [2:1] register always_ff @30:3 <- ((top.link[2:1] == 0) ? (top.link[3] ? 2'b10 : hold) : 2'b0)
+  [3] register always_ff @30:3 <- top.go
+  read by top.sent, top.link
+-- registers --
+top.r: clock posedge top.clk, async reset when !top.rst_n to 6'b0, next top.rin
+top.link[2:1]: clock posedge top.clk, next ((top.link[2:1] == 0) ? (top.link[3] ? 2'b10 : hold) : 2'b0)
+top.link[3]: clock posedge top.clk, next top.go
+-- state machines --
+top.r[5:4]: states IDLE, RUN, DONE, reset IDLE
+  IDLE -> RUN when top.go
+  RUN -> DONE when (top.r[3:0] == 9)
+  DONE -> IDLE
+top.link[2:1]: states 2'b0, 2'b10
+  2'b0 -> 2'b10 when top.link[3]
+  2'b10 -> 2'b0
+-- cones --
+fan-out of top.clk: top.r, top.link
+fan-out of top.rst_n: top.r
+fan-out of top.go: top.r, top.link
+fan-in of top.busy: top.r
+fan-in of top.sent: top.link

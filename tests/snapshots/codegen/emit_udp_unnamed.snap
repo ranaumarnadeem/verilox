@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "elaborated output keeps a primitive instance without a name, its strengths and its delays"
+input_file: tests/fixtures/codegen/emit_udp_unnamed.v
+---
+== diagnostics ==
+(none)
+== output ==
+primitive mux2 (y, s, a, b);
+  output y;
+  input s, a, b;
+  table
+    0 1 ? : 1;
+    0 0 ? : 0;
+    1 ? 1 : 1;
+    1 ? 0 : 0;
+  endtable
+endprimitive
+
+module top (input logic s, input logic a, input logic b, output wire logic x, output wire logic y, output wire logic z);
+  mux2 (x, s, a, b);
+  mux2 (strong0, weak1) #(1, 2) (y, s, a, b);
+  mux2 (strong0, weak1) #(1, 2) u_named (z, s, b, a);
+endmodule

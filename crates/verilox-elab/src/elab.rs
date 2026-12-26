@@ -1826,8 +1826,22 @@ impl<'a> Elab<'a> {
         };
         let def = self.lib.find(&def_name).cloned();
         self.record(env, node, false);
+        let named = |h: &SyntaxNode| {
+            ast::name_of(h).is_some() || ast::child(h, SyntaxKind::ArgList).is_none()
+        };
         for hier in ast::children(node, SyntaxKind::HierInstance) {
+            let known = def.is_some() || self.opts.blackbox_unknown;
             match &def {
+                Some(d) if d.kind == DefKind::Primitive => self.record_check(env, &hier),
+                _ if known && !named(&hier) => {
+                    let span = self.lib.span(&tn);
+                    self.diag(
+                        Code::InstanceName,
+                        span,
+                        format!("instance of '{def_name}' has no name"),
+                    );
+                    self.record_check(env, &hier);
+                }
                 Some(d) if d.kind == DefKind::Interface => self.spawn(env, node, &hier, d),
                 Some(d) if d.kind == DefKind::Module => {
                     if let Some(st) = self.stack.last_mut() {
@@ -1839,7 +1853,6 @@ impl<'a> Elab<'a> {
                         });
                     }
                 }
-                Some(d) if d.kind == DefKind::Primitive => self.record_check(env, &hier),
                 _ => {
                     if self.opts.blackbox_unknown {
                         self.blackbox(env, node, &def_name, &hier);

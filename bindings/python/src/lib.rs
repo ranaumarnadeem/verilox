@@ -834,7 +834,7 @@ impl Dataflow {
             .map(|m| {
                 let state = |v: &LogicVec| m.state_name(design, v);
                 StateMachine {
-                    signal: path(design, m.signal),
+                    signal: analysis::signal_name(design, m.signal, m.lsb, m.width),
                     states: m.states.iter().map(state).collect(),
                     reset: m.reset.as_ref().map(state),
                     transitions: m

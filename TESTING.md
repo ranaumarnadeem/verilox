@@ -395,6 +395,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PA-140 | `parse/error_resetall_in_module` | 22.3 | 1 | `resetall inside a module is an error, before and between modules it is not; E-RESETALL |
 | PA-141 | `parse/net_alias` | 10.11 | 1 | alias of two and three nets, with selects and concatenations |
 | PA-142 | `parse/config_block` | 33.4 | 1 | a config block is kept as text and noted once |
+| PA-143 | `parse/udp_instance_unnamed` | 29.8 | 1 | primitive instances without a name, with strengths and delays, several in one statement |
 
 ### 8.4 Elaboration
 
@@ -508,6 +509,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-119 | `elab/enum_packed_array` | 6.19.3, 7.4.1 | 2 | a packed array of an enum type takes values that are not of the enum type |
 | EL-120 | `elab/error_generate_loop_limit` | 27.4 | 2 | endless generate loops, nested, in a finite loop and in several instances, are one error each and build no blocks; E-ELAB-LIMIT |
 | EL-121 | `elab/error_genvar_repeat` | 27.4 | 2 | a genvar with the same value twice ends the loop with one error and keeps the blocks before it; E-GENVAR-REPEAT |
+| EL-122 | `elab/error_instance_name` | 23.3.2, 29.8 | 2 | only an instance of a primitive can go without a name; E-INSTANCE-NAME |
 
 ### 8.5 Dataflow
 
@@ -620,6 +622,9 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-107 | `dataflow/pull_weak` | VLX-DATAFLOW, 28.10, 6.6.5 | 3 | pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED |
 | DF-108 | `dataflow/net_two_way` | VLX-DATAFLOW, 28.8, 10.11, 6.6.4 | 3 | tran gates and alias connect both ways and are followed one way, a trireg net keeps a charge that is not followed; W-UNFOLLOWED |
 | DF-109 | `dataflow/force_release` | VLX-DATAFLOW, 10.6.1, 10.6.2 | 3 | procedural assign and force give an unknown value, also to a signal of another instance; W-UNFOLLOWED for them, deassign and release |
+| DF-110 | `dataflow/udp_unnamed` | VLX-DATAFLOW, 29.8 | 3 | a primitive instance without a name drives its output like a named one |
+| DF-111 | `dataflow/fsm_struct_member` | VLX-DATAFLOW, 6.19, 7.2 | 3 | state machines in members of structures: an enum member loaded with the whole structure, and a member of a nested structure assigned on its own |
+| DF-112 | `dataflow/fsm_array_element` | VLX-DATAFLOW, 6.19, 7.4 | 3 | one state machine per element of an array of states; a counter and a tested bit of a vector are not state machines |
 
 ### 8.6 Codegen
 
@@ -701,3 +706,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-74 | `codegen/emit_error_copy_type` | VLX-EMIT, 6.19.3, 6.22.2, 7.2, 25.3 | 3 | elaborated output reports an enum variable that copies an interface signal typed by a parameter, and copies between signals of an unpacked structure without a type name; packed ones are fine |
 | CG-75 | `codegen/rtlil_error_not_followed` | VLX-RTLIL, 9.4.2.3, 9.4.3, 10.6.2, 10.11, 28.8, 28.10, 29.6 | 3 | rtlil reports what the design does not follow: iff in a list of events, force, a wait in an always block, a pull on a driven net, tran, alias and a toggling primitive |
 | CG-76 | `codegen/rtlil_clock_iff` | VLX-RTLIL, 9.4.2.3 | 3 | rtlil of a clock with iff loads the register only when the condition holds; an event control inside the block is a clock |
+| CG-77 | `codegen/emit_udp_unnamed` | VLX-EMIT, 29.3, 29.8 | 3 | elaborated output keeps a primitive instance without a name, its strengths and its delays |

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 use verilox_const::LogicVec;
-use verilox_elab::{Design, SignalId, Value};
+use verilox_elab::{Base, Design, SignalId, Ty, Value};
 
-use crate::dataflow::{Dataflow, DriverKind};
-use crate::node::{node_text, signal_name, Node};
+use crate::dataflow::{Dataflow, DriverKind, Register};
+use crate::node::{node_text, signal_name, total_width, Node};
 
 /// One transition of a state machine.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,8 +25,13 @@ pub struct Transition {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StateMachine {
-    /// The state register.
+    /// The signal that holds the state.
     pub signal: SignalId,
+    /// Lowest bit of the state in the signal, above 0 for a member of a
+    /// structure or an element of an array.
+    pub lsb: u32,
+    /// Number of bits of the state.
+    pub width: u32,
     /// Reset state, if the register resets to a constant.
     pub reset: Option<LogicVec>,
     /// Every state the register can hold: the reset state and every target.
@@ -44,7 +49,8 @@ struct Leaf {
 /// (`true`) or none of them (`false`).
 fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
     let Node::Op { op, args } = n else {
-        return None;
+        let one = || LogicVec::from_u64(1, 1, false);
+        return (st.is_enum && st.is(n) && st.width == 1).then(|| (true, vec![one()]));
     };
     match (op.as_str(), args.as_slice()) {
         ("!", [a]) => state_test(a, st).map(|(pos, vs)| (!pos, vs)),
@@ -64,22 +70,7 @@ fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
         },
         ("==" | "===" | "!=" | "!==", [x, y]) => {
             let v = match (x, y) {
-                (
-                    Node::Signal {
-                        signal: sig,
-                        lsb: 0,
-                        width: w,
-                    },
-                    Node::Const(v),
-                )
-                | (
-                    Node::Const(v),
-                    Node::Signal {
-                        signal: sig,
-                        lsb: 0,
-                        width: w,
-                    },
-                ) if *sig == st.sig && *w == st.width => v,
+                (s, Node::Const(v)) | (Node::Const(v), s) if st.is(s) => v,
                 _ => return None,
             };
             let equal = equal_state(v, st)?;
@@ -368,8 +359,17 @@ fn prune(path: Vec<Node>) -> Vec<Node> {
 /// The state register as the walk sees it.
 struct Reg {
     sig: SignalId,
+    lsb: u32,
     width: u32,
     signed: bool,
+    is_enum: bool,
+}
+
+impl Reg {
+    fn is(&self, n: &Node) -> bool {
+        matches!(n, Node::Signal { signal, lsb, width }
+            if (*signal, *lsb, *width) == (self.sig, self.lsb, self.width))
+    }
 }
 
 struct Walk<'a> {
@@ -388,32 +388,57 @@ impl Walk<'_> {
         conjuncts(c, &mut self.path);
     }
 
-    /// Collects the leaves of a next-state value. Returns `false` when a
-    /// leaf is neither a constant nor the state itself.
-    fn leaves(&mut self, n: &Node) -> bool {
+    /// Collects the leaves of a next-state value, whose bits from `at` up
+    /// are the state. Returns `false` when a leaf is neither a constant nor
+    /// the state itself.
+    fn leaves(&mut self, n: &Node, at: u32) -> bool {
+        let end = at.saturating_add(self.st.width);
         match n {
             Node::Const(v) => {
+                let bits = v
+                    .resize(v.width().max(end))
+                    .part_select(Some(i64::from(at)), self.st.width);
                 self.out.push(Leaf {
                     path: self.path.clone(),
-                    to: norm(v, self.st.width),
+                    to: norm(&bits, self.st.width),
                 });
                 true
             }
             Node::Hold => true,
+            Node::Signal { width, .. } if *width < end => false,
             Node::Signal {
-                signal: sig,
-                lsb: 0,
-                width,
-            } if *sig == self.st.sig && *width == self.st.width => true,
-            Node::Signal { .. } if !self.through => match next_value(self.df, n, self.st.width) {
-                Some(v) => {
-                    self.through = true;
-                    let ok = self.leaves(&v);
-                    self.through = false;
-                    ok
+                signal: sig, lsb, ..
+            } if *sig == self.st.sig && lsb.saturating_add(at) == self.st.lsb => true,
+            Node::Signal {
+                signal: sig, lsb, ..
+            } if !self.through => {
+                match next_value(self.df, *sig, lsb.saturating_add(at), self.st.width) {
+                    Some((v, at)) => {
+                        self.through = true;
+                        let ok = self.leaves(v, at);
+                        self.through = false;
+                        ok
+                    }
+                    None => false,
                 }
-                None => false,
-            },
+            }
+            Node::Slice { base, lsb, width } if *width >= end => {
+                self.leaves(base, lsb.saturating_add(at))
+            }
+            Node::Op { op, args } if op == "{}" => {
+                let mut low = 0u32;
+                for a in args.iter().rev() {
+                    let Some(w) = width_of(a) else {
+                        return false;
+                    };
+                    let high = low.saturating_add(w);
+                    if at < high {
+                        return at >= low && end <= high && self.leaves(a, at - low);
+                    }
+                    low = high;
+                }
+                false
+            }
             Node::Mux {
                 cond,
                 then_value: then,
@@ -422,20 +447,20 @@ impl Walk<'_> {
             } => {
                 let c = simplify(cond);
                 match known(&c, &self.facts) {
-                    Some(true) => return self.leaves(then),
-                    Some(false) => return self.leaves(els),
+                    Some(true) => return self.leaves(then, at),
+                    Some(false) => return self.leaves(els, at),
                     None => {}
                 }
                 let (p, f) = (self.path.len(), self.facts.len());
                 self.enter(c.clone(), true);
-                let a = self.leaves(then);
+                let a = self.leaves(then, at);
                 self.path.truncate(p);
                 self.facts.truncate(f);
                 if !a {
                     return false;
                 }
                 self.enter(c, false);
-                let b = self.leaves(els);
+                let b = self.leaves(els, at);
                 self.path.truncate(p);
                 self.facts.truncate(f);
                 b
@@ -445,24 +470,107 @@ impl Walk<'_> {
     }
 }
 
-/// The value of a combinational signal that a register loads, as in the
-/// two-process style with `state <= next_state`.
-fn next_value(df: &Dataflow, next: &Node, width: u32) -> Option<Node> {
-    let Node::Signal {
-        signal: sig,
-        lsb: 0,
-        width: w,
-    } = next
-    else {
-        return None;
-    };
-    let drivers: Vec<_> = df.drivers_of(*sig).collect();
-    match drivers.as_slice() {
-        [d] if d.kind == DriverKind::Comb && d.lsb == 0 && d.width == *w && *w == width => {
-            Some(d.value.clone())
-        }
+/// Bits of a value whose text alone says how many it has.
+fn width_of(n: &Node) -> Option<u32> {
+    match n {
+        Node::Const(v) => Some(v.width()),
+        Node::Signal { width, .. }
+        | Node::Dynamic { width, .. }
+        | Node::Select { width, .. }
+        | Node::Slice { width, .. } => Some(*width),
+        Node::Mux {
+            then_value,
+            else_value,
+            ..
+        } => width_of(then_value).or_else(|| width_of(else_value)),
+        Node::Op { op, args } if op == "{}" => args
+            .iter()
+            .try_fold(0u32, |w, a| Some(w.saturating_add(width_of(a)?))),
         _ => None,
     }
+}
+
+/// The value that the bits of a combinational signal come from, and where in
+/// it they start, as in the two-process style with `state <= next_state`.
+fn next_value(df: &Dataflow, sig: SignalId, lsb: u32, width: u32) -> Option<(&Node, u32)> {
+    let end = lsb.saturating_add(width);
+    let mut drivers = df
+        .drivers_of(sig)
+        .filter(|d| d.lsb < end && lsb < d.lsb.saturating_add(d.width));
+    let d = drivers.next()?;
+    let alone = drivers.next().is_none();
+    let whole = d.lsb <= lsb && end <= d.lsb.saturating_add(d.width);
+    (alone && whole && d.kind == DriverKind::Comb).then(|| (&d.value, lsb - d.lsb))
+}
+
+/// A signal, or a member or an element of it.
+struct Part<'a> {
+    signed: bool,
+    names: &'a [(String, LogicVec)],
+}
+
+/// The part of `ty` that is exactly bits `lsb..lsb + width`.
+fn part(ty: &Ty, lsb: u32, width: u32) -> Option<Part<'_>> {
+    let named = |signed| {
+        let fits = |(_, v): &&(String, LogicVec)| v.width() == width;
+        let names = ty.enum_values.first().filter(fits);
+        Part {
+            signed,
+            names: names.map_or(&[], |_| &ty.enum_values),
+        }
+    };
+    let (value, element) = (ty.width(), ty.elem_width);
+    let at = lsb.checked_rem(value)?;
+    if at == 0 && width == value {
+        return Some(named(ty.signed));
+    }
+    if !matches!(ty.base, Base::Enum | Base::Struct | Base::Union) {
+        return None;
+    }
+    let at = at.checked_rem(element)?;
+    if at == 0 && width == element {
+        return Some(named(false));
+    }
+    let end = at.checked_add(width)?;
+    ty.members
+        .iter()
+        .filter(|m| m.offset <= at && end <= m.offset.saturating_add(total_width(&m.ty)))
+        .find_map(|m| part(&m.ty, at - m.offset, width))
+}
+
+/// Parts of registers that are compared with a constant.
+fn tested_parts(design: &Design, df: &Dataflow) -> HashMap<SignalId, BTreeSet<(u32, u32)>> {
+    let mut out: HashMap<SignalId, BTreeSet<(u32, u32)>> = HashMap::new();
+    for r in &df.registers {
+        let sig = df.drivers[r.driver].signal;
+        let ty = design[sig.instance()]
+            .signals
+            .get(sig.index())
+            .map(|s| &s.ty);
+        if ty.is_some_and(|t| !t.members.is_empty() || !t.unpacked.is_empty()) {
+            out.entry(sig).or_default();
+        }
+    }
+    if out.is_empty() {
+        return out;
+    }
+    let mut test = |n: &Node| {
+        let Node::Op { op, args } = n else { return };
+        if !matches!(op.as_str(), "==" | "===" | "!=" | "!==") {
+            return;
+        }
+        if let [Node::Signal { signal, lsb, width }, Node::Const(_)]
+        | [Node::Const(_), Node::Signal { signal, lsb, width }] = args.as_slice()
+        {
+            if let Some(parts) = out.get_mut(signal) {
+                parts.insert((*lsb, *width));
+            }
+        }
+    };
+    for d in &df.drivers {
+        d.value.visit(&mut test);
+    }
+    out
 }
 
 /// A condition with its tests on the state decided for state `f`.
@@ -511,130 +619,153 @@ impl StateTest {
 /// State machines among the registers of `df`.
 pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
     let mut out = Vec::new();
+    let tested = tested_parts(design, df);
     for r in &df.registers {
         let d = &df.drivers[r.driver];
-        let state = d.signal;
-        let Some(sig) = design[state.instance()].signals.get(state.index()) else {
-            continue;
+        let inside = |&(lsb, width): &(u32, u32)| {
+            let end = lsb.saturating_add(width);
+            (lsb, width) != (d.lsb, d.width) && d.lsb <= lsb && end <= d.lsb.saturating_add(d.width)
         };
-        let width = sig.ty.width();
-        if !sig.ty.unpacked.is_empty() || d.lsb != 0 || d.width != width {
-            continue;
-        }
-        // Everything but the asynchronous reset: a constant loaded under one
-        // signal may be a synchronous reset or a real transition.
-        let value = match (&r.async_reset, &d.value) {
-            (
-                Some(_),
-                Node::Mux {
-                    else_value: els, ..
-                },
-            ) => (**els).clone(),
-            _ => d.value.clone(),
-        };
-        let st = Reg {
-            sig: state,
-            width,
-            signed: sig.ty.signed,
-        };
-        let mut walk = Walk {
-            st,
-            df,
-            through: false,
-            path: Vec::new(),
-            facts: Vec::new(),
-            out: Vec::new(),
-        };
-        if !walk.leaves(&value) {
-            continue;
-        }
-        let found = walk.out;
-        let reset = r
-            .async_reset
-            .as_ref()
-            .or(r.sync_reset.as_ref())
-            .and_then(|rs| match &rs.value {
-                Node::Const(v) => norm(v, width),
-                _ => None,
-            });
-        let mut states = Vec::new();
-        let mut seen = HashSet::new();
-        if let Some(v) = &reset {
-            seen.insert(v.clone());
-            states.push(v.clone());
-        }
-        let mut tested = false;
-        let mut paths = Vec::new();
-        for leaf in found {
-            let Some(to) = leaf.to else { continue };
-            let mut test = StateTest::default();
-            let rest = test.split(leaf.path, &walk.st);
-            let conds = test.split(prune(rest), &walk.st);
-            tested |= test.allowed.is_some();
-            if test.allowed.as_ref().is_some_and(Vec::is_empty) {
-                continue;
-            }
-            if seen.insert(to.clone()) {
-                states.push(to.clone());
-            }
-            paths.push((test, conds, to));
-        }
-        if !tested || states.len() < 2 {
-            continue;
-        }
-        let first = usize::from(reset.is_some());
-        states[first..].sort_by_key(|v| v.to_biguint());
-        let mut transitions = Vec::new();
-        for (test, conds, to) in paths {
-            let from: Vec<&LogicVec> = match &test.allowed {
-                Some(a) => a.iter().collect(),
-                None => states.iter().collect(),
-            };
-            for f in from {
-                if *f == to || test.excluded.contains(f) || !seen.contains(f) {
-                    continue;
-                }
-                let mut kept = Vec::new();
-                let mut possible = true;
-                for c in &conds {
-                    let c = in_state(c, &walk.st, f);
-                    match const_truth(&c) {
-                        Some(true) => {}
-                        Some(false) => possible = false,
-                        None => kept.push(c),
-                    }
-                }
-                if possible {
-                    transitions.push(Transition {
-                        source: f.clone(),
-                        target: to.clone(),
-                        when: kept,
-                    });
-                }
-            }
-        }
-        out.push(StateMachine {
-            signal: state,
-            reset,
-            states,
-            transitions,
-        });
+        let parts = tested.get(&d.signal).into_iter().flatten().copied();
+        let ranges = [(d.lsb, d.width)].into_iter().chain(parts.filter(inside));
+        out.extend(ranges.filter_map(|(lsb, width)| state_machine(design, df, r, lsb, width)));
     }
     out
 }
 
+/// The state machine in bits `lsb..lsb + width` of a register, if they are
+/// one.
+fn state_machine(
+    design: &Design,
+    df: &Dataflow,
+    r: &Register,
+    lsb: u32,
+    width: u32,
+) -> Option<StateMachine> {
+    let d = &df.drivers[r.driver];
+    let state = d.signal;
+    let sig = design[state.instance()].signals.get(state.index())?;
+    let part = part(&sig.ty, lsb, width)?;
+    let at = lsb - d.lsb;
+    // Everything but the asynchronous reset: a constant loaded under one
+    // signal may be a synchronous reset or a real transition.
+    let value = match (&r.async_reset, &d.value) {
+        (
+            Some(_),
+            Node::Mux {
+                else_value: els, ..
+            },
+        ) => els,
+        _ => &d.value,
+    };
+    let st = Reg {
+        sig: state,
+        lsb,
+        width,
+        signed: part.signed,
+        is_enum: !part.names.is_empty(),
+    };
+    let mut walk = Walk {
+        st,
+        df,
+        through: false,
+        path: Vec::new(),
+        facts: Vec::new(),
+        out: Vec::new(),
+    };
+    if !walk.leaves(value, at) {
+        return None;
+    }
+    let found = walk.out;
+    let reset = r
+        .async_reset
+        .as_ref()
+        .or(r.sync_reset.as_ref())
+        .and_then(|rs| match &rs.value {
+            Node::Const(v) => {
+                let v = v.resize(v.width().max(at.saturating_add(width)));
+                norm(&v.part_select(Some(i64::from(at)), width), width)
+            }
+            _ => None,
+        });
+    let mut states = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(v) = &reset {
+        seen.insert(v.clone());
+        states.push(v.clone());
+    }
+    let mut tested = false;
+    let mut paths = Vec::new();
+    for leaf in found {
+        let Some(to) = leaf.to else { continue };
+        let mut test = StateTest::default();
+        let rest = test.split(leaf.path, &walk.st);
+        let conds = test.split(prune(rest), &walk.st);
+        tested |= test.allowed.is_some();
+        if test.allowed.as_ref().is_some_and(Vec::is_empty) {
+            continue;
+        }
+        if seen.insert(to.clone()) {
+            states.push(to.clone());
+        }
+        paths.push((test, conds, to));
+    }
+    if !tested || states.len() < 2 {
+        return None;
+    }
+    let first = usize::from(reset.is_some());
+    states[first..].sort_by_key(|v| v.to_biguint());
+    let mut transitions = Vec::new();
+    for (test, conds, to) in paths {
+        let from: Vec<&LogicVec> = match &test.allowed {
+            Some(a) => a.iter().collect(),
+            None => states.iter().collect(),
+        };
+        for f in from {
+            if *f == to || test.excluded.contains(f) || !seen.contains(f) {
+                continue;
+            }
+            let mut kept = Vec::new();
+            let mut possible = true;
+            for c in &conds {
+                let c = in_state(c, &walk.st, f);
+                match const_truth(&c) {
+                    Some(true) => {}
+                    Some(false) => possible = false,
+                    None => kept.push(c),
+                }
+            }
+            if possible {
+                transitions.push(Transition {
+                    source: f.clone(),
+                    target: to.clone(),
+                    when: kept,
+                });
+            }
+        }
+    }
+    Some(StateMachine {
+        signal: state,
+        lsb,
+        width,
+        reset,
+        states,
+        transitions,
+    })
+}
+
 impl StateMachine {
-    /// Name of a state: its enum constant when the register has an enum
-    /// type, otherwise its value.
+    /// Name of a state: its enum constant when the state has an enum type,
+    /// otherwise its value.
     pub fn state_name(&self, design: &Design, v: &LogicVec) -> String {
         let named = design[self.signal.instance()]
             .signals
             .get(self.signal.index())
-            .and_then(|s| {
-                let w = s.ty.width();
-                s.ty.enum_values
+            .and_then(|s| part(&s.ty, self.lsb, self.width))
+            .and_then(|p| {
+                p.names
                     .iter()
-                    .find(|(_, e)| norm(e, w).as_ref() == Some(v))
+                    .find(|(_, e)| norm(e, self.width).as_ref() == Some(v))
             });
         match named {
             Some((name, _)) => name.clone(),
@@ -658,7 +789,7 @@ pub fn fsm_text(design: &Design, fsms: &[StateMachine]) -> String {
         let _ = write!(
             out,
             "{}: states {}",
-            signal_name(design, m.signal, 0, u32::MAX),
+            signal_name(design, m.signal, m.lsb, m.width),
             states.join(", ")
         );
         if let Some(r) = &m.reset {
@@ -695,7 +826,7 @@ pub fn fsm_dot(design: &Design, fsms: &[StateMachine]) -> String {
         let _ = writeln!(
             out,
             "  subgraph cluster_{i} {{\n    label={};",
-            quote(&signal_name(design, m.signal, 0, u32::MAX))
+            quote(&signal_name(design, m.signal, m.lsb, m.width))
         );
         for (j, s) in m.states.iter().enumerate() {
             let shape = if m.reset.as_ref() == Some(s) {

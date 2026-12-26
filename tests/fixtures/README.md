@@ -132,6 +132,7 @@ becomes the source of truth and this table is generated from it.
 | `E-RESETALL` | parse | `` `resetall`` inside a design element |
 | `E-UNDECLARED` | elab | Undeclared identifier |
 | `E-UNKNOWN-MODULE` | elab | Instance of an undefined module |
+| `E-INSTANCE-NAME` | elab | Instance without a name of something that is not a primitive |
 | `E-MODPORT-DIR` | elab | Signal driven against its modport direction |
 | `E-PARAM-LOCAL` | elab | Override of a localparam |
 | `E-PARAM-UNKNOWN` | elab | Override of a parameter that does not exist |

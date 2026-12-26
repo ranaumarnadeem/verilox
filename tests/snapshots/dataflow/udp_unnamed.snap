@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a primitive instance without a name drives its output like a named one
+input_file: tests/fixtures/dataflow/udp_unnamed.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.s
+  comb input
+  read by top.x, top.y
+top.a
+  comb input
+  read by top.x, top.y
+top.b
+  comb input
+  read by top.x, top.y
+top.x
+  comb assign @17:8 <- (top.s ? top.b : top.a)
+top.y
+  comb assign @18:8 <- (top.s ? top.a : top.b)
+-- cones --
+fan-out of top.s: top.x, top.y
+fan-out of top.a: top.x, top.y
+fan-out of top.b: top.x, top.y
+fan-in of top.x: top.s, top.a, top.b
+fan-in of top.y: top.s, top.a, top.b

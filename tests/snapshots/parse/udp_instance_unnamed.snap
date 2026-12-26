@@ -1,0 +1,82 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "primitive instances without a name, with strengths and delays, several in one statement"
+input_file: tests/fixtures/parse/udp_instance_unnamed.v
+---
+== diagnostics ==
+(none)
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    PortList `(input s, a, b, output w, x, y, z)`
+      AnsiPort `input s`
+        Name `s`
+      AnsiPort `a`
+        Name `a`
+      AnsiPort `b`
+        Name `b`
+      AnsiPort `output w`
+        Name `w`
+      AnsiPort `x`
+        Name `x`
+      AnsiPort `y`
+        Name `y`
+      AnsiPort `z`
+        Name `z`
+    Instantiation `mux2 (w, s, a, b);`
+      TypeName `mux2`
+      HierInstance `(w, s, a, b)`
+        ArgList `(w, s, a, b)`
+          OrderedArg `w`
+            NameExpr `w`
+          OrderedArg `s`
+            NameExpr `s`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg `b`
+            NameExpr `b`
+    Instantiation `mux2 #3 (x, s, a, b), u_named (y, s, a, b);`
+      TypeName `mux2`
+      ParamValueAssign `#3`
+        LiteralExpr `3`
+      HierInstance `(x, s, a, b)`
+        ArgList `(x, s, a, b)`
+          OrderedArg `x`
+            NameExpr `x`
+          OrderedArg `s`
+            NameExpr `s`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg `b`
+            NameExpr `b`
+      HierInstance `u_named (y, s, a, b)`
+        Name `u_named`
+        ArgList `(y, s, a, b)`
+          OrderedArg `y`
+            NameExpr `y`
+          OrderedArg `s`
+            NameExpr `s`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg `b`
+            NameExpr `b`
+    Instantiation `mux2 (strong0, weak1) #(1, 2) (z, s, a, b);`
+      TypeName `mux2`
+      Strength `(strong0, weak1)`
+      ParamValueAssign `#(1, 2)`
+        ArgList `(1, 2)`
+          OrderedArg `1`
+            LiteralExpr `1`
+          OrderedArg `2`
+            LiteralExpr `2`
+      HierInstance `(z, s, a, b)`
+        ArgList `(z, s, a, b)`
+          OrderedArg `z`
+            NameExpr `z`
+          OrderedArg `s`
+            NameExpr `s`
+          OrderedArg `a`
+            NameExpr `a`
+          OrderedArg `b`
+            NameExpr `b`

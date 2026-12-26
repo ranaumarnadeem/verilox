@@ -81,6 +81,7 @@ codes! {
     NonSynth => "N-NONSYNTH", "Non-synthesizable construct kept but ignored by analysis";
     Undeclared => "E-UNDECLARED", "Undeclared identifier";
     UnknownModule => "E-UNKNOWN-MODULE", "Instance of an undefined module";
+    InstanceName => "E-INSTANCE-NAME", "Instance without a name of something that is not a primitive";
     ModportDir => "E-MODPORT-DIR", "Signal driven against its modport direction";
     ParamLocal => "E-PARAM-LOCAL", "Override of a localparam";
     ParamUnknown => "E-PARAM-UNKNOWN", "Override of a parameter that does not exist";

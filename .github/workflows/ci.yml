@@ -172,6 +172,7 @@ jobs:
       - run: bash scripts/fetch_corpus.sh
       - name: Gate-level netlists of PicoRV32, one core and eight
         run: |
+          sudo apt-get update
           sudo apt-get install -y yosys
           bash bench/make_netlist.sh
           bash bench/make_netlist.sh 8
@@ -227,6 +228,7 @@ jobs:
           python scripts/check_emitted_with_slang.py ibex.sv picorv32.sv serv.sv
       - name: No design needs many more instructions than before
         run: |
+          sudo apt-get update
           sudo apt-get install -y valgrind
           set -o pipefail
           bash scripts/instruction_counts.sh | tee -a "$GITHUB_STEP_SUMMARY"

@@ -328,7 +328,7 @@ fn ident_item(p: &mut Parser) {
     match p.nth(1) {
         Hash if class_scope(p) => skip_statement(p, "class scope declaration"),
         Hash if class_variable(p) => data_decl(p),
-        Hash => instantiation(p),
+        Hash | LParen => instantiation(p),
         Ident | EscapedIdent => {
             let after = skip_dims(p, 2);
             if p.nth(after) == LParen {
@@ -771,13 +771,19 @@ fn instantiation(p: &mut Parser) {
     let t = p.start();
     p.bump();
     t.complete(p, TypeName);
+    if at_strength(p) {
+        strength(p);
+    }
     if p.at(Hash) {
         param_value_assign(p);
     }
     loop {
         let h = p.start();
-        name(p);
-        unpacked_dims(p);
+        // LRM 29.8: an instance of a primitive needs no name.
+        if !p.at(LParen) {
+            name(p);
+            unpacked_dims(p);
+        }
         if p.at(LParen) {
             arg_list(p);
         } else {

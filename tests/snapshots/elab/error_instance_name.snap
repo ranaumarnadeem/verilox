@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: only an instance of a primitive can go without a name
+input_file: tests/fixtures/elab/error_instance_name.sv
+---
+== diagnostics ==
+E-INSTANCE-NAME 20:3 instance of 'child' has no name
+== output ==
+top (module top)
+  port input a: logic
+  port output x: logic
+  port output y: logic
+  port output z: logic
+  net a: logic width 1
+  var x: logic width 1
+  var y: logic width 1
+  var z: logic width 1
+top.u_child (module child)
+  port input a: logic
+  port output y: logic
+  net a: logic width 1
+  var y: logic width 1
+-- specializations --
+top: 1
+child: 1
