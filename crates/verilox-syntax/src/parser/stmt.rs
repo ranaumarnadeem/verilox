@@ -304,13 +304,25 @@ fn if_stmt(p: &mut Parser) {
     p.eat(KwUnique);
     p.eat(KwUnique0);
     p.eat(KwPriority);
-    p.bump();
-    paren_expr(p);
-    statement_or_null(p);
-    if p.eat(KwElse) {
+    // `else if` nests in the last branch, so that a long chain would reach
+    // the nesting limit.
+    let mut open = vec![m];
+    loop {
+        p.bump();
+        paren_expr(p);
         statement_or_null(p);
+        if !p.eat(KwElse) {
+            break;
+        }
+        if !p.at(KwIf) {
+            statement_or_null(p);
+            break;
+        }
+        open.push(p.start());
     }
-    m.complete(p, IfStmt);
+    while let Some(m) = open.pop() {
+        m.complete(p, IfStmt);
+    }
 }
 
 fn case_stmt(p: &mut Parser) {

@@ -106,14 +106,14 @@ fn norm(v: &LogicVec, width: u32) -> Option<LogicVec> {
     v.is_known().then_some(v)
 }
 
-fn conjuncts(n: Node, out: &mut Vec<Node>) {
-    match n {
+fn conjuncts(mut n: Node, out: &mut Vec<Node>) {
+    match &mut n {
         Node::Op { op, args, .. } if op == "&&" && args.len() == 2 => {
             for a in args {
-                conjuncts(a, out);
+                conjuncts(a.take(), out);
             }
         }
-        other => out.push(other),
+        _ => out.push(n),
     }
 }
 
@@ -153,18 +153,18 @@ fn operand(n: &Node) -> Node {
 
 /// `!n`, with double negation removed and `||` distributed so that the
 /// result splits into conjuncts.
-fn negate(n: Node) -> Node {
-    match n {
-        Node::Const(ref v) => match v.to_bool() {
+fn negate(mut n: Node) -> Node {
+    match &mut n {
+        Node::Const(v) => match v.to_bool() {
             Some(b) => bool_const(!b),
             None => Node::logic("!", vec![n]),
         },
-        Node::Op { op, mut args, .. } if op == "!" && args.len() == 1 => match args.pop() {
+        Node::Op { op, args, .. } if op == "!" && args.len() == 1 => match args.pop() {
             Some(a) if is_bool(&a) => a,
             Some(a) => Node::logic("!", vec![Node::logic("!", vec![a])]),
             None => bool_const(false),
         },
-        Node::Op { op, mut args, .. } if op == "||" && args.len() == 2 => {
+        Node::Op { op, args, .. } if op == "||" && args.len() == 2 => {
             let b = args.pop().map(negate);
             let a = args.pop().map(negate);
             match (a, b) {
@@ -172,7 +172,7 @@ fn negate(n: Node) -> Node {
                 _ => bool_const(false),
             }
         }
-        other => Node::logic("!", vec![other]),
+        _ => Node::logic("!", vec![n]),
     }
 }
 
@@ -560,6 +560,10 @@ impl StateTest {
 
 /// State machines among the registers of `df`.
 pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
+    df.roomy(|| machines(design, df))
+}
+
+fn machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
     let mut out = Vec::new();
     let tested = tested_parts(design, df);
     for r in &df.registers {

@@ -83,6 +83,10 @@ impl Dataflow {
     /// directly, with the registers they reach. Apply
     /// [`Dataflow::with_constants`] first to see the design in test mode.
     pub fn test_issues(&self) -> Vec<TestIssue> {
+        self.roomy(|| self.issues())
+    }
+
+    fn issues(&self) -> Vec<TestIssue> {
         let mut clocks: HashMap<(SignalId, u32), Option<Reason>> = HashMap::new();
         let mut groups: Vec<TestIssue> = Vec::new();
         let mut known: HashMap<Key, Vec<usize>> = HashMap::new();
@@ -179,6 +183,10 @@ impl Dataflow {
     /// latches that load a plain copy of one bit whenever they load. Apply
     /// [`Dataflow::with_constants`] with the scan enable active first.
     pub fn scan_chain(&self, output: SignalBits) -> ScanChain {
+        self.roomy(|| self.chain(output))
+    }
+
+    fn chain(&self, output: SignalBits) -> ScanChain {
         let register: HashMap<usize, &Node> = self
             .registers
             .iter()

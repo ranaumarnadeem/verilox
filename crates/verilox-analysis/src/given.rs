@@ -487,6 +487,10 @@ impl Dataflow {
     /// one value counts as having it. Diagnostics stay the ones of the
     /// design as it is.
     pub fn with_constants(&self, given: &[(SignalBits, LogicVec)]) -> Dataflow {
+        self.roomy(|| self.given(given))
+    }
+
+    fn given(&self, given: &[(SignalBits, LogicVec)]) -> Dataflow {
         let mut known = propagate(self, given);
         let mut df = self.clone();
         if known.values.is_empty() {

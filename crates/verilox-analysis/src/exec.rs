@@ -195,19 +195,18 @@ pub(crate) struct Outcome {
     pub unfollowed: Vec<(Span, String)>,
 }
 
-pub(crate) fn slice(node: Node, off: u32, width: u32, total: u32) -> Node {
+pub(crate) fn slice(mut node: Node, off: u32, width: u32, total: u32) -> Node {
     if off == 0 && width >= total {
         return node;
     }
-    match node {
-        Node::Slice { base, lsb, .. } => Node::Slice {
-            base,
-            lsb: lsb.saturating_add(off),
-            width,
-        },
+    match &mut node {
+        Node::Slice { lsb, width: w, .. } => {
+            (*lsb, *w) = (lsb.saturating_add(off), width);
+            node
+        }
         Node::Const(v) => Node::Const(v.part_select(Some(i64::from(off)), width)),
-        other => Node::Slice {
-            base: Box::new(other),
+        _ => Node::Slice {
+            base: Box::new(node),
             lsb: off,
             width,
         },

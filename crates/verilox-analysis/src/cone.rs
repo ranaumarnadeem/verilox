@@ -89,6 +89,9 @@ fn in_operand((low, end): (u32, u32), width: Option<u32>, signed: bool) -> (u32,
 
 /// Calls `f` with the bits of signals that bits `low..end` of `n` depend on.
 pub(crate) fn sources(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, u32, u32)) {
+    if let Node::Mux { .. } = n {
+        return sources_of_choice(n, range, f);
+    }
     let (low, end) = (range.0, range.1.min(n.width().unwrap_or(u32::MAX)));
     if low >= end {
         return;
@@ -109,16 +112,7 @@ pub(crate) fn sources(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, 
             sources(base, ALL, f);
             sources(index, ALL, f);
         }
-        Node::Mux {
-            cond,
-            then_value,
-            else_value,
-            ..
-        } => {
-            sources(cond, ALL, f);
-            sources(then_value, (low, end), f);
-            sources(else_value, (low, end), f);
-        }
+        Node::Mux { .. } => sources_of_choice(n, range, f),
         Node::Unknown(args) => args.iter().for_each(|a| sources(a, ALL, f)),
         Node::Op {
             op,
@@ -173,9 +167,55 @@ pub(crate) fn sources(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, 
     }
 }
 
+/// [`sources`] of a chain of conditions, whose width is that of the widest
+/// branch still open. Asking every step for its width would take the square
+/// of the length.
+fn sources_of_choice(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, u32, u32)) {
+    let mut steps = Vec::new();
+    let mut last = n;
+    while let Node::Mux {
+        cond,
+        then_value,
+        else_value,
+        ..
+    } = last
+    {
+        steps.push((cond, then_value, None));
+        last = else_value;
+    }
+    let mut width = last.width();
+    for (_, value, open) in steps.iter_mut().rev() {
+        width = value.width().zip(width).map(|(a, b)| a.max(b));
+        *open = width;
+    }
+    for (cond, value, open) in steps {
+        if range.0 < range.1.min(open.unwrap_or(u32::MAX)) {
+            sources(cond, ALL, f);
+            sources(value, range, f);
+        }
+    }
+    sources(last, range, f);
+}
+
 /// The bits of `n` that depend on `bits` of `signal`.
 pub(crate) fn affected(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
     let mut out = Ranges::default();
+    let mut n = n;
+    while let Node::Mux {
+        cond,
+        then_value,
+        else_value,
+        ..
+    } = n
+    {
+        if !affected(cond, signal, bits).is_empty() {
+            out.add(0, n.width().unwrap_or(u32::MAX));
+            return out;
+        }
+        let then = affected(then_value, signal, bits);
+        then.iter().for_each(|(a, b)| out.add(a, b));
+        n = else_value;
+    }
     let all = reached(n, signal, bits);
     for (low, end) in all.within(0, n.width().unwrap_or(u32::MAX)) {
         out.add(low, end);
@@ -216,20 +256,7 @@ fn reached(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
                 out.add(ALL.0, ALL.1);
             }
         }
-        Node::Mux {
-            cond,
-            then_value,
-            else_value,
-            ..
-        } => {
-            if !of(cond).is_empty() {
-                out.add(ALL.0, ALL.1);
-                return out;
-            }
-            for v in [then_value, else_value] {
-                of(v).iter().for_each(|(a, b)| out.add(a, b));
-            }
-        }
+        Node::Mux { .. } => return of(n),
         Node::Unknown(args) => {
             if any(args) {
                 out.add(ALL.0, ALL.1);
@@ -390,17 +417,24 @@ impl Dataflow {
         let (low, end) = self.inside(bits);
         let mut read = Ranges::default();
         read.add(low, end);
-        self.readers_of(bits.signal).filter(move |d| {
+        let used = |d: &&Driver| {
             let to = affected(&d.value, bits.signal, &read);
-            let used = to.within(0, d.width.max(1)).next().is_some();
-            used
-        })
+            let mut to = to.within(0, d.width.max(1));
+            to.next().is_some()
+        };
+        let readers = || self.readers_of(bits.signal).filter(used).collect();
+        let readers: Vec<&Driver> = self.roomy(readers);
+        readers.into_iter()
     }
 
     /// What some bits of a signal depend on through combinational logic, bit
     /// by bit through selects, concatenations and bitwise operators. The
     /// cone also ends at every signal of `stop`.
     pub fn fan_in_bits(&self, of: SignalBits, stop: &BTreeSet<SignalId>) -> BitCone {
+        self.roomy(|| self.cone_of(of, stop))
+    }
+
+    fn cone_of(&self, of: SignalBits, stop: &BTreeSet<SignalId>) -> BitCone {
         let mut front = Front::default();
         let mut own = BTreeSet::new();
         let (low, end) = self.inside(of);
@@ -479,6 +513,15 @@ impl Dataflow {
         of: SignalBits,
         stop: &BTreeSet<SignalId>,
     ) -> Vec<SignalBits> {
+        self.roomy(|| self.reached_from(design, of, stop))
+    }
+
+    fn reached_from(
+        &self,
+        design: &Design,
+        of: SignalBits,
+        stop: &BTreeSet<SignalId>,
+    ) -> Vec<SignalBits> {
         let mut ends: BTreeMap<SignalId, Ranges> = BTreeMap::new();
         let mut front = Front::default();
         let (low, end) = self.inside(of);
@@ -525,6 +568,10 @@ impl Dataflow {
     /// registers and memories only when `registers` is set. Clocks are not
     /// part of a value.
     pub fn path(&self, from: SignalBits, to: SignalBits, registers: bool) -> Option<Vec<PathStep>> {
+        self.roomy(|| self.shortest(from, to, registers))
+    }
+
+    fn shortest(&self, from: SignalBits, to: SignalBits, registers: bool) -> Option<Vec<PathStep>> {
         let (from_low, from_end) = self.inside(from);
         let mut steps: Vec<(PathStep, Option<usize>)> = Vec::new();
         let mut seen: HashMap<SignalId, Ranges> = HashMap::new();

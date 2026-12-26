@@ -20,6 +20,7 @@ use verilox_elab::ir::{
 use verilox_elab::{
     Design, Direction, Instance, InstanceId, InstanceKind, ParamValue, SignalId, Value,
 };
+use verilox_span::internal::on_large_stack;
 use verilox_span::Span;
 
 use crate::elab_emit::specializations;
@@ -28,10 +29,6 @@ use memory::Memory;
 
 /// Deepest a recursive function or task is expanded (LRM 13.4.2).
 const MAX_RECURSION: usize = 64;
-
-/// Stack reserved for emission, which recurses through expressions and
-/// inlined calls; only the part that is used is committed.
-const STACK: usize = 1 << 30;
 
 /// Most bits the branches of one write at a run-time position may copy.
 const MAX_WRITE_BITS: u64 = 1 << 26;
@@ -48,13 +45,7 @@ pub struct Rtlil {
 
 /// Writes the elaborated design as RTLIL.
 pub fn emit_rtlil(design: &Design) -> Rtlil {
-    let worker = std::thread::Builder::new().stack_size(STACK);
-    std::thread::scope(|scope| match worker.spawn_scoped(scope, || emit(design)) {
-        Ok(handle) => handle
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-        Err(_) => emit(design),
-    })
+    on_large_stack(|| emit(design))
 }
 
 fn emit(design: &Design) -> Rtlil {
@@ -215,17 +206,19 @@ impl Hier {
             let inst = &design[reader];
             let mut refs = BTreeSet::new();
             let mut note = |e: &Expr| {
-                for s in e.signals() {
-                    if s.instance() != reader
-                        && design[s.instance()].kind != InstanceKind::Interface
-                    {
-                        refs.insert(s);
-                    }
+                let (ExprKind::Signal { signal: s, .. } | ExprKind::Dynamic { signal: s, .. }) =
+                    e.kind
+                else {
+                    return;
+                };
+                let outside = s.instance() != reader;
+                if outside && design[s.instance()].kind != InstanceKind::Interface {
+                    refs.insert(s);
                 }
             };
             for p in &inst.processes {
                 for ev in &p.events {
-                    note(&ev.expr);
+                    ev.expr.visit(&mut note);
                 }
                 stmt_exprs(&p.body, &mut note);
             }
@@ -357,17 +350,19 @@ impl Hier {
             }
             let mut refs = BTreeSet::new();
             let mut note = |e: &Expr| {
-                for s in e.signals() {
-                    if s.instance() != reader
-                        && design[s.instance()].kind != InstanceKind::Interface
-                    {
-                        refs.insert(s);
-                    }
+                let (ExprKind::Signal { signal: s, .. } | ExprKind::Dynamic { signal: s, .. }) =
+                    e.kind
+                else {
+                    return;
+                };
+                let outside = s.instance() != reader;
+                if outside && design[s.instance()].kind != InstanceKind::Interface {
+                    refs.insert(s);
                 }
             };
             for p in &inst.processes {
                 for ev in &p.events {
-                    note(&ev.expr);
+                    ev.expr.visit(&mut note);
                 }
                 stmt_exprs(&p.body, &mut note);
             }

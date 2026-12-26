@@ -510,6 +510,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-120 | `elab/error_generate_loop_limit` | 27.4 | 2 | endless generate loops, nested, in a finite loop and in several instances, are one error each and build no blocks; E-ELAB-LIMIT |
 | EL-121 | `elab/error_genvar_repeat` | 27.4 | 2 | a genvar with the same value twice ends the loop with one error and keeps the blocks before it; E-GENVAR-REPEAT |
 | EL-122 | `elab/error_instance_name` | 23.3.2, 29.8 | 2 | only an instance of a primitive can go without a name; E-INSTANCE-NAME |
+| EL-123 | `elab/condition_chain` | 11.4.11, 12.4.1 | 2 | 1024 conditions in one `?:` chain and in one `else if` chain, which nest in their last branch but do not reach the nesting limit |
 
 ### 8.5 Dataflow
 

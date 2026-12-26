@@ -384,6 +384,25 @@ impl SourceDb {
     }
 }
 
+#[doc(hidden)]
+pub mod internal {
+    /// Only the part that is used is committed.
+    const STACK: usize = 1 << 30;
+
+    /// Runs `f` on a thread with a stack for the deepest trees, or on this
+    /// one when no thread can be started, so how deep a design may nest does
+    /// not depend on the caller's stack.
+    pub fn on_large_stack<T: Send>(f: impl Fn() -> T + Sync) -> T {
+        let worker = std::thread::Builder::new().stack_size(STACK);
+        std::thread::scope(|scope| match worker.spawn_scoped(scope, &f) {
+            Ok(handle) => handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => f(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

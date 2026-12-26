@@ -610,7 +610,7 @@ impl Dataflow {
     /// The clock domains of the design. A register without a clock of its
     /// own, or with one that never changes, is in none.
     pub fn clock_domains(&self) -> Vec<ClockDomain> {
-        let found = domains(self);
+        let found = self.roomy(|| domains(self));
         let mut out: Vec<ClockDomain> = found
             .clocks
             .iter()
@@ -639,6 +639,10 @@ impl Dataflow {
     /// of another through combinational logic. Top-level inputs, latches and
     /// black boxes have no known clock and are left out.
     pub fn clock_crossings(&self, design: &Design) -> Vec<Crossing> {
+        self.roomy(|| self.crossings(design))
+    }
+
+    fn crossings(&self, design: &Design) -> Vec<Crossing> {
         let domains = domains(self);
         let mut out = Vec::new();
         if domains.clocks.len() < 2 {

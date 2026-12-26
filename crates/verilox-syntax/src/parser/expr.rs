@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::stmt::skip_balanced;
 use super::types::{data_type, is_type_keyword};
-use super::{is_name_kind, skip_group, CompletedMarker, Nest, Parser};
+use super::{is_name_kind, skip_group, CompletedMarker, Marker, Nest, Parser};
 use crate::kind::SyntaxKind::{self, *};
 
 const UNARY_BP: u8 = 27;
@@ -90,23 +90,41 @@ fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         p.ascend();
         return None;
     };
+    // `a ? b : c ? d : e` nests in its last operand, so that a long chain
+    // would reach the nesting limit.
+    let mut open: Vec<Marker> = Vec::new();
     loop {
-        let k = p.current();
-        if k == Question {
-            if COND_BP < min_bp {
-                break;
-            }
+        let bp = if open.is_empty() { min_bp } else { COND_BP };
+        lhs = operators(p, lhs, bp);
+        if p.at(Question) && COND_BP >= bp {
             let m = lhs.precede(p);
             p.bump();
             attributes(p);
             expect_expr(p);
             p.expect(Colon);
-            if expr_bp(p, COND_BP).is_none() {
+            if let Some(last) = unary(p) {
+                open.push(m);
+                lhs = last;
+            } else {
                 missing_expr(p);
+                lhs = m.complete(p, ConditionalExpr);
             }
-            lhs = m.complete(p, ConditionalExpr);
             continue;
         }
+        let Some(m) = open.pop() else {
+            break;
+        };
+        lhs = m.complete(p, ConditionalExpr);
+    }
+    p.ascend();
+    Some(lhs)
+}
+
+/// The binary operators that bind at least as tightly as `min_bp`, up to a
+/// `?`.
+fn operators(p: &mut Parser, mut lhs: CompletedMarker, min_bp: u8) -> CompletedMarker {
+    loop {
+        let k = p.current();
         // LRM 12.6: `e matches pattern` and `&&&` form the condition of an
         // if statement or of a conditional operator.
         if k == KwMatches {
@@ -162,8 +180,7 @@ fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         }
         lhs = m.complete(p, BinaryExpr);
     }
-    p.ascend();
-    Some(lhs)
+    lhs
 }
 
 fn unary(p: &mut Parser) -> Option<CompletedMarker> {

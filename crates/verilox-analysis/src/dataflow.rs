@@ -5,6 +5,7 @@ use std::sync::Arc;
 use verilox_diag::{Code, Diagnostic};
 use verilox_elab::ir::{Edge, ExprKind, ProcessKind};
 use verilox_elab::{Design, Direction, InstanceId, InstanceKind, SignalId};
+use verilox_span::internal::on_large_stack;
 use verilox_span::Span;
 
 use crate::clock::{Clock, Timing};
@@ -237,6 +238,8 @@ pub struct Dataflow {
     events: HashMap<SignalId, Vec<Trigger>>,
     by_process: Lists,
     proc_reads: BTreeSet<SignalId>,
+    /// Whether some value nests too deeply to recurse on any thread.
+    deep: bool,
 }
 
 /// Port names that are outputs of a black-box cell (standard-cell
@@ -285,6 +288,15 @@ fn targets(e: &verilox_elab::ir::Expr, out: &mut Vec<(SignalId, u32, u32)>) {
 }
 
 impl Dataflow {
+    /// Runs `f`, which recurses into the values, with enough stack for them.
+    pub(crate) fn roomy<T: Send>(&self, f: impl Fn() -> T + Sync) -> T {
+        if self.deep {
+            on_large_stack(f)
+        } else {
+            f()
+        }
+    }
+
     /// Drivers of a signal, in order.
     pub fn drivers_of(&self, sig: SignalId) -> impl Iterator<Item = &Driver> {
         self.listed(&self.by_sig, sig)
@@ -539,6 +551,10 @@ pub fn process_drivers(design: &Design, instance: InstanceId) -> Vec<Driver> {
 /// connections between modules to follow: the result is empty except for an
 /// error.
 pub fn analyze(design: &Design) -> Dataflow {
+    on_large_stack(|| build(design))
+}
+
+fn build(design: &Design) -> Dataflow {
     let mut df = Dataflow::default();
     if !design.expanded {
         df.diagnostics.extend(design.tops.first().map(|&top| {
@@ -590,11 +606,13 @@ pub fn analyze(design: &Design) -> Dataflow {
     df.numbers = Numbers::new(design);
     let mut driven = Vec::with_capacity(df.drivers.len());
     let mut read = Vec::with_capacity(df.drivers.len());
+    let mut signals = Vec::new();
     for (i, d) in df.drivers.iter().enumerate() {
         driven.extend(df.numbers.get(d.signal).map(|n| (n, i)));
-        for s in d.value.signals() {
-            read.extend(df.numbers.get(s).map(|n| (n, i)));
-        }
+        let size = d.value.add_signals(&mut signals);
+        df.deep = df.deep || d.value.is_deep(size);
+        let numbers = signals.drain(..).filter_map(|s| df.numbers.get(s));
+        read.extend(numbers.map(|n| (n, i)));
     }
     df.by_sig = Lists::new(df.numbers.len(), &driven);
     df.readers = Lists::new(df.numbers.len(), &read);
@@ -805,21 +823,21 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
         let Some(timing) = timing.get(&(inst, index)) else {
             continue;
         };
-        let mut node = d.value.clone();
+        let mut node = &d.value;
         let mut async_reset = None;
         if let Node::Mux {
             cond,
             then_value: then,
             else_value: els,
             ..
-        } = &node
+        } = node
         {
             if timing.is_control(cond) && is_const(then) {
                 async_reset = Some(Reset {
                     when: (**cond).clone(),
                     value: (**then).clone(),
                 });
-                node = (**els).clone();
+                node = els;
             }
         }
         let mut sync_reset = None;
@@ -828,7 +846,7 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             then_value: then,
             else_value: els,
             ..
-        } = &node
+        } = node
         {
             let cs = cond.signals();
             if is_const(then)
@@ -841,34 +859,25 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
                     when: (**cond).clone(),
                     value: (**then).clone(),
                 });
-                node = (**els).clone();
+                node = els;
             }
         }
         let mut enables = Vec::new();
-        loop {
-            match node {
-                Node::Mux {
-                    cond,
-                    then_value: then,
-                    else_value: els,
-                    ..
-                } if *els == Node::Hold => {
-                    enables.push(*cond);
-                    node = *then;
-                }
-                Node::Mux {
-                    cond,
-                    then_value: then,
-                    else_value: els,
-                    ..
-                } if *then == Node::Hold => {
-                    enables.push(Node::logic("!", vec![*cond]));
-                    node = *els;
-                }
-                other => {
-                    node = other;
-                    break;
-                }
+        while let Node::Mux {
+            cond,
+            then_value: then,
+            else_value: els,
+            ..
+        } = node
+        {
+            if matches!(**els, Node::Hold) {
+                enables.push((**cond).clone());
+                node = then;
+            } else if matches!(**then, Node::Hold) {
+                enables.push(Node::logic("!", vec![(**cond).clone()]));
+                node = els;
+            } else {
+                break;
             }
         }
         df.registers.push(Register {
@@ -877,7 +886,7 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             async_reset,
             sync_reset,
             enables,
-            next: node,
+            next: node.clone(),
         });
     }
     for (i, d) in df.drivers.iter().enumerate() {
