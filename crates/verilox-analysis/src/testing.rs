@@ -6,7 +6,7 @@ use verilox_elab::SignalId;
 use crate::cone::{is_state, Front};
 use crate::dataflow::{Dataflow, DriverKind};
 use crate::follow::{bit_of, End, Term};
-use crate::node::Node;
+use crate::node::{Node, NodeRef};
 use crate::select::SignalBits;
 
 /// What keeps a scan test from controlling a register.
@@ -46,7 +46,7 @@ pub struct TestIssue {
     /// The reason.
     pub kind: TestIssueKind,
     /// The clock, or the condition of the reset, where it is made.
-    pub source: Node,
+    pub source: NodeRef,
     /// Indexes in [`Dataflow::registers`].
     pub registers: Vec<usize>,
 }
@@ -66,16 +66,13 @@ pub struct ScanChain {
 }
 
 /// Why a register is not controlled, and where that is made.
-type Reason = (TestIssueKind, Node);
+type Reason = (TestIssueKind, NodeRef);
 /// Most of it, for looking up equal ones.
 type Key = (TestIssueKind, Option<(SignalId, u32)>);
 
-fn one_bit(signal: SignalId, lsb: u32) -> Node {
-    Node::Signal {
-        signal,
-        lsb,
-        width: 1,
-    }
+fn one_bit(signal: SignalId, lsb: u32) -> NodeRef {
+    let width = 1;
+    Node::Signal { signal, lsb, width }.into()
 }
 
 impl Dataflow {
@@ -91,7 +88,7 @@ impl Dataflow {
         let mut groups: Vec<TestIssue> = Vec::new();
         let mut known: HashMap<Key, Vec<usize>> = HashMap::new();
         let mut add = |(kind, source): Reason, register: usize| {
-            let bit = match &source {
+            let bit = match &*source {
                 Node::Signal { signal, lsb, .. } => Some((*signal, *lsb)),
                 _ => None,
             };
@@ -131,7 +128,7 @@ impl Dataflow {
         groups
     }
 
-    fn clock_issue(&self, clock: &Node) -> Option<Reason> {
+    fn clock_issue(&self, clock: &NodeRef) -> Option<Reason> {
         let (signal, bit) = match bit_of(clock, 0) {
             Term::Const(_) => return Some((TestIssueKind::ConstantClock, clock.clone())),
             Term::Logic => return Some((TestIssueKind::GatedClock, clock.clone())),
@@ -147,7 +144,7 @@ impl Dataflow {
         Some((kind, one_bit(root.signal, root.bit)))
     }
 
-    fn reset_issue(&self, when: &Node) -> Option<Reason> {
+    fn reset_issue(&self, when: &NodeRef) -> Option<Reason> {
         let source = match bit_of(when, 0) {
             Term::Const(true) => return Some((TestIssueKind::ActiveReset, when.clone())),
             Term::Const(false) => return None,
@@ -187,7 +184,7 @@ impl Dataflow {
     }
 
     fn chain(&self, output: SignalBits) -> ScanChain {
-        let register: HashMap<usize, &Node> = self
+        let register: HashMap<usize, &NodeRef> = self
             .registers
             .iter()
             .filter(|r| r.enables.is_empty() && r.sync_reset.is_none())
@@ -205,17 +202,17 @@ impl Dataflow {
                     Some(next) => (i, *next),
                     None => break false,
                 },
-                End::Latch(i) => match &self.drivers[i].value {
+                End::Latch(i) => match &*self.drivers[i].value {
                     Node::Mux {
                         then_value,
                         else_value,
                         ..
-                    } if **else_value == Node::Hold => (i, &**then_value),
+                    } if **else_value == Node::Hold => (i, then_value),
                     Node::Mux {
                         then_value,
                         else_value,
                         ..
-                    } if **then_value == Node::Hold => (i, &**else_value),
+                    } if **then_value == Node::Hold => (i, else_value),
                     _ => break false,
                 },
                 _ => break false,

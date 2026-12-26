@@ -221,7 +221,12 @@ fn hierarchy(args: &DesignArgs) -> Result<bool, String> {
 
 fn location(db: &SourceDb, span: Span) -> String {
     let l = db.location(span);
-    format!("{}:{}:{}", l.name, l.pos.line, l.pos.col)
+    let mut out = l.name;
+    for n in [l.pos.line, l.pos.col] {
+        out.push(':');
+        out.push_str(&n.to_string());
+    }
+    out
 }
 
 fn dataflow(args: &DataflowArgs) -> Result<bool, String> {

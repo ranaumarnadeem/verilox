@@ -89,16 +89,30 @@ fn registers(design: &elab::Design, df: &analysis::Dataflow, indexes: &[usize]) 
     indexes.iter().map(name).collect()
 }
 
-pub fn domains(design: &elab::Design, df: &analysis::Dataflow) -> Vec<ClockDomain> {
+/// Bits by name, in the groups they are given in.
+pub fn groups(design: &Design, names: &[Vec<String>]) -> PyResult<Vec<Vec<SignalBits>>> {
+    let group = |g: &Vec<String>| g.iter().map(|name| design.bits(name)).collect();
+    names.iter().map(group).collect()
+}
+
+pub fn domains(
+    design: &elab::Design,
+    df: &analysis::Dataflow,
+    same: &[Vec<SignalBits>],
+) -> Vec<ClockDomain> {
     let domain = |d: analysis::ClockDomain| ClockDomain {
         clocks: names(design, &d.clocks),
         registers: registers(design, df, &d.registers),
         memories: d.memories.iter().map(|m| path(design, *m)).collect(),
     };
-    df.clock_domains().into_iter().map(domain).collect()
+    df.clock_domains(same).into_iter().map(domain).collect()
 }
 
-pub fn crossings(design: &elab::Design, df: &analysis::Dataflow) -> Vec<Crossing> {
+pub fn crossings(
+    design: &elab::Design,
+    df: &analysis::Dataflow,
+    same: &[Vec<SignalBits>],
+) -> Vec<Crossing> {
     let crossing = |c: analysis::Crossing| Crossing {
         kind: c.kind.as_str(),
         source: names(design, &c.from),
@@ -107,7 +121,7 @@ pub fn crossings(design: &elab::Design, df: &analysis::Dataflow) -> Vec<Crossing
         target_clocks: names(design, &c.to_clocks),
         protection: c.protection.as_str(),
     };
-    df.clock_crossings(design)
+    df.clock_crossings(design, same)
         .into_iter()
         .map(crossing)
         .collect()

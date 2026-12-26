@@ -137,6 +137,8 @@ pub struct Directives {
     pub unexpanded: bool,
     /// Bits held at a value for the dataflow (`@constant`, repeatable).
     pub constants: Vec<(String, u64)>,
+    /// Clocks that are the same (`@same`, repeatable, comma-separated).
+    pub same: Vec<Vec<String>>,
     /// Scan output whose chain to follow (`@scan`).
     pub scan: Option<String>,
     /// LRM clauses (IEEE 1800-2023) or `VLX-*` tags covered (`@lrm`, repeatable,
@@ -217,6 +219,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
     let mut blackbox = false;
     let mut unexpanded = false;
     let mut constants = Vec::new();
+    let mut same = Vec::new();
     let mut scan = None;
     let mut lrm = Vec::new();
     let mut diags = Vec::new();
@@ -310,6 +313,10 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
                 constants.push(pair.ok_or_else(|| {
                     err(line_no, format!("@constant must be NAME=NUMBER, got '{v}'"))
                 })?);
+            }
+            "same" => {
+                let names = need_value(value)?;
+                same.push(names.split(',').map(|n| n.trim().to_string()).collect());
             }
             "scan" => {
                 if scan.replace(need_value(value)?).is_some() {
@@ -409,6 +416,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
         blackbox,
         unexpanded,
         constants,
+        same,
         scan,
         lrm,
     })
@@ -652,6 +660,7 @@ mod tests {
 // @blackbox
 // @unexpanded
 // @constant: top.mode = 1
+// @same: top.a, top.b
 // @scan: top.so
 // @lrm: 23.10.2, 6.20.2
 // @lrm: VLX-ELAB
@@ -682,6 +691,7 @@ module top; endmodule
         assert!(d.blackbox);
         assert!(d.unexpanded);
         assert_eq!(d.constants, vec![("top.mode".into(), 1)]);
+        assert_eq!(d.same, vec![vec!["top.a", "top.b"]]);
         assert_eq!(d.scan.as_deref(), Some("top.so"));
         assert_eq!(d.lrm, vec!["23.10.2", "6.20.2", "VLX-ELAB"]);
     }

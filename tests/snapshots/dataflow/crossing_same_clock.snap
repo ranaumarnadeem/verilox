@@ -1,0 +1,83 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "clocks given as the same make one domain, also with what they are gated or divided into and joined by a second group; others still cross"
+input_file: tests/fixtures/dataflow/crossing_same_clock.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by top.u_core.clk, event control
+top.clk_on
+  comb input
+  read by top.u_core.clk_on, event control
+top.clk_debug
+  comb input
+  read by event control
+top.clk_bus
+  comb input
+  read by event control
+top.d
+  comb input
+  read by top.u_core.d
+top.half
+  register always_ff @15:3 <- ~top.half
+  read by top.half, event control
+top.a
+  register always_ff @16:3 <- top.q
+top.b
+  register always_ff @17:3 <- top.awake
+top.c
+  register always_ff @18:3 <- top.awake
+  read by top.e
+top.e
+  register always_ff @19:3 <- top.c
+top.q
+  comb connection @14:35 <- top.u_core.q
+  read by top.a
+top.awake
+  comb connection @14:39 <- top.u_core.awake
+  read by top.b, top.c
+top.u_core.clk
+  comb connection @14:16 <- top.clk
+  read by event control
+top.u_core.clk_on
+  comb connection @14:22 <- top.clk_on
+  read by event control
+top.u_core.d
+  comb connection @14:31 <- top.d
+  read by top.u_core.q
+top.u_core.q
+  register always_ff @9:3 <- top.u_core.d
+  read by top.q, top.u_core.awake
+top.u_core.awake
+  register always_ff @10:3 <- top.u_core.q
+  read by top.awake
+-- registers --
+top.half: clock posedge top.clk_on, next ~top.half
+top.a: clock posedge top.half, next top.q
+top.b: clock posedge top.clk_debug, next top.awake
+top.c: clock posedge top.clk_bus, next top.awake
+top.e: clock posedge top.clk, next top.c
+top.u_core.q as top.q: clock posedge top.u_core.clk, next top.u_core.d
+top.u_core.awake: clock posedge top.u_core.clk_on, next top.u_core.q
+-- cones --
+fan-out of top.clk: top.e, top.u_core.q
+fan-out of top.clk_on: top.half, top.u_core.awake
+fan-out of top.clk_debug: top.b
+fan-out of top.clk_bus: top.c
+fan-out of top.d: top.u_core.q
+fan-in of top.half: top.half
+fan-in of top.a: top.u_core.q
+fan-in of top.b: top.u_core.awake
+fan-in of top.c: top.u_core.awake
+fan-in of top.e: top.c
+-- crossings --
+data (top.clk, top.clk_on, top.clk_debug) -> (top.clk_bus), protection none
+  from top.u_core.awake
+  to top.c
+data (top.clk_bus) -> (top.clk, top.clk_on, top.clk_debug), protection none
+  from top.c
+  to top.e

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 mod clocks;
 mod expr;
@@ -13,7 +13,7 @@ mod ty;
 use pyo3::exceptions::{PyKeyError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use verilox::analysis::{self, Node, Origin, SignalBits};
+use verilox::analysis::{self, Node, NodeRef, Origin, SignalBits};
 use verilox::diag::Severity;
 use verilox::elab::ir::Edge;
 use verilox::elab::{self, Direction, InstanceId, SignalId};
@@ -244,7 +244,7 @@ impl Instance {
         self.read(|c, inst| {
             let all = inst.connections.iter();
             all.map(|x| {
-                let node = x.expr.as_ref().map(|e| Arc::new(Node::from(e)));
+                let node = x.expr.as_ref().map(NodeRef::from);
                 let value = node.as_ref().map(|n| text(&c.design, n));
                 let expr = node.map(|n| Py::new(py, Expr::new(self.design.clone_ref(py), n)));
                 Ok(Connection {
@@ -582,7 +582,7 @@ struct Driver {
     #[pyo3(get)]
     location: Location,
     design: Py<Design>,
-    node: Arc<Node>,
+    node: NodeRef,
 }
 
 fn driver(py: Python<'_>, owner: &Py<Design>, d: &analysis::Driver) -> Driver {
@@ -607,7 +607,7 @@ fn driver(py: Python<'_>, owner: &Py<Design>, d: &analysis::Driver) -> Driver {
         reads: reads.map(|s| path(design, s)).collect(),
         location: location(&c.db, d.span),
         design: owner.clone_ref(py),
-        node: Arc::new(d.value.clone()),
+        node: d.value.clone(),
     }
 }
 
@@ -616,7 +616,7 @@ impl Driver {
     /// `value` as an expression.
     #[getter]
     fn expr(&self, py: Python<'_>) -> Expr {
-        Expr::new(self.design.clone_ref(py), Arc::clone(&self.node))
+        Expr::new(self.design.clone_ref(py), self.node.clone())
     }
 
     fn __repr__(&self) -> String {
@@ -650,8 +650,8 @@ struct Register {
 }
 
 impl Register {
-    fn expr(&self, py: Python<'_>, node: &Node) -> Expr {
-        Expr::new(self.df.get().design.clone_ref(py), Arc::new(node.clone()))
+    fn expr(&self, py: Python<'_>, node: &NodeRef) -> Expr {
+        Expr::new(self.df.get().design.clone_ref(py), node.clone())
     }
 
     fn inferred(&self) -> &analysis::Register {
@@ -661,6 +661,16 @@ impl Register {
 
 #[pymethods]
 impl Register {
+    /// The nets that hold its value where the design uses it.
+    #[getter]
+    fn nets(&self) -> Vec<String> {
+        let Dataflow { df, design, .. } = self.df.get();
+        let design = &design.get().c.design;
+        let nets = df.nets(self.inferred()).into_iter();
+        nets.map(|n| analysis::signal_name(design, n.signal, n.lsb, n.width))
+            .collect()
+    }
+
     /// `clock` as an expression.
     #[getter]
     fn clock_expr(&self, py: Python<'_>) -> Option<Expr> {
@@ -811,7 +821,7 @@ fn signals(design: &Design, paths: Option<Vec<String>>) -> PyResult<BTreeSet<Sig
     paths.iter().map(|p| design.signal_id(p)).collect()
 }
 
-fn texts(design: &elab::Design, nodes: &[Node]) -> Vec<String> {
+fn texts(design: &elab::Design, nodes: &[NodeRef]) -> Vec<String> {
     nodes.iter().map(|n| text(design, n)).collect()
 }
 
@@ -900,15 +910,19 @@ impl Dataflow {
     }
 
     /// The registers and memories that each clock loads.
-    fn clock_domains(&self, py: Python<'_>) -> Vec<ClockDomain> {
+    #[pyo3(signature = (*, same = Vec::new()))]
+    fn clock_domains(&self, py: Python<'_>, same: Vec<Vec<String>>) -> PyResult<Vec<ClockDomain>> {
+        let same = clocks::groups(self.design.get(), &same)?;
         let design = &self.design.get().c.design;
-        py.detach(|| clocks::domains(design, &self.df))
+        Ok(py.detach(|| clocks::domains(design, &self.df, &same)))
     }
 
     /// What gets from one clock domain to another.
-    fn clock_crossings(&self, py: Python<'_>) -> Vec<Crossing> {
+    #[pyo3(signature = (*, same = Vec::new()))]
+    fn clock_crossings(&self, py: Python<'_>, same: Vec<Vec<String>>) -> PyResult<Vec<Crossing>> {
+        let same = clocks::groups(self.design.get(), &same)?;
         let design = &self.design.get().c.design;
-        py.detach(|| clocks::crossings(design, &self.df))
+        Ok(py.detach(|| clocks::crossings(design, &self.df, &same)))
     }
 
     /// Registers whose clock or reset a scan test cannot control.

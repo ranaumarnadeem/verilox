@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use verilox_const::{Bit, LogicVec};
@@ -9,7 +8,7 @@ use verilox_elab::ir::{self, CaseItem, CaseKind, Edge, ExprKind, Qualifier, Stmt
 use verilox_elab::{Design, InstanceId, SignalId};
 use verilox_span::Span;
 
-use crate::node::{is_operator, Node};
+use crate::node::{is_operator, ByPart, Node, NodeRef};
 
 /// A variable whose value a process tracks.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -18,164 +17,10 @@ pub(crate) enum Key {
     Local(String),
 }
 
-/// A value while a process runs: a `Node` whose operands are shared with
-/// the other values that use them.
-#[derive(Debug)]
-struct Val {
-    kind: Kind,
-    /// Nodes in the `Node` tree it stands for, saturating.
-    size: usize,
-    /// Whether a part of it became `Unknown` because of its size.
-    cut: bool,
-    /// What it reads, kept once a cap has needed it.
-    leaves: OnceCell<Rc<Leaves>>,
-}
+type V = NodeRef;
 
-type V = Rc<Val>;
-
-#[derive(Debug, PartialEq)]
-enum Kind {
-    Const(LogicVec),
-    Signal {
-        sig: SignalId,
-        lsb: u32,
-        width: u32,
-    },
-    Dynamic {
-        sig: SignalId,
-        index: V,
-        width: u32,
-        stride: i64,
-        bias: i64,
-    },
-    Select {
-        base: V,
-        index: V,
-        width: u32,
-        stride: i64,
-        bias: i64,
-    },
-    Op {
-        op: String,
-        args: Vec<V>,
-        width: u32,
-        signed: bool,
-    },
-    Slice {
-        base: V,
-        lsb: u32,
-        width: u32,
-    },
-    Mux {
-        cond: V,
-        then: V,
-        els: V,
-        parallel: bool,
-    },
-    Hold,
-    Unknown(Vec<V>),
-}
-
-impl PartialEq for Val {
-    fn eq(&self, other: &Val) -> bool {
-        std::ptr::eq(self, other) || (self.size == other.size && self.kind == other.kind)
-    }
-}
-
-fn val(kind: Kind) -> V {
-    let (mut size, mut cut) = (1usize, false);
-    let mut add = |v: &V| {
-        size = size.saturating_add(v.size);
-        cut |= v.cut;
-    };
-    match &kind {
-        Kind::Const(_) | Kind::Signal { .. } | Kind::Hold => {}
-        Kind::Dynamic { index: v, .. } | Kind::Slice { base: v, .. } => add(v),
-        Kind::Op { args, .. } | Kind::Unknown(args) => args.iter().for_each(add),
-        Kind::Select { base, index, .. } => {
-            add(base);
-            add(index);
-        }
-        Kind::Mux {
-            cond, then, els, ..
-        } => {
-            add(cond);
-            add(then);
-            add(els);
-        }
-    }
-    Rc::new(Val {
-        kind,
-        size,
-        cut,
-        leaves: OnceCell::new(),
-    })
-}
-
-fn to_node(v: &V) -> Node {
-    match &v.kind {
-        Kind::Const(c) => Node::Const(c.clone()),
-        Kind::Signal { sig, lsb, width } => Node::Signal {
-            signal: *sig,
-            lsb: *lsb,
-            width: *width,
-        },
-        Kind::Dynamic {
-            sig,
-            index,
-            width,
-            stride,
-            bias,
-        } => Node::Dynamic {
-            signal: *sig,
-            index: Box::new(to_node(index)),
-            width: *width,
-            stride: *stride,
-            bias: *bias,
-        },
-        Kind::Select {
-            base,
-            index,
-            width,
-            stride,
-            bias,
-        } => Node::Select {
-            base: Box::new(to_node(base)),
-            index: Box::new(to_node(index)),
-            width: *width,
-            stride: *stride,
-            bias: *bias,
-        },
-        Kind::Op {
-            op,
-            args,
-            width,
-            signed,
-        } => Node::Op {
-            op: op.clone(),
-            args: args.iter().map(to_node).collect(),
-            width: *width,
-            signed: *signed,
-        },
-        Kind::Slice { base, lsb, width } => Node::Slice {
-            base: Box::new(to_node(base)),
-            lsb: *lsb,
-            width: *width,
-        },
-        Kind::Mux {
-            cond,
-            then,
-            els,
-            parallel,
-        } => Node::Mux {
-            cond: Box::new(to_node(cond)),
-            then_value: Box::new(to_node(then)),
-            else_value: Box::new(to_node(els)),
-            parallel: *parallel,
-        },
-        Kind::Hold => Node::Hold,
-        Kind::Unknown(args) => Node::Unknown(args.iter().map(to_node).collect()),
-    }
+fn val(node: Node) -> V {
+    node.into()
 }
 
 /// Bits `lsb..lsb + width` of a variable and their value.
@@ -194,7 +39,7 @@ type State = BTreeMap<Key, Vec<Piece>>;
 pub(crate) struct Seg {
     pub lsb: u32,
     pub width: u32,
-    pub node: Node,
+    pub node: V,
 }
 
 /// A write through a run-time index, such as `mem[addr] <= data`, to bits
@@ -202,18 +47,18 @@ pub(crate) struct Seg {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MemWrite {
     pub sig: SignalId,
-    pub addr: Node,
+    pub addr: V,
     pub lsb: u32,
     pub width: u32,
-    pub data: Node,
-    pub conds: Vec<Node>,
+    pub data: V,
+    pub conds: Vec<V>,
 }
 
 /// What a process does: the final value of every bit range it assigns.
 pub(crate) struct Outcome {
     pub values: Vec<(SignalId, Seg)>,
     pub mem_writes: Vec<MemWrite>,
-    pub task_args: Vec<Node>,
+    pub task_args: Vec<V>,
     /// Every signal the process reads, including values it wrote first.
     pub reads: BTreeSet<SignalId>,
     /// Loops whose iterations are not known.
@@ -222,27 +67,28 @@ pub(crate) struct Outcome {
     pub unfollowed: Vec<(Span, String)>,
 }
 
-pub(crate) fn slice(mut node: Node, off: u32, width: u32, total: u32) -> Node {
+pub(crate) fn slice(v: V, off: u32, width: u32, total: u32) -> V {
     if off == 0 && width >= total {
-        return node;
+        return v;
     }
-    match &mut node {
-        Node::Slice { lsb, width: w, .. } => {
-            (*lsb, *w) = (lsb.saturating_add(off), width);
-            node
-        }
-        Node::Const(v) => Node::Const(v.part_select(Some(i64::from(off)), width)),
+    val(match &*v {
+        Node::Slice { base, lsb, .. } => Node::Slice {
+            base: V::clone(base),
+            lsb: lsb.saturating_add(off),
+            width,
+        },
+        Node::Const(c) => Node::Const(c.part_select(Some(i64::from(off)), width)),
         _ => Node::Slice {
-            base: Box::new(node),
+            base: v,
             lsb: off,
             width,
         },
-    }
+    })
 }
 
 /// A condition: an operator with a one-bit result.
-fn logic(op: &str, args: Vec<V>) -> V {
-    val(Kind::Op {
+fn logic(op: &'static str, args: Vec<V>) -> V {
+    val(Node::Op {
         op: op.into(),
         args,
         width: 1,
@@ -251,7 +97,7 @@ fn logic(op: &str, args: Vec<V>) -> V {
 }
 
 fn concat(args: Vec<V>, width: u32) -> V {
-    val(Kind::Op {
+    val(Node::Op {
         op: "{}".into(),
         args,
         width,
@@ -259,30 +105,16 @@ fn concat(args: Vec<V>, width: u32) -> V {
     })
 }
 
-/// Bits of a value, when it has a width of its own.
-fn own_width(v: &V) -> Option<u32> {
-    match &v.kind {
-        Kind::Const(c) => Some(c.width()),
-        Kind::Signal { width, .. }
-        | Kind::Dynamic { width, .. }
-        | Kind::Select { width, .. }
-        | Kind::Slice { width, .. }
-        | Kind::Op { width, .. } => Some(*width),
-        Kind::Mux { then, els, .. } => Some(own_width(then)?.max(own_width(els)?)),
-        Kind::Hold | Kind::Unknown(_) => None,
-    }
-}
-
 /// `v` with the zeros above it written out, for where the number of its
 /// bits matters.
-fn exact(v: V, width: u32) -> V {
-    let pad = own_width(&v).map_or(0, |w| width.saturating_sub(w));
+pub(crate) fn exact(v: V, width: u32) -> V {
+    let pad = v.width().map_or(0, |w| width.saturating_sub(w));
     if pad == 0 {
         return v;
     }
-    match &v.kind {
-        Kind::Const(c) => val(Kind::Const(c.clone().with_signed(false).resize(width))),
-        _ => concat(vec![val(Kind::Const(LogicVec::zeros(pad))), v], width),
+    match &*v {
+        Node::Const(c) => val(Node::Const(c.clone().with_signed(false).resize(width))),
+        _ => concat(vec![val(Node::Const(LogicVec::zeros(pad))), v], width),
     }
 }
 
@@ -293,17 +125,17 @@ fn extend(v: V, width: u32, to: u32, signed: bool) -> V {
     let Some(top) = width.checked_sub(1).filter(|_| pad > 0 && signed) else {
         return v;
     };
-    let v = match &v.kind {
-        Kind::Const(c) => return val(Kind::Const(c.clone().with_signed(true).resize(to))),
-        Kind::Op { op, args, .. } if op == "$signed" => match args.as_slice() {
-            [a] if own_width(a) == Some(width) => Rc::clone(a),
+    let v = match &*v {
+        Node::Const(c) => return val(Node::Const(c.clone().with_signed(true).resize(to))),
+        Node::Op { op, args, .. } if op == "$signed" => match args.as_slice() {
+            [a] if a.width() == Some(width) => V::clone(a),
             _ => v,
         },
         _ => v,
     };
-    let sign = val(Kind::Op {
-        op: format!("{{{pad}{{}}}}"),
-        args: vec![cut(Rc::clone(&v), top, 1, width)],
+    let sign = val(Node::Op {
+        op: format!("{{{pad}{{}}}}").into(),
+        args: vec![cut(V::clone(&v), top, 1, width)],
         width: pad,
         signed: false,
     });
@@ -313,40 +145,42 @@ fn extend(v: V, width: u32, to: u32, signed: bool) -> V {
 /// `v`, the value of `e` in a context of `width` bits, extended to them
 /// where the operators in it do not say how.
 fn extend_leaf(v: V, e: &ir::Expr, width: u32, signed: bool) -> V {
-    match &v.kind {
-        Kind::Op { width: w, .. } if *w >= width => v,
-        Kind::Mux { .. } if matches!(e.kind, ExprKind::Cond(..)) => v,
+    match &*v {
+        Node::Op { width: w, .. } if *w >= width => v,
+        Node::Mux { .. } if matches!(e.kind, ExprKind::Cond(..)) => v,
         _ => extend(v, e.width, width, signed),
     }
 }
 
 /// `slice` for a running value; bits above the value are 0.
-fn cut(v: V, off: u32, width: u32, total: u32) -> V {
+pub(crate) fn cut(v: V, off: u32, width: u32, total: u32) -> V {
     if off == 0 && width >= total {
         return v;
     }
-    let inside = own_width(&v).map_or(width, |w| w.saturating_sub(off).min(width));
+    let inside = v
+        .width()
+        .map_or(width, |w| w.saturating_sub(off).min(width));
     if inside == 0 {
-        return val(Kind::Const(LogicVec::zeros(width)));
+        return val(Node::Const(LogicVec::zeros(width)));
     }
-    if off == 0 && own_width(&v) == Some(inside) {
+    if off == 0 && v.width() == Some(inside) {
         return v;
     }
     let width = inside;
-    let kind = match &v.kind {
-        Kind::Signal { sig, lsb, .. } => Kind::Signal {
-            sig: *sig,
+    let kind = match &*v {
+        Node::Signal { signal, lsb, .. } => Node::Signal {
+            signal: *signal,
             lsb: lsb.saturating_add(off),
             width,
         },
-        Kind::Slice { base, lsb, .. } => Kind::Slice {
-            base: Rc::clone(base),
+        Node::Slice { base, lsb, .. } => Node::Slice {
+            base: V::clone(base),
             lsb: lsb.saturating_add(off),
             width,
         },
-        Kind::Const(c) => Kind::Const(c.part_select(Some(i64::from(off)), width)),
-        _ => Kind::Slice {
-            base: Rc::clone(&v),
+        Node::Const(c) => Node::Const(c.part_select(Some(i64::from(off)), width)),
+        _ => Node::Slice {
+            base: V::clone(&v),
             lsb: off,
             width,
         },
@@ -359,10 +193,10 @@ fn cut(v: V, off: u32, width: u32, total: u32) -> V {
 fn part_of(v: V, at: Option<i64>, width: u32, total: u32) -> V {
     let xs = |n: i64| {
         let n = u32::try_from(n).ok().filter(|&n| n > 0)?;
-        Some(val(Kind::Const(LogicVec::xs(n))))
+        Some(val(Node::Const(LogicVec::xs(n))))
     };
     let Some(at) = at else {
-        return val(Kind::Const(LogicVec::xs(width)));
+        return val(Node::Const(LogicVec::xs(width)));
     };
     let end = at.saturating_add(i64::from(width));
     let (start, stop) = (at.max(0), end.min(i64::from(total)));
@@ -372,7 +206,7 @@ fn part_of(v: V, at: Option<i64>, width: u32, total: u32) -> V {
             .filter(|&n| n > 0),
     );
     let Some((start, n)) = inside else {
-        return val(Kind::Const(LogicVec::xs(width)));
+        return val(Node::Const(LogicVec::xs(width)));
     };
     let found = cut(v, start, n, total);
     if n == width {
@@ -389,27 +223,30 @@ fn not(c: V) -> V {
 }
 
 fn truth(v: &V) -> Option<bool> {
-    match &v.kind {
-        Kind::Const(c) => c.to_bool(),
+    match &**v {
+        Node::Const(c) => c.to_bool(),
         _ => None,
     }
 }
 
 fn bit(b: bool) -> V {
-    val(Kind::Const(LogicVec::from_u64(1, u64::from(b), false)))
+    val(Node::Const(LogicVec::from_u64(1, u64::from(b), false)))
 }
 
 /// Simplifies conditions on constants, such as those parameters produce.
 fn fold(v: V) -> V {
-    let folded = match &v.kind {
-        Kind::Mux {
-            cond, then, els, ..
+    let folded = match &*v {
+        Node::Mux {
+            cond,
+            then_value: then,
+            else_value: els,
+            ..
         } => match truth(cond) {
-            Some(true) => Some(Rc::clone(then)),
-            Some(false) => Some(Rc::clone(els)),
+            Some(true) => Some(V::clone(then)),
+            Some(false) => Some(V::clone(els)),
             None => None,
         },
-        Kind::Op { op, args, .. } => fold_op(op, args),
+        Node::Op { op, args, .. } => fold_op(op, args),
         _ => None,
     };
     folded.unwrap_or(v)
@@ -424,13 +261,13 @@ fn fold_op(op: &str, args: &[V]) -> Option<V> {
             let other = &args[other];
             (is_bool(other) || truth(other).is_some()).then(|| match truth(other) {
                 Some(t) => bit(t),
-                None => Rc::clone(other),
+                None => V::clone(other),
             })
         }
         "&&" if truths.contains(&Some(false)) => Some(bit(false)),
         "||" if truths.contains(&Some(true)) => Some(bit(true)),
-        _ if args.len() == 2 => match (&args[0].kind, &args[1].kind) {
-            (Kind::Const(a), Kind::Const(b)) => {
+        _ if args.len() == 2 => match (&*args[0], &*args[1]) {
+            (Node::Const(a), Node::Const(b)) => {
                 let v = match op {
                     "==" => a.logic_eq(b),
                     "!=" => a.logic_ne(b),
@@ -446,7 +283,7 @@ fn fold_op(op: &str, args: &[V]) -> Option<V> {
                     "||" => a.logical_or(b),
                     _ => return None,
                 };
-                Some(val(Kind::Const(v)))
+                Some(val(Node::Const(v)))
             }
             _ => None,
         },
@@ -484,17 +321,17 @@ fn covers_all(labels: &[&ir::Expr], width: u32) -> bool {
 }
 
 /// Value of an expression read outside any process and design.
-pub(crate) fn pure(e: &ir::Expr) -> Node {
-    to_node(&Exec::default().eval(e))
+pub(crate) fn pure(e: &ir::Expr) -> V {
+    Exec::default().eval(e)
 }
 
 /// Value of an expression of `instance` read outside any process.
-pub(crate) fn value(design: &Design, instance: InstanceId, e: &ir::Expr) -> Node {
+pub(crate) fn value(design: &Design, instance: InstanceId, e: &ir::Expr) -> V {
     let mut ex = Exec {
         design: Some((design, instance)),
         ..Exec::default()
     };
-    to_node(&ex.eval(e))
+    ex.eval(e)
 }
 
 /// Value that an input port of `width` bits gets from an expression of
@@ -504,18 +341,22 @@ pub(crate) fn port_value(
     parent: Option<InstanceId>,
     e: &ir::Expr,
     width: u32,
-) -> Node {
+) -> V {
     let mut ex = Exec {
         design: parent.map(|p| (design, p)),
         ..Exec::default()
     };
-    to_node(&ex.assigned(e, width))
+    ex.assigned(e, width)
 }
 
 /// A signal of `width` bits assigned to `to` bits.
-pub(crate) fn signal_value(sig: SignalId, width: u32, to: u32, signed: bool) -> Node {
-    let v = val(Kind::Signal { sig, lsb: 0, width });
-    to_node(&extend(v, width, to, signed))
+pub(crate) fn signal_value(sig: SignalId, width: u32, to: u32, signed: bool) -> V {
+    let v = val(Node::Signal {
+        signal: sig,
+        lsb: 0,
+        width,
+    });
+    extend(v, width, to, signed)
 }
 
 /// Calls `f` on every expression in `s`.
@@ -582,7 +423,7 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
                 key.clone(),
                 s.lsb,
                 s.width,
-                Rc::clone(&s.val),
+                V::clone(&s.val),
                 s.src,
             );
         }
@@ -592,7 +433,7 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
                 key.clone(),
                 s.lsb,
                 s.width,
-                Rc::clone(&s.val),
+                V::clone(&s.val),
                 s.src,
             );
         }
@@ -607,12 +448,12 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
                     paths.prune(&s.val)
                 }
             };
-            if v.cut {
+            if v.is_cut() {
                 let signal = design[sig.instance()].signals.get(sig.index());
                 ex.unfollowed.extend(ex.span.zip(signal).map(|(at, s)| {
                     let name = &s.name;
                     let what = format!(
-                        "value of '{name}' has over {MAX_NODES} terms, part of it is unknown"
+                        "value of '{name}' nests over {MAX_DEPTH} levels deep, part of it is unknown"
                     );
                     (at, what)
                 }));
@@ -622,7 +463,7 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
                 Seg {
                     lsb: s.lsb,
                     width: s.width,
-                    node: to_node(&v),
+                    node: v,
                 },
             ));
         }
@@ -637,11 +478,10 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
     }
 }
 
-/// Most nodes a stored value keeps. A value that reads a variable twice per
-/// step grows exponentially (a CRC loop doubles it every iteration); past
-/// this it becomes `Unknown` over the bit ranges it reads, which keeps its
+/// How deep a stored value may nest: what follows it recurses. Past this it
+/// becomes `Unknown` over the bit ranges it reads, which keeps its
 /// dependencies, and over `hold` or a `z` constant when it has them.
-const MAX_NODES: usize = 1 << 16;
+pub(crate) const MAX_DEPTH: u32 = 1 << 16;
 
 /// Most positions a write through a run-time index is split into; past this
 /// the variable becomes `Unknown` over its old value, the index and the data.
@@ -650,125 +490,48 @@ const MAX_POSITIONS: usize = 64;
 /// Bits of a signal: the lowest one and how many.
 type Bits = (SignalId, u32, u32);
 
-/// What a value reads, in the order a walk of its tree meets it: bit ranges
-/// without repeats, whether some path holds, and the first `z` constant.
-#[derive(Debug, Default)]
-struct Leaves {
-    ranges: Vec<Bits>,
-    hold: bool,
-    z: Option<LogicVec>,
-}
-
-#[derive(Default)]
-struct Gather {
-    out: Leaves,
-    seen: BTreeSet<Bits>,
-    visited: HashSet<*const Val>,
-}
-
-impl Gather {
-    fn range(&mut self, r: Bits) {
-        if self.seen.insert(r) {
-            self.out.ranges.push(r);
-        }
-    }
-
-    fn absorb(&mut self, l: &Leaves) {
-        for &r in &l.ranges {
-            self.range(r);
-        }
-        self.out.hold |= l.hold;
-        if self.out.z.is_none() {
-            self.out.z.clone_from(&l.z);
-        }
-    }
-
-    /// Walks `v` once per shared value: a value met again adds nothing new.
-    fn walk(&mut self, v: &V) {
-        if !self.visited.insert(Rc::as_ptr(v)) {
-            return;
-        }
-        if let Some(l) = v.leaves.get() {
-            let l = Rc::clone(l);
-            self.absorb(&l);
-            return;
-        }
-        match &v.kind {
-            Kind::Signal { sig, lsb, width } => self.range((*sig, *lsb, *width)),
-            Kind::Dynamic { sig, index, .. } => {
-                self.range((*sig, 0, u32::MAX));
-                self.walk(index);
-            }
-            Kind::Hold => self.out.hold = true,
-            Kind::Const(c) => {
-                if self.out.z.is_none() && (0..c.width()).any(|i| c.get(i) == Bit::Z) {
-                    self.out.z = Some(c.clone());
-                }
-            }
-            Kind::Op { args, .. } | Kind::Unknown(args) => {
-                for a in args {
-                    self.walk(a);
-                }
-            }
-            Kind::Slice { base, .. } => self.walk(base),
-            Kind::Select { base, index, .. } => {
-                self.walk(base);
-                self.walk(index);
-            }
-            Kind::Mux {
-                cond, then, els, ..
-            } => {
-                self.walk(cond);
-                self.walk(then);
-                self.walk(els);
-            }
-        }
-    }
-}
-
-fn leaves(v: &V) -> Rc<Leaves> {
-    Rc::clone(v.leaves.get_or_init(|| {
-        let mut g = Gather::default();
-        g.walk(v);
-        Rc::new(g.out)
-    }))
-}
-
 fn cap(v: V) -> V {
-    if v.size <= MAX_NODES {
+    if v.depth() <= MAX_DEPTH {
         return v;
     }
-    too_large(&[&v])
+    too_deep(&[&v])
 }
 
-fn too_large(vals: &[&V]) -> V {
-    let mut v = unknown_over(vals);
-    if let Some(v) = Rc::get_mut(&mut v) {
-        v.cut = true;
-    }
-    v
+fn too_deep(vals: &[&V]) -> V {
+    NodeRef::cut(unknown_over(vals))
 }
 
-/// `Unknown` over the bit ranges `vals` read, in order, then `hold` and
-/// the first `z` constant when they have them.
-fn unknown_over(vals: &[&V]) -> V {
-    let mut g = Gather::default();
-    for v in vals {
-        g.absorb(&leaves(v));
+/// `Unknown` over the bit ranges `vals` read, in the order a walk meets
+/// them, then `hold` and the first `z` constant when they have them.
+fn unknown_over(vals: &[&V]) -> Node {
+    let mut args: Vec<V> = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut parts: ByPart<()> = ByPart::default();
+    let mut z = None;
+    let mut open: Vec<&V> = vals.iter().rev().copied().collect();
+    let mut read = |signal, lsb, width| {
+        if seen.insert((signal, lsb, width)) {
+            args.push(val(Node::Signal { signal, lsb, width }));
+        }
+    };
+    while let Some(v) = open.pop() {
+        match &**v {
+            Node::Signal { signal, lsb, width } => read(*signal, *lsb, *width),
+            Node::Const(c) if z.is_none() && v.has_z() => z = Some(c.clone()),
+            _ if v.part().is_none_or(|p| parts.insert(p, ()).is_none()) => {
+                if let Node::Dynamic { signal, .. } = &**v {
+                    read(*signal, 0, u32::MAX);
+                }
+                open.extend(v.operands().rev());
+            }
+            _ => {}
+        }
     }
-    let mut args: Vec<V> = g
-        .out
-        .ranges
-        .iter()
-        .map(|&(sig, lsb, width)| val(Kind::Signal { sig, lsb, width }))
-        .collect();
-    if g.out.hold {
-        args.push(val(Kind::Hold));
+    if vals.iter().any(|v| v.holds()) {
+        args.push(val(Node::Hold));
     }
-    if let Some(z) = g.out.z {
-        args.push(val(Kind::Const(z)));
-    }
-    val(Kind::Unknown(args))
+    args.extend(z.map(|z| val(Node::Const(z))));
+    Node::Unknown(args)
 }
 
 fn write(state: &mut State, key: Key, lsb: u32, width: u32, v: V) {
@@ -791,7 +554,7 @@ fn write_src(state: &mut State, key: Key, lsb: u32, width: u32, v: V, src: u32) 
             out.push(Piece {
                 lsb: s.lsb,
                 width: lsb - s.lsb,
-                val: cut(Rc::clone(&s.val), 0, lsb - s.lsb, s.src),
+                val: cut(V::clone(&s.val), 0, lsb - s.lsb, s.src),
                 src: lsb - s.lsb,
             });
         }
@@ -829,8 +592,8 @@ fn bits(segs: &[Piece], lo: u32, hi: u32) -> Option<(V, u32)> {
     let (i, whole) = covering(segs, lo, hi)?;
     let s = &segs[i];
     Some(match whole {
-        true => (Rc::clone(&s.val), s.src),
-        false => (cut(Rc::clone(&s.val), lo - s.lsb, hi - lo, s.src), hi - lo),
+        true => (V::clone(&s.val), s.src),
+        false => (cut(V::clone(&s.val), lo - s.lsb, hi - lo, s.src), hi - lo),
     })
 }
 
@@ -850,7 +613,7 @@ fn pieces(segs: Option<&Vec<Piece>>, lsb: u32, width: u32, missing: &dyn Fn(u32,
         if o_hi < pos {
             out.push(missing(o_hi, pos - o_hi));
         }
-        let part = cut(Rc::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.src);
+        let part = cut(V::clone(&s.val), o_lo - s.lsb, o_hi - o_lo, s.src);
         out.push(exact(part, o_hi - o_lo));
         pos = o_lo;
     }
@@ -865,21 +628,13 @@ fn pieces(segs: Option<&Vec<Piece>>, lsb: u32, width: u32, missing: &dyn Fn(u32,
 
 /// `cond ? x : y`, `Hold` for a missing side, capped like a written value.
 fn mux(cond: &V, x: Option<V>, y: Option<V>, parallel: bool) -> V {
-    let x = x.unwrap_or_else(|| val(Kind::Hold));
-    let y = y.unwrap_or_else(|| val(Kind::Hold));
-    let size = 1usize
-        .saturating_add(cond.size)
-        .saturating_add(x.size)
-        .saturating_add(y.size);
-    if size > MAX_NODES {
-        return too_large(&[cond, &x, &y]);
-    }
-    val(Kind::Mux {
-        cond: Rc::clone(cond),
-        then: x,
-        els: y,
+    let hold = || val(Node::Hold);
+    cap(val(Node::Mux {
+        cond: V::clone(cond),
+        then_value: x.unwrap_or_else(hold),
+        else_value: y.unwrap_or_else(hold),
         parallel,
-    })
+    }))
 }
 
 /// Most values `Paths` looks at.
@@ -897,42 +652,63 @@ struct Paths {
 
 impl Paths {
     fn truth(&mut self, v: &V) -> Option<bool> {
+        self.decide(v, &mut ByPart::default())
+    }
+
+    /// [`Paths::truth`], with the answers for the parts of a condition.
+    fn decide(&mut self, v: &V, parts: &mut ByPart<Option<bool>>) -> Option<bool> {
+        let part = v.part();
+        if let Some(known) = part.and_then(|p| parts.get(&p)) {
+            return *known;
+        }
         self.steps += 1 + self.known.len();
-        if let Some(b) = truth(v) {
-            return Some(b);
-        }
-        if let Some((_, b)) = self.known.iter().find(|(k, _)| k == v) {
-            return Some(*b);
-        }
-        let Kind::Op { op, args, .. } = &v.kind else {
-            return None;
-        };
-        match (op.as_str(), args.as_slice()) {
-            ("!", [a]) => self.truth(a).map(|b| !b),
-            ("&&" | "||", [a, b]) => {
-                let decides = op == "||";
-                match (self.truth(a), self.truth(b)) {
-                    (Some(x), _) | (_, Some(x)) if x == decides => Some(x),
-                    (Some(_), Some(_)) => Some(!decides),
-                    _ => None,
-                }
+        let mut of = || {
+            if let Some(b) = truth(v) {
+                return Some(b);
             }
-            _ => None,
-        }
+            if let Some((_, b)) = self.known.iter().find(|(k, _)| k == v) {
+                return Some(*b);
+            }
+            let Node::Op { op, args, .. } = &**v else {
+                return None;
+            };
+            match (&**op, args.as_slice()) {
+                ("!", [a]) => self.decide(a, parts).map(|b| !b),
+                ("&&" | "||", [a, b]) => {
+                    let decides = op == "||";
+                    match (self.decide(a, parts), self.decide(b, parts)) {
+                        (Some(x), _) | (_, Some(x)) if x == decides => Some(x),
+                        (Some(_), Some(_)) => Some(!decides),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        };
+        let out = of();
+        parts.extend(part.map(|p| (p, out)));
+        out
     }
 
     fn learn(&mut self, v: &V, value: bool) {
-        self.known.push((Rc::clone(v), value));
-        let Kind::Op { op, args, .. } = &v.kind else {
-            return;
-        };
-        match (op.as_str(), args.as_slice()) {
-            ("!", [a]) => self.learn(a, !value),
-            ("&&" | "||", [a, b]) if (op == "&&") == value => {
-                self.learn(a, value);
-                self.learn(b, value);
+        let mut parts: [ByPart<()>; 2] = Default::default();
+        let mut open = vec![(v, value)];
+        while let Some((v, value)) = open.pop() {
+            let seen = &mut parts[usize::from(value)];
+            if v.part().is_some_and(|p| seen.insert(p, ()).is_some()) {
+                continue;
             }
-            _ => {}
+            self.known.push((V::clone(v), value));
+            let Node::Op { op, args, .. } = &**v else {
+                continue;
+            };
+            match (&**op, args.as_slice()) {
+                ("!", [a]) => open.push((a, !value)),
+                ("&&" | "||", [a, b]) if (op == "&&") == value => {
+                    open.extend([(b, value), (a, value)]);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -943,11 +719,11 @@ impl Paths {
         while at < self.known.len() && self.steps < MAX_STEPS {
             let (v, value) = self.known[at].clone();
             at += 1;
-            let Kind::Op { op, args, .. } = &v.kind else {
+            let Node::Op { op, args, .. } = &*v else {
                 continue;
             };
             let [a, b] = args.as_slice() else { continue };
-            if !matches!(op.as_str(), "&&" | "||") || (op == "||") != value {
+            if !matches!(&**op, "&&" | "||") || (op == "||") != value {
                 continue;
             }
             let rest = match (self.truth(a), self.truth(b)) {
@@ -963,20 +739,23 @@ impl Paths {
     /// `v` without the branches that cannot be reached.
     fn prune(&mut self, v: &V) -> V {
         self.steps += 1;
-        if self.steps >= MAX_STEPS || !(self.all || leaves(v).hold) {
-            return Rc::clone(v);
+        if self.steps >= MAX_STEPS || !(self.all || v.holds()) {
+            return V::clone(v);
         }
-        let kind = match &v.kind {
-            Kind::Mux {
+        match &**v {
+            Node::Mux {
                 cond,
-                then,
-                els,
+                then_value,
+                else_value,
                 parallel,
             } => {
-                match self.truth(cond) {
-                    Some(true) => return self.prune(then),
-                    Some(false) => return self.prune(els),
-                    None => {}
+                let taken = match self.truth(cond) {
+                    Some(true) => Some(then_value),
+                    Some(false) => Some(else_value),
+                    None => None,
+                };
+                if let Some(taken) = taken {
+                    return exact(self.prune(taken), v.width().unwrap_or(0));
                 }
                 let mut under = |value: bool, branch: &V| {
                     let before = self.known.len();
@@ -986,32 +765,47 @@ impl Paths {
                     self.known.truncate(before);
                     v
                 };
-                Kind::Mux {
-                    cond: Rc::clone(cond),
-                    then: under(true, then),
-                    els: under(false, els),
-                    parallel: *parallel,
+                let (then, els) = (under(true, then_value), under(false, else_value));
+                if then.same(then_value) && els.same(else_value) {
+                    return V::clone(v);
                 }
+                val(Node::Mux {
+                    cond: V::clone(cond),
+                    then_value: then,
+                    else_value: els,
+                    parallel: *parallel,
+                })
             }
-            Kind::Op {
+            Node::Op {
                 op,
                 args,
                 width,
                 signed,
-            } => Kind::Op {
-                op: op.clone(),
-                args: args.iter().map(|a| self.prune(a)).collect(),
-                width: *width,
-                signed: *signed,
-            },
-            Kind::Slice { base, lsb, width } => Kind::Slice {
-                base: self.prune(base),
-                lsb: *lsb,
-                width: *width,
-            },
-            _ => return Rc::clone(v),
-        };
-        val(kind)
+            } => {
+                let pruned: Vec<V> = args.iter().map(|a| self.prune(a)).collect();
+                if pruned.iter().zip(args).all(|(a, b)| a.same(b)) {
+                    return V::clone(v);
+                }
+                val(Node::Op {
+                    op: op.clone(),
+                    args: pruned,
+                    width: *width,
+                    signed: *signed,
+                })
+            }
+            Node::Slice { base, lsb, width } => {
+                let pruned = self.prune(base);
+                if pruned.same(base) {
+                    return V::clone(v);
+                }
+                val(Node::Slice {
+                    base: pruned,
+                    lsb: *lsb,
+                    width: *width,
+                })
+            }
+            _ => V::clone(v),
+        }
     }
 }
 
@@ -1039,7 +833,7 @@ fn assume(state: &mut State, before: &State, cond: &V) {
     for (key, segs) in state {
         let old = before.get(key);
         for s in segs {
-            let same = |o: &Piece| Rc::ptr_eq(&o.val, &s.val);
+            let same = |o: &Piece| o.val.same(&s.val);
             if !old.into_iter().flatten().any(same) {
                 paths.steps = 0;
                 s.val = paths.prune(&s.val);
@@ -1050,22 +844,32 @@ fn assume(state: &mut State, before: &State, cond: &V) {
 
 /// Whether a value is 0 or 1.
 fn is_bool(v: &V) -> bool {
-    match &v.kind {
-        Kind::Const(c) => c.width() == 1,
-        Kind::Signal { width, .. } | Kind::Slice { width, .. } => *width == 1,
-        Kind::Dynamic { width, .. } | Kind::Select { width, .. } => *width == 1,
-        Kind::Op { op, width, .. } => *width == 1 && is_operator(op),
+    match &**v {
+        Node::Const(c) => c.width() == 1,
+        Node::Signal { width, .. } | Node::Slice { width, .. } => *width == 1,
+        Node::Dynamic { width, .. } | Node::Select { width, .. } => *width == 1,
+        Node::Op { op, width, .. } => *width == 1 && is_operator(op),
         _ => false,
     }
 }
 
 /// The operands of a chain of `||`.
-fn alternatives(v: &V, out: &mut Vec<V>) {
-    match &v.kind {
-        Kind::Op { op, args, .. } if op == "||" => args.iter().for_each(|a| alternatives(a, out)),
-        _ if truth(v) == Some(false) || out.contains(v) => {}
-        _ => out.push(Rc::clone(v)),
+fn alternatives(v: &V) -> Vec<V> {
+    let mut out: Vec<V> = Vec::new();
+    let mut parts: ByPart<()> = ByPart::default();
+    let mut open = vec![v];
+    while let Some(v) = open.pop() {
+        match &**v {
+            Node::Op { op, args, .. } if op == "||" => {
+                if v.part().is_none_or(|p| parts.insert(p, ()).is_none()) {
+                    open.extend(args.iter().rev());
+                }
+            }
+            _ if truth(v) == Some(false) || out.contains(v) => {}
+            _ => out.push(V::clone(v)),
+        }
     }
+    out
 }
 
 fn any_of(parts: Vec<V>) -> V {
@@ -1080,22 +884,17 @@ fn any_of(parts: Vec<V>) -> V {
 /// only ever gets set, so `x` is `y` with more ways to be set.
 fn flag_mux(cond: &V, x: Option<V>, y: Option<V>) -> V {
     let y = y.unwrap_or_else(|| bit(false));
-    let x = x.unwrap_or_else(|| Rc::clone(&y));
-    let parts = |v: &V| {
-        let mut out = Vec::new();
-        alternatives(v, &mut out);
-        out
-    };
-    let (before, after) = (parts(&y), parts(&x));
+    let x = x.unwrap_or_else(|| V::clone(&y));
+    let (before, after) = (alternatives(&y), alternatives(&x));
     let raised = truth(&x) == Some(true);
     if !is_bool(cond) || !(raised || before.iter().all(|p| after.contains(p))) {
         return mux(cond, Some(x), Some(y), false);
     }
-    if let Kind::Op { op, args, .. } = &cond.kind {
+    if let Node::Op { op, args, .. } = &**cond {
         let skipped = op == "!"
             && args
                 .iter()
-                .all(|a| parts(a).iter().all(|p| before.contains(p)));
+                .all(|a| alternatives(a).iter().all(|p| before.contains(p)));
         if skipped {
             return x;
         }
@@ -1105,8 +904,8 @@ fn flag_mux(cond: &V, x: Option<V>, y: Option<V>) -> V {
     if !more.is_empty() {
         let new = any_of(more);
         all.push(match truth(&new) {
-            Some(true) => Rc::clone(cond),
-            _ => logic("&&", vec![Rc::clone(cond), new]),
+            Some(true) => V::clone(cond),
+            _ => logic("&&", vec![V::clone(cond), new]),
         });
     }
     any_of(all)
@@ -1118,9 +917,9 @@ fn shared(x: Option<&Vec<Piece>>, y: Option<&Vec<Piece>>) -> bool {
     match (x, y) {
         (Some(x), Some(y)) => {
             x.len() == y.len()
-                && x.iter().zip(y).all(|(s, t)| {
-                    s.lsb == t.lsb && s.width == t.width && Rc::ptr_eq(&s.val, &t.val)
-                })
+                && x.iter()
+                    .zip(y)
+                    .all(|(s, t)| s.lsb == t.lsb && s.width == t.width && s.val.same(&t.val))
         }
         (None, None) => true,
         _ => false,
@@ -1225,8 +1024,7 @@ fn fresh(before: &State, after: &State) -> Vec<(Key, Piece)> {
     for (key, segs) in after {
         let old = before.get(key);
         for s in segs {
-            let same =
-                |o: &Piece| o.lsb == s.lsb && o.width == s.width && Rc::ptr_eq(&o.val, &s.val);
+            let same = |o: &Piece| o.lsb == s.lsb && o.width == s.width && o.val.same(&s.val);
             if !old.into_iter().flatten().any(same) {
                 out.push((key.clone(), s.clone()));
             }
@@ -1299,7 +1097,7 @@ struct Exec<'a> {
     nba: State,
     path: Vec<V>,
     mem: Vec<MemWrite>,
-    tasks: Vec<Node>,
+    tasks: Vec<V>,
     reads: BTreeSet<SignalId>,
     loops: Vec<Span>,
 }
@@ -1408,8 +1206,8 @@ impl Exec<'_> {
             p.word = e.width;
             p.inner = 0;
         }
-        let known = match &run.index.kind {
-            Kind::Const(c) => c.to_i64(),
+        let known = match &*run.index {
+            Node::Const(c) => c.to_i64(),
             _ => None,
         };
         match known {
@@ -1442,17 +1240,17 @@ impl Exec<'_> {
                 [] => (inner, width, v),
                 more => {
                     let mut args = vec![v];
-                    args.extend(more.iter().map(|r| Rc::clone(&r.index)));
-                    (0, word, val(Kind::Unknown(args)))
+                    args.extend(more.iter().map(|r| V::clone(&r.index)));
+                    (0, word, val(Node::Unknown(args)))
                 }
             };
             self.mem.push(MemWrite {
                 sig: *sig,
-                addr: to_node(&first.index),
+                addr: V::clone(&first.index),
                 lsb,
                 width,
-                data: to_node(&data),
-                conds: self.path.iter().map(to_node).collect(),
+                data,
+                conds: self.path.clone(),
             });
             return;
         }
@@ -1472,8 +1270,8 @@ impl Exec<'_> {
             _ => {
                 let old = self.pending(key, 0, total, blocking);
                 let mut args = vec![old, v];
-                args.extend(runs.iter().map(|r| Rc::clone(&r.index)));
-                write_to(self, 0, total, val(Kind::Unknown(args)));
+                args.extend(runs.iter().map(|r| V::clone(&r.index)));
+                write_to(self, 0, total, val(Node::Unknown(args)));
                 return;
             }
         };
@@ -1499,20 +1297,20 @@ impl Exec<'_> {
             .collect();
         if positions.len() > MAX_POSITIONS {
             let old = self.pending(key, 0, total, blocking);
-            let args = vec![old, Rc::clone(&run.index), v];
-            write_to(self, 0, total, val(Kind::Unknown(args)));
+            let args = vec![old, V::clone(&run.index), v];
+            write_to(self, 0, total, val(Node::Unknown(args)));
             return;
         }
         for (k, (at, skipped, part)) in positions {
             let here = LogicVec::from_i64(run.width.max(1), k, run.signed);
-            let hit = fold(val(Kind::Op {
+            let hit = fold(val(Node::Op {
                 op: "==".into(),
-                args: vec![Rc::clone(&run.index), val(Kind::Const(here))],
+                args: vec![V::clone(&run.index), val(Node::Const(here))],
                 width: 1,
                 signed: run.signed,
             }));
             let old = self.pending(key, at, part, blocking);
-            let new = cut(Rc::clone(&v), skipped, part, width);
+            let new = cut(V::clone(&v), skipped, part, width);
             write_to(self, at, part, mux(&hit, Some(new), Some(old), false));
         }
     }
@@ -1522,8 +1320,8 @@ impl Exec<'_> {
     fn pending(&self, key: &Key, lsb: u32, width: u32, blocking: bool) -> V {
         let state = if blocking { &self.blk } else { &self.nba };
         pieces(state.get(key), lsb, width, &|_, _| match key {
-            Key::Sig(_) => val(Kind::Hold),
-            Key::Local(_) => val(Kind::Unknown(Vec::new())),
+            Key::Sig(_) => val(Node::Hold),
+            Key::Local(_) => val(Node::Unknown(Vec::new())),
         })
     }
 
@@ -1539,9 +1337,9 @@ impl Exec<'_> {
                 self.reads.insert(*signal);
                 if !self.blk.contains_key(&Key::Sig(*signal)) {
                     let index = self.eval(index);
-                    if !matches!(index.kind, Kind::Const(_)) {
-                        return val(Kind::Dynamic {
-                            sig: *signal,
+                    if !matches!(*index, Node::Const(_)) {
+                        return val(Node::Dynamic {
+                            signal: *signal,
                             index,
                             width: e.width,
                             stride,
@@ -1553,16 +1351,16 @@ impl Exec<'_> {
                 (index, self.read(&Key::Sig(*signal), 0, total), total)
             }
             ExprKind::Select { base, index, .. } => (index, self.eval(base), base.width),
-            _ => return val(Kind::Unknown(Vec::new())),
+            _ => return val(Node::Unknown(Vec::new())),
         };
         let index = self.eval(index);
-        if let Kind::Const(c) = &index.kind {
+        if let Node::Const(c) = &*index {
             let at = c
                 .to_i64()
                 .and_then(|k| k.checked_mul(stride)?.checked_add(bias));
             return part_of(base, at, e.width, from);
         }
-        val(Kind::Select {
+        val(Node::Select {
             base,
             index,
             width: e.width,
@@ -1588,7 +1386,7 @@ impl Exec<'_> {
 
     fn eval_any(&mut self, e: &ir::Expr, width: u32, signed: bool) -> V {
         match &e.kind {
-            ExprKind::Const(v) => val(Kind::Const(v.clone())),
+            ExprKind::Const(v) => val(Node::Const(v.clone())),
             ExprKind::Signal {
                 signal: sig, lsb, ..
             } => {
@@ -1611,7 +1409,7 @@ impl Exec<'_> {
                     true => (self.eval_in(a, width, signed), width),
                     false => (exact(self.eval(a), a.width), 1),
                 };
-                fold(val(Kind::Op {
+                fold(val(Node::Op {
                     op: op.as_str().into(),
                     args: vec![a],
                     width,
@@ -1646,7 +1444,7 @@ impl Exec<'_> {
                         (vec![a, self.eval_in(b, width, signed)], width, signed)
                     }
                 };
-                fold(val(Kind::Op {
+                fold(val(Node::Op {
                     op: op.as_str().into(),
                     args,
                     width,
@@ -1665,10 +1463,10 @@ impl Exec<'_> {
                     None => {
                         let then = branch(a);
                         let els = branch(b);
-                        val(Kind::Mux {
+                        val(Node::Mux {
                             cond: c,
-                            then,
-                            els,
+                            then_value: then,
+                            else_value: els,
                             parallel: false,
                         })
                     }
@@ -1678,8 +1476,8 @@ impl Exec<'_> {
                 let parts = v.iter().map(|x| exact(self.eval(x), x.width));
                 concat(parts.collect(), e.width)
             }
-            ExprKind::Replicate(n, x) => val(Kind::Op {
-                op: format!("{{{n}{{}}}}"),
+            ExprKind::Replicate(n, x) => val(Node::Op {
+                op: format!("{{{n}{{}}}}").into(),
                 args: vec![exact(self.eval(x), x.width)],
                 width: e.width,
                 signed: false,
@@ -1700,23 +1498,23 @@ impl Exec<'_> {
                         args.push(self.read(&Key::Sig(sig), lsb, width));
                     }
                 }
-                val(Kind::Op {
-                    op: name.clone(),
+                val(Node::Op {
+                    op: name.to_string().into(),
                     args,
                     width: e.width,
                     signed: e.signed,
                 })
             }
-            ExprKind::Opaque(v) => val(Kind::Unknown(v.iter().map(|x| self.eval(x)).collect())),
+            ExprKind::Opaque(v) => val(Node::Unknown(v.iter().map(|x| self.eval(x)).collect())),
             _ => {
                 let reads = e.signals();
                 self.reads.extend(reads.iter().copied());
-                val(Kind::Unknown(
+                val(Node::Unknown(
                     reads
                         .into_iter()
                         .map(|sig| {
-                            val(Kind::Signal {
-                                sig,
+                            val(Node::Signal {
+                                signal: sig,
                                 lsb: 0,
                                 width: u32::MAX,
                             })
@@ -1731,12 +1529,12 @@ impl Exec<'_> {
     /// far, the value at process start elsewhere.
     fn read(&self, key: &Key, lsb: u32, width: u32) -> V {
         let orig = |lo: u32, w: u32| match key {
-            Key::Sig(sig) => val(Kind::Signal {
-                sig: *sig,
+            Key::Sig(sig) => val(Node::Signal {
+                signal: *sig,
                 lsb: lo,
                 width: w,
             }),
-            Key::Local(_) => val(Kind::Unknown(Vec::new())),
+            Key::Local(_) => val(Node::Unknown(Vec::new())),
         };
         pieces(self.blk.get(key), lsb, width, &orig)
     }
@@ -1756,9 +1554,9 @@ impl Exec<'_> {
             let lo = top.saturating_sub(w);
             top = lo;
             let (part, src) = if lhs.len() == 1 {
-                (Rc::clone(&v), rhs.width.max(w))
+                (V::clone(&v), rhs.width.max(w))
             } else {
-                (cut(Rc::clone(&v), lo, w, total), w)
+                (cut(V::clone(&v), lo, w, total), w)
             };
             let state = if blocking {
                 &mut self.blk
@@ -1802,7 +1600,7 @@ impl Exec<'_> {
         }
         let pre_b = self.blk.clone();
         let pre_n = self.nba.clone();
-        self.path.push(Rc::clone(&cond));
+        self.path.push(V::clone(&cond));
         then(self);
         self.path.pop();
         let mut tb = std::mem::replace(&mut self.blk, pre_b.clone());
@@ -1812,7 +1610,7 @@ impl Exec<'_> {
             assume(&mut tb, &pre_b, &cond);
             assume(&mut tn, &pre_n, &cond);
         }
-        self.path.push(not(Rc::clone(&cond)));
+        self.path.push(not(V::clone(&cond)));
         els(self);
         self.path.pop();
         let eb = std::mem::take(&mut self.blk);
@@ -1840,13 +1638,13 @@ impl Exec<'_> {
             return self.stmt(&first.body);
         }
         let labels: Vec<V> = first.labels.iter().map(|l| self.eval(l)).collect();
-        let mut conds = labels.into_iter().map(|l| match (kind, &l.kind) {
+        let mut conds = labels.into_iter().map(|l| match (kind, &*l) {
             // LRM 12.5.1: an x in a label of a casez only matches an x.
-            (CaseKind::Casez, Kind::Const(v)) if (0..v.width()).any(|i| v.get(i) == Bit::X) => {
-                val(Kind::Const(LogicVec::zeros(1)))
+            (CaseKind::Casez, Node::Const(v)) if (0..v.width()).any(|i| v.get(i) == Bit::X) => {
+                val(Node::Const(LogicVec::zeros(1)))
             }
-            (CaseKind::Case, _) => fold(logic("==", vec![Rc::clone(sel), l])),
-            _ => fold(logic("==?", vec![Rc::clone(sel), l])),
+            (CaseKind::Case, _) => fold(logic("==", vec![V::clone(sel), l])),
+            _ => fold(logic("==?", vec![V::clone(sel), l])),
         });
         let Some(c0) = conds.next() else {
             self.case_chain(sel, rest, default, kind, parallel, complete);
@@ -1875,7 +1673,7 @@ impl Exec<'_> {
             };
             let segs = before.0.get(&key).into_iter().flatten();
             let old: Vec<&V> = segs.map(|s| &s.val).collect();
-            write(&mut self.blk, key, lsb, width, unknown_over(&old));
+            write(&mut self.blk, key, lsb, width, val(unknown_over(&old)));
         }
         let start = (self.blk.clone(), self.nba.clone());
         self.stmt(body);
@@ -1886,16 +1684,16 @@ impl Exec<'_> {
         let blk = fresh(&start.0, &after.0);
         let nba = fresh(&start.1, &after.1);
         let vals: Vec<&V> = blk.iter().chain(&nba).map(|(_, s)| &s.val).collect();
-        let unknown = match &unknown_over(&vals).kind {
-            Kind::Unknown(args) => {
-                let kept = args.iter().filter(|a| !matches!(a.kind, Kind::Hold));
-                val(Kind::Unknown(kept.cloned().collect()))
+        let unknown = match unknown_over(&vals) {
+            Node::Unknown(args) => {
+                let kept = args.into_iter().filter(|a| !matches!(**a, Node::Hold));
+                val(Node::Unknown(kept.collect()))
             }
             _ => return,
         };
         for (state, pieces) in [(&mut self.blk, blk), (&mut self.nba, nba)] {
             for (key, s) in pieces {
-                write(state, key, s.lsb, s.width, Rc::clone(&unknown));
+                write(state, key, s.lsb, s.width, V::clone(&unknown));
             }
         }
     }
@@ -1973,7 +1771,7 @@ impl Exec<'_> {
                 }
                 for a in args {
                     let v = self.eval(a);
-                    self.tasks.push(to_node(&v));
+                    self.tasks.push(v);
                 }
             }
             _ => {}

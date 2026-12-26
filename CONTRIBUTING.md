@@ -108,10 +108,11 @@ python3 scripts/check_emitted_with_slang.py      # needs a release build
 python3 scripts/check_spdx.py
 ```
 
-CI runs the same checks and also audits dependency licenses with
-`cargo deny check licenses` (allowed licenses in `deny.toml`). Every Rust,
-Python and shell source starts with `SPDX-License-Identifier: Apache-2.0`;
-`python3 scripts/check_spdx.py --fix` adds missing lines.
+CI runs the same checks, with the tests on Linux, macOS and Windows, and also
+audits dependency licenses with `cargo deny check licenses` (allowed licenses
+in `deny.toml`). Every Rust, Python and shell source starts with
+`SPDX-License-Identifier: Apache-2.0`; `python3 scripts/check_spdx.py --fix`
+adds missing lines.
 
 Changes to the Python bindings also need these checks, which CI runs on
 Linux, macOS and Windows. A change to the Python API updates the stub

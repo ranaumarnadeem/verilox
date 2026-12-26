@@ -46,6 +46,8 @@ fn run(src: &str) -> String {
     out.push_str(&verilox_analysis::to_json(&design, &df, &loc));
     let fsms = verilox_analysis::state_machines(&design, &df);
     out.push_str(&verilox_analysis::fsm_dot(&design, &fsms));
+    let crossings = df.clock_crossings(&design, &[]);
+    out.push_str(&format!("{crossings:?}{:?}", df.clock_domains(&[])));
     out.push_str(&verilox_codegen::emit(&tree.syntax()));
     out.push_str(&verilox_codegen::emit_elaborated(&design, &lib).text);
     out.push_str(&format!("{:?}{:?}", design.diagnostics, df.diagnostics));

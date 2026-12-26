@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a value with fewer bits than the part of the variable it is assigned to keeps the zeros above it when a `break` rules out its other branch"
+input_file: tests/fixtures/dataflow/loop_break_keeps_width.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.v, top.k
+top.c
+  comb input
+  read by top.v, top.k
+top.v
+  comb always_comb @7:3 <- (!top.c[0] ? {top.a[7:4], {2'b0, |top.c}, top.a[0]} : 8'd0)
+top.k
+  [0] comb always_comb @7:3 <- top.a[0]
+  [3:1] comb always_comb @7:3 <- (!top.c[0] ? {2'b0, |top.c} : top.a[3:1])
+  [7:4] comb always_comb @7:3 <- top.a[7:4]
+-- cones --
+fan-out of top.a: top.v
+fan-out of top.c: top.v
+fan-in of top.v: top.a, top.c

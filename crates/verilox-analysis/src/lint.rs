@@ -10,7 +10,7 @@ use verilox_span::Span;
 
 use crate::clock::Clock;
 use crate::dataflow::total_width;
-use crate::node::Node;
+use crate::node::{Node, NodeRef};
 use crate::ranges::Ranges;
 use crate::select::{write_select, SignalBits};
 
@@ -37,7 +37,7 @@ impl Clocked {
         clock: Clock,
         body: &Stmt,
         assigned: &[SignalBits],
-        values: impl Iterator<Item = &'a Node>,
+        values: impl Iterator<Item = &'a NodeRef>,
     ) -> Clocked {
         let mut blocking = BTreeMap::new();
         blocking_targets(body, &mut blocking);
@@ -63,13 +63,13 @@ fn by_signal(bits: &[SignalBits]) -> BTreeMap<SignalId, Ranges> {
 /// Adds the bits that `values` read and that are in none of `known` to
 /// `out`; `inside` cuts them to the size of the signal.
 fn read_outside<'a>(
-    values: impl Iterator<Item = &'a Node>,
+    values: impl Iterator<Item = &'a NodeRef>,
     known: &[&BTreeMap<SignalId, Ranges>],
     inside: impl Fn(SignalBits) -> SignalBits,
     out: &mut BTreeMap<SignalId, Ranges>,
 ) {
     for v in values {
-        v.visit(&mut |n| {
+        v.visit_parts(&mut |n| {
             let bits = inside(match n {
                 Node::Signal { signal, lsb, width } => SignalBits::new(*signal, *lsb, *width),
                 Node::Dynamic { signal, .. } => SignalBits::all(*signal),
@@ -210,7 +210,7 @@ impl Lint {
         p: &Process,
         listed: &[SignalBits],
         assigned: &[SignalBits],
-        values: impl Iterator<Item = &'a Node>,
+        values: impl Iterator<Item = &'a NodeRef>,
     ) {
         let levels = p.events.iter().all(|e| e.edge == Edge::Any);
         if p.kind != ProcessKind::Always || p.events.is_empty() || !levels {

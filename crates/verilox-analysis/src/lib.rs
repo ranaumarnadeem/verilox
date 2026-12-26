@@ -18,6 +18,7 @@ mod lint;
 mod node;
 mod ranges;
 mod select;
+mod stored;
 mod testing;
 
 pub use clock::Clock;
@@ -30,7 +31,7 @@ pub use domains::{ClockDomain, Crossing, CrossingKind, Protection};
 pub use dump::to_text;
 pub use fsm::{fsm_dot, fsm_text, state_machines, StateMachine, Transition};
 pub use graph::{to_dot, to_json};
-pub use node::{signal_name, Node};
+pub use node::{signal_name, Node, NodeRef};
 pub use select::SignalBits;
 pub use testing::{ScanChain, TestIssue, TestIssueKind};
 

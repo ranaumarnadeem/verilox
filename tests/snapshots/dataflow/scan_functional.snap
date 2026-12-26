@@ -129,9 +129,9 @@ top.u_icg.q
   read by top.u_icg.gclk
 -- registers --
 top.half: clock posedge top.clk, next ~top.half
-top.u_a.q: clock posedge top.u_a.clk, async reset when !top.u_a.rst_n to 1'b0, next (top.u_a.se ? top.u_a.si : top.u_a.d)
-top.u_b.q: clock posedge top.u_b.clk, async reset when !top.u_b.rst_n to 1'b0, next (top.u_b.se ? top.u_b.si : top.u_b.d)
-top.u_c.q: clock posedge top.u_c.clk, async reset when !top.u_c.rst_n to 1'b0, next (top.u_c.se ? top.u_c.si : top.u_c.d)
+top.u_a.q as top.a: clock posedge top.u_a.clk, async reset when !top.u_a.rst_n to 1'b0, next (top.u_a.se ? top.u_a.si : top.u_a.d)
+top.u_b.q as top.b: clock posedge top.u_b.clk, async reset when !top.u_b.rst_n to 1'b0, next (top.u_b.se ? top.u_b.si : top.u_b.d)
+top.u_c.q as top.c: clock posedge top.u_c.clk, async reset when !top.u_c.rst_n to 1'b0, next (top.u_c.se ? top.u_c.si : top.u_c.d)
 -- latches --
 top.lock: (!top.clk ? top.b : hold)
 top.u_icg.q: (!top.u_icg.clk ? (top.u_icg.en | top.u_icg.te) : hold)

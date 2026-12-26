@@ -7,9 +7,10 @@ use verilox_span::Span;
 
 use crate::clock::Clock;
 use crate::dataflow::{Dataflow, Driver, DriverKind, Origin, Reset};
-use crate::fsm::{fsm_text, state_machines};
-use crate::node::{total_width, write_node, write_signal, Node};
+use crate::fsm::{fsm_text, state_machines_of};
+use crate::node::{total_width, write_node, write_signal, Node, NodeRef};
 use crate::select::write_select;
+use crate::stored::{net_names, Stored};
 
 fn edge_name(e: Edge) -> &'static str {
     match e {
@@ -75,7 +76,7 @@ impl Dump<'_> {
         self.node(&r.value);
     }
 
-    fn enables(&mut self, enables: &[Node]) {
+    fn enables(&mut self, enables: &[NodeRef]) {
         self.text("enable ");
         for (i, e) in enables.iter().enumerate() {
             if i > 0 {
@@ -167,12 +168,17 @@ impl Dump<'_> {
         }
     }
 
-    fn registers(&mut self, df: &Dataflow) {
+    fn registers(&mut self, df: &Dataflow, stored: &[Option<Stored>]) {
         if !df.registers.is_empty() {
             self.text("-- registers --\n");
         }
-        for r in &df.registers {
+        for (r, stored) in df.registers.iter().zip(stored) {
+            let nets = net_names(self.design, stored);
             self.target(&df.drivers[r.driver]);
+            if !nets.is_empty() {
+                self.text(" as ");
+                self.text(&nets.join(", "));
+            }
             self.text(": ");
             if let Some(c) = &r.clock {
                 self.clock(c);
@@ -323,15 +329,16 @@ pub fn write_text(
         sink,
     };
     o.signals(df);
-    o.registers(df);
+    let stored = df.all_stored();
+    o.registers(df, &stored);
     o.latches(df);
     o.memories(df);
-    let fsms = state_machines(design, df);
+    let fsms = state_machines_of(design, df, &stored);
     if !fsms.is_empty() {
         o.text("-- state machines --\n");
         o.text(&fsm_text(design, &fsms));
     }
-    let constant = |d: &&Driver| d.kind == DriverKind::Comb && matches!(d.value, Node::Const(_));
+    let constant = |d: &&Driver| d.kind == DriverKind::Comb && matches!(*d.value, Node::Const(_));
     o.values(
         "-- constants --\n",
         " = ",

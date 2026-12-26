@@ -77,9 +77,9 @@ top.u_q.q
 top.a: clock posedge top.ca, next top.d
 top.r: clock posedge top.cb, async reset when !top.a_n to 1'b0, next top.one
 top.s: clock posedge top.cb, async reset when top.por to 1'b0, async reset when top.a to 1'b1, next top.d
-top.u_first.q: clock posedge top.u_first.clk, async reset when top.u_first.rst to 1'b0, next top.u_first.d
-top.u_one.q: clock posedge top.u_one.clk, async reset when top.u_one.rst to 1'b0, next top.u_one.d
-top.u_q.q: clock posedge top.u_q.clk, async reset when top.u_q.rst to 1'b0, next top.u_q.d
+top.u_first.q as top.first: clock posedge top.u_first.clk, async reset when top.u_first.rst to 1'b0, next top.u_first.d
+top.u_one.q as top.one: clock posedge top.u_one.clk, async reset when top.u_one.rst to 1'b0, next top.u_one.d
+top.u_q.q as top.q: clock posedge top.u_q.clk, async reset when top.u_q.rst to 1'b0, next top.u_q.d
 -- constants --
 top.u_first.d = 1'b1
 top.u_one.d = 1'b1

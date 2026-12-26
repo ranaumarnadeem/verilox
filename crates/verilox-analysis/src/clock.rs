@@ -3,7 +3,7 @@ use verilox_elab::ir::{Edge, Event, Expr, ExprKind, Process, Stmt, UnaryOp};
 use verilox_elab::{Design, InstanceId, SignalId};
 
 use crate::exec;
-use crate::node::Node;
+use crate::node::{ByPart, Node, NodeRef};
 
 /// What clocks a register or a memory write.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,7 +11,7 @@ use crate::node::Node;
 pub struct Clock {
     /// The bit whose edge triggers. An inverted clock is given as the bit it
     /// inverts, with the opposite edge.
-    pub value: Node,
+    pub value: NodeRef,
     /// Edge.
     pub edge: Edge,
 }
@@ -37,13 +37,14 @@ impl Clock {
             expr = inner;
         }
         // LRM 9.4.2: an edge is detected on the least significant bit.
-        let value = match exec::value(design, instance, expr) {
-            Node::Signal { signal, lsb, .. } => Node::Signal {
-                signal,
-                lsb,
+        let value = exec::value(design, instance, expr);
+        let value = match &*value {
+            Node::Signal { signal, lsb, .. } => NodeRef::from(Node::Signal {
+                signal: *signal,
+                lsb: *lsb,
                 width: 1,
-            },
-            other => exec::slice(other, 0, 1, expr.width),
+            }),
+            _ => exec::slice(value, 0, 1, expr.width),
         };
         Clock { value, edge }
     }
@@ -89,8 +90,8 @@ impl Timing {
         design: &Design,
         instance: InstanceId,
         p: &Process,
-        values: impl Iterator<Item = &'a Node>,
-        conds: impl Iterator<Item = &'a Node>,
+        values: impl Iterator<Item = &'a NodeRef>,
+        conds: impl Iterator<Item = &'a NodeRef>,
     ) -> Timing {
         let mut edges: Vec<Clock> = Vec::new();
         for e in p.events.iter().filter(|e| e.edge != Edge::Any) {
@@ -118,14 +119,14 @@ impl Timing {
     }
 
     /// Whether `cond` tests asynchronous controls and nothing else.
-    pub fn is_control(&self, cond: &Node) -> bool {
+    pub fn is_control(&self, cond: &NodeRef) -> bool {
         tested(cond, &self.controls).is_some_and(|t| !t.is_empty())
     }
 }
 
 /// Moves the edges `cond` tests to `controls`, but never the last one, which
 /// is the clock.
-fn take_controls(cond: &Node, edges: &mut Vec<Clock>, controls: &mut Vec<Clock>) {
+fn take_controls(cond: &NodeRef, edges: &mut Vec<Clock>, controls: &mut Vec<Clock>) {
     let known = controls.len();
     let all: Vec<Clock> = controls.iter().chain(edges.iter()).cloned().collect();
     let mut found: Vec<usize> = tested(cond, &all).unwrap_or_default();
@@ -139,17 +140,22 @@ fn take_controls(cond: &Node, edges: &mut Vec<Clock>, controls: &mut Vec<Clock>)
     }
 }
 
-fn mux_conds(n: &Node, f: &mut impl FnMut(&Node)) {
-    if let Node::Mux {
-        cond,
-        then_value,
-        else_value,
-        ..
-    } = n
-    {
-        f(cond);
-        mux_conds(then_value, f);
-        mux_conds(else_value, f);
+fn mux_conds(n: &NodeRef, f: &mut impl FnMut(&NodeRef)) {
+    let mut seen: ByPart<()> = ByPart::default();
+    let mut open = vec![n];
+    while let Some(n) = open.pop() {
+        if let Node::Mux {
+            cond,
+            then_value,
+            else_value,
+            ..
+        } = &**n
+        {
+            if n.part().is_none_or(|p| seen.insert(p, ()).is_none()) {
+                f(cond);
+                open.extend([else_value, then_value]);
+            }
+        }
     }
 }
 
@@ -180,29 +186,26 @@ fn stmt_conds(s: &Stmt, f: &mut impl FnMut(&Expr)) {
 }
 
 /// Which of `edges` a condition reads; `None` when it reads anything else.
-fn tested(cond: &Node, edges: &[Clock]) -> Option<Vec<usize>> {
-    fn walk(n: &Node, edges: &[Clock], out: &mut Vec<usize>) -> bool {
+fn tested(cond: &NodeRef, edges: &[Clock]) -> Option<Vec<usize>> {
+    let mut out = Vec::new();
+    let mut seen: ByPart<()> = ByPart::default();
+    let mut open = vec![cond];
+    while let Some(n) = open.pop() {
         let bit = signal_bit(n);
         let same = |e: &Clock| e.value == *n || (bit.is_some() && e.signal() == bit);
         if let Some(i) = edges.iter().position(same) {
             out.push(i);
-            return true;
+            continue;
         }
-        match n {
-            Node::Const(_) => true,
-            Node::Op { args, .. } => args.iter().all(|a| walk(a, edges, out)),
-            Node::Slice { base, .. } => walk(base, edges, out),
-            Node::Mux {
-                cond,
-                then_value,
-                else_value,
-                ..
-            } => [cond, then_value, else_value]
-                .into_iter()
-                .all(|x| walk(x, edges, out)),
-            _ => false,
+        match &**n {
+            Node::Const(_) => {}
+            Node::Op { .. } | Node::Slice { .. } | Node::Mux { .. } => {
+                if n.part().is_none_or(|p| seen.insert(p, ()).is_none()) {
+                    open.extend(n.operands().rev());
+                }
+            }
+            _ => return None,
         }
     }
-    let mut out = Vec::new();
-    walk(cond, edges, &mut out).then_some(out)
+    Some(out)
 }

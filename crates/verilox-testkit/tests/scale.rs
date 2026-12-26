@@ -2,6 +2,7 @@
 //! Long inputs stay within time and stack: a flat chain of operators builds
 //! a tree as deep as the chain is long.
 
+use verilox_analysis::SignalBits;
 use verilox_hir::internal::{library, Input};
 use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
@@ -163,7 +164,7 @@ endmodule
 }
 
 #[test]
-fn crc_loop_stays_bounded_and_keeps_dependencies() {
+fn crc_loop_keeps_its_value() {
     let text = "module crc (input logic [31:0] d, output logic [31:0] y);
   always_comb begin
     y = 32'hFFFFFFFF;
@@ -188,8 +189,134 @@ endmodule
     let df = verilox_analysis::analyze(&design);
     let sources = df.fan_in(sig("y")).signals;
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("d")]);
-    let codes: Vec<_> = df.diagnostics.iter().map(|d| d.code.as_str()).collect();
-    assert_eq!(codes, ["W-UNFOLLOWED"], "{:?}", df.diagnostics);
+    assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
+    let mut unknown = false;
+    let value = &df.drivers_of(sig("y")).next().unwrap().value;
+    value.visit(&mut |n| unknown |= matches!(n, verilox_analysis::Node::Unknown(_)));
+    assert!(!unknown);
+}
+
+fn dataflow_of(text: &str) -> (verilox_elab::Design, verilox_analysis::Dataflow) {
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    assert!(design.diagnostics.is_empty(), "{:?}", design.diagnostics);
+    let df = verilox_analysis::analyze(&design);
+    (design, df)
+}
+
+#[test]
+fn flip_flop_module_that_rotates_its_input_in_a_loop_is_followed() {
+    let text = "
+module rotate_ff (input logic clk, input logic [31:0] sel, input logic [7:0] d, output logic [7:0] q);
+  logic [7:0] t;
+  always_comb begin
+    t = d;
+    for (int i = 0; i < 32; i++) t = sel[i] ? {t[0], t[7:1]} : {t[6:0], t[7]};
+  end
+  always_ff @(posedge clk) q <= t;
+endmodule
+module top (input logic clk, input logic [31:0] sel, input logic [7:0] d, output logic [7:0] y);
+  rotate_ff ff (.clk, .sel, .d, .q(y));
+endmodule
+";
+    let (design, df) = dataflow_of(text);
+    assert!(verilox_analysis::state_machines(&design, &df).is_empty());
+    let nets = df.nets(&df.registers[0]);
+    assert_eq!(nets, [SignalBits::find(&design, "top.y").unwrap()]);
+}
+
+#[test]
+fn fixed_input_beside_a_shift_and_add_multiplier() {
+    let text = "
+module top (input logic test, en, input logic [31:0] a, b, output logic [63:0] p, output logic q);
+  assign q = test;
+  always_comb begin
+    p = 0;
+    for (int i = 31; i >= 0; i--) begin
+      p = p << 1;
+      if (en) if (b[i]) p = p + a;
+    end
+  end
+endmodule
+";
+    let (design, df) = dataflow_of(text);
+    let bits = |name| SignalBits::find(&design, name).unwrap();
+    let fixed = verilox_const::LogicVec::from_u64(1, 0, false);
+    let of = |name| df.with_constants(&[(bits(name), fixed.clone())]);
+    let value = |df: &verilox_analysis::Dataflow| {
+        df.drivers_of(bits("top.p").signal)
+            .next()
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(value(&of("top.test")), value(&df));
+    assert!(
+        matches!(&*value(&of("top.en")), verilox_analysis::Node::Const(v) if v.to_u64() == Some(0))
+    );
+}
+
+#[test]
+fn bus_with_a_flip_flop_cell_for_each_bit() {
+    let n = 8_000u32;
+    let text = format!(
+        "module dff (input logic clk, d, output logic q);
+           always_ff @(posedge clk) q <= d;
+         endmodule
+         module top (input logic clk, input logic [{n}:0] d, output logic [{n}:0] y);
+           logic [{n}:0] q;
+           for (genvar g = 0; g <= {n}; g++) begin : g_bit
+             dff ff (.clk, .d(d[g]), .q(q[g]));
+             assign y[g] = q[g];
+           end
+         endmodule
+"
+    );
+    let (design, df) = dataflow_of(&text);
+    let q = SignalBits::find(&design, "top.q").unwrap().signal;
+    let nets = df.registers.iter().flat_map(|r| df.nets(r));
+    let found: std::collections::BTreeSet<(verilox_elab::SignalId, u32, u32)> =
+        nets.map(|b| (b.signal, b.lsb, b.width)).collect();
+    assert!(found.into_iter().eq((0..=n).map(|bit| (q, bit, 1))));
+    assert_eq!(df.registers.len() as u32, n + 1);
+}
+
+#[test]
+fn nested_wrappers_of_a_flip_flop_need_no_large_caller_stack() {
+    let nested = |inner: &str| format!("{}{inner}{}", "{".repeat(200), "}".repeat(200));
+    let mut text = String::from(
+        "module w0 (input logic clk, input logic [1:0] d, output logic [1:0] q);
+           always_ff @(posedge clk) q <= d;
+         endmodule
+",
+    );
+    for level in 1..=40 {
+        text.push_str(&format!(
+            "module w{level} (input logic clk, input logic [1:0] d, output logic [1:0] q);
+               logic [1:0] a, b;
+               assign a = {};
+               assign b = {};
+               w{} u (.clk, .d({}), .q);
+             endmodule
+",
+            nested("d"),
+            nested("a"),
+            level - 1,
+            nested("b"),
+        ));
+    }
+    let worker = std::thread::Builder::new().stack_size(STACK);
+    let built = worker.spawn(move || dataflow_of(&text)).unwrap().join();
+    let (design, df) = built.unwrap();
+    let on_small_stack = || {
+        let machines = verilox_analysis::state_machines(&design, &df);
+        assert!(machines.is_empty());
+        df.nets(&df.registers[0])
+    };
+    let nets = std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new().stack_size(SMALL_STACK);
+        worker.spawn_scoped(scope, on_small_stack).unwrap().join()
+    });
+    assert_eq!(nets.unwrap(), [SignalBits::find(&design, "w40.q").unwrap()]);
 }
 
 fn loops(s: &verilox_elab::ir::Stmt) -> usize {
@@ -634,7 +761,6 @@ fn long_operator_chain_passes_every_stage() {
 
 #[test]
 fn bit_queries_follow_a_long_ripple_through_one_vector() {
-    use verilox_analysis::SignalBits;
     let n = 8000u32;
     let text = format!(
         "module top (input logic [{n}:0] x, output logic [{n}:0] c);

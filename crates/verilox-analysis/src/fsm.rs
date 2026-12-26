@@ -4,9 +4,12 @@ use std::fmt::Write;
 
 use verilox_const::LogicVec;
 use verilox_elab::{Base, Design, SignalId, Ty, Value};
+use verilox_span::internal::on_large_stack;
 
 use crate::dataflow::{Dataflow, DriverKind, Register};
-use crate::node::{is_operator, node_text, signal_name, total_width, Node};
+use crate::node::{is_operator, node_text, signal_name, total_width, Node, NodeRef, LARGE};
+use crate::select::SignalBits;
+use crate::stored::{masked, Net, Stored};
 
 /// One transition of a state machine.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,7 +20,7 @@ pub struct Transition {
     /// State it enters.
     pub target: LogicVec,
     /// Conditions besides the current state, all of which must hold.
-    pub when: Vec<Node>,
+    pub when: Vec<NodeRef>,
 }
 
 /// A register whose next value is a constant chosen by testing its own
@@ -25,7 +28,8 @@ pub struct Transition {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StateMachine {
-    /// The signal that holds the state.
+    /// The signal that holds the state: the register or, when its module only
+    /// stores what its parent gives it, a net of the parent.
     pub signal: SignalId,
     /// Lowest bit of the state in the signal, above 0 for a member of a
     /// structure or an element of an array.
@@ -41,7 +45,7 @@ pub struct StateMachine {
 }
 
 struct Leaf {
-    path: Vec<Node>,
+    path: Vec<NodeRef>,
     to: Option<LogicVec>,
 }
 
@@ -52,7 +56,7 @@ fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
         let one = || LogicVec::from_u64(1, 1, false);
         return (st.is_enum && st.is(n) && st.width == 1).then(|| (true, vec![one()]));
     };
-    match (op.as_str(), args.as_slice()) {
+    match (&**op, args.as_slice()) {
         ("!", [a]) => state_test(a, st).map(|(pos, vs)| (!pos, vs)),
         ("||", [a, b]) => match (state_test(a, st)?, state_test(b, st)?) {
             ((true, mut x), (true, y)) => {
@@ -69,7 +73,7 @@ fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
             _ => None,
         },
         ("==" | "===" | "!=" | "!==", [x, y]) => {
-            let v = match (x, y) {
+            let v = match (&**x, &**y) {
                 (s, Node::Const(v)) | (Node::Const(v), s) if st.is(s) => v,
                 _ => return None,
             };
@@ -106,19 +110,28 @@ fn norm(v: &LogicVec, width: u32) -> Option<LogicVec> {
     v.is_known().then_some(v)
 }
 
-fn conjuncts(mut n: Node, out: &mut Vec<Node>) {
-    match &mut n {
+/// Bits of a constant with zeros above it.
+fn constant_part(v: &LogicVec, at: u32, width: u32) -> Option<LogicVec> {
+    let all = v.width().max(at.saturating_add(width));
+    let v = v.clone().with_signed(false).resize(all);
+    norm(&v.part_select(Some(i64::from(at)), width), width)
+}
+
+fn conjuncts(n: &NodeRef, out: &mut Vec<NodeRef>) {
+    match &**n {
         Node::Op { op, args, .. } if op == "&&" && args.len() == 2 => {
-            for a in args {
-                conjuncts(a.take(), out);
-            }
+            args.iter().for_each(|a| conjuncts(a, out));
         }
-        _ => out.push(n),
+        _ => out.push(n.clone()),
     }
 }
 
-fn bool_const(b: bool) -> Node {
-    Node::Const(LogicVec::from_u64(1, u64::from(b), false))
+fn bool_const(b: bool) -> NodeRef {
+    Node::Const(LogicVec::from_u64(1, u64::from(b), false)).into()
+}
+
+fn not(n: NodeRef) -> NodeRef {
+    Node::logic("!", vec![n]).into()
 }
 
 fn const_truth(n: &Node) -> Option<bool> {
@@ -143,7 +156,7 @@ fn is_bool(n: &Node) -> bool {
 
 /// An operand of a value operator: simplified only when one bit wide, where
 /// its value is its truth.
-fn operand(n: &Node) -> Node {
+fn operand(n: &NodeRef) -> NodeRef {
     if is_bool(n) {
         simplify(n)
     } else {
@@ -153,49 +166,43 @@ fn operand(n: &Node) -> Node {
 
 /// `!n`, with double negation removed and `||` distributed so that the
 /// result splits into conjuncts.
-fn negate(mut n: Node) -> Node {
-    match &mut n {
+fn negate(n: &NodeRef) -> NodeRef {
+    match &**n {
         Node::Const(v) => match v.to_bool() {
             Some(b) => bool_const(!b),
-            None => Node::logic("!", vec![n]),
+            None => not(n.clone()),
         },
-        Node::Op { op, args, .. } if op == "!" && args.len() == 1 => match args.pop() {
-            Some(a) if is_bool(&a) => a,
-            Some(a) => Node::logic("!", vec![Node::logic("!", vec![a])]),
-            None => bool_const(false),
+        Node::Op { op, args, .. } => match (&**op, args.as_slice()) {
+            ("!", [a]) if is_bool(a) => a.clone(),
+            ("||", [a, b]) => Node::logic("&&", vec![negate(a), negate(b)]).into(),
+            _ => not(n.clone()),
         },
-        Node::Op { op, args, .. } if op == "||" && args.len() == 2 => {
-            let b = args.pop().map(negate);
-            let a = args.pop().map(negate);
-            match (a, b) {
-                (Some(a), Some(b)) => Node::logic("&&", vec![a, b]),
-                _ => bool_const(false),
-            }
-        }
-        _ => Node::logic("!", vec![n]),
+        _ => not(n.clone()),
     }
 }
 
 /// Simplifies a condition without changing its truth. Also keeps the
 /// value of a one-bit expression.
-fn simplify(n: &Node) -> Node {
+fn simplify(n: &NodeRef) -> NodeRef {
     let Node::Op {
         op,
         args,
         width,
         signed,
-    } = n
+    } = &**n
     else {
         return n.clone();
     };
-    let same = |a: Node, b: Node| Node::Op {
-        op: op.clone(),
-        args: vec![a, b],
-        width: *width,
-        signed: *signed,
+    let same = |a: NodeRef, b: NodeRef| {
+        NodeRef::from(Node::Op {
+            op: op.clone(),
+            args: vec![a, b],
+            width: *width,
+            signed: *signed,
+        })
     };
-    match (op.as_str(), args.as_slice()) {
-        ("!", [a]) => negate(simplify(a)),
+    match (&**op, args.as_slice()) {
+        ("!", [a]) => negate(&simplify(a)),
         ("&&" | "||" | "&" | "|", [a, b]) => {
             let (a, b) = if op.len() == 2 {
                 (simplify(a), simplify(b))
@@ -208,21 +215,22 @@ fn simplify(n: &Node) -> Node {
                 (Some(v), _) | (_, Some(v)) if v != and => bool_const(v),
                 (Some(_), _) if logical && is_bool(&b) => b,
                 (_, Some(_)) if logical && is_bool(&a) => a,
-                _ if logical => Node::logic(if and { "&&" } else { "||" }, vec![a, b]),
+                _ if logical => Node::logic(if and { "&&" } else { "||" }, vec![a, b]).into(),
                 _ => same(a, b),
             }
         }
         ("==" | "!=", [a, b]) => {
             let (a, b) = (operand(a), operand(b));
-            let (k, other) = match (&a, &b) {
-                (Node::Const(k), o) | (o, Node::Const(k)) if is_bool(o) => (k, o.clone()),
+            let (k, other) = match (&*a, &*b) {
+                (Node::Const(k), o) if is_bool(o) => (k, &b),
+                (o, Node::Const(k)) if is_bool(o) => (k, &a),
                 _ => return same(a, b),
             };
             // A signed one-bit value equal to a wider signed 1 would need
             // to sign-extend to 1, which it never does.
             let one_ok = k.width() == 1 || !signed;
             match (k.to_u64().filter(|&v| v == 0 || one_ok), op == "==") {
-                (Some(1), true) | (Some(0), false) => other,
+                (Some(1), true) | (Some(0), false) => other.clone(),
                 (Some(0), true) | (Some(1), false) => negate(other),
                 _ => same(a, b),
             }
@@ -231,17 +239,17 @@ fn simplify(n: &Node) -> Node {
     }
 }
 
-fn known(c: &Node, facts: &[(Node, bool)]) -> Option<bool> {
+fn known(c: &NodeRef, facts: &[(NodeRef, bool)]) -> Option<bool> {
     if let Some(b) = const_truth(c) {
         return Some(b);
     }
     if let Some((_, v)) = facts.iter().find(|(f, _)| f == c) {
         return Some(*v);
     }
-    let Node::Op { op, args, .. } = c else {
+    let Node::Op { op, args, .. } = &**c else {
         return None;
     };
-    match (op.as_str(), args.as_slice()) {
+    match (&**op, args.as_slice()) {
         ("!", [a]) if is_bool(a) => known(a, facts).map(|v| !v),
         ("&&" | "||", [a, b]) => {
             let and = op == "&&";
@@ -255,9 +263,9 @@ fn known(c: &Node, facts: &[(Node, bool)]) -> Option<bool> {
     }
 }
 
-fn assume(c: &Node, value: bool, facts: &mut Vec<(Node, bool)>) {
-    if let Node::Op { op, args, .. } = c {
-        match (op.as_str(), args.as_slice()) {
+fn assume(c: &NodeRef, value: bool, facts: &mut Vec<(NodeRef, bool)>) {
+    if let Node::Op { op, args, .. } = &**c {
+        match (&**op, args.as_slice()) {
             ("!", [a]) if is_bool(a) => return assume(a, !value, facts),
             ("&&", [a, b]) if value => {
                 assume(a, true, facts);
@@ -273,17 +281,26 @@ fn assume(c: &Node, value: bool, facts: &mut Vec<(Node, bool)>) {
     facts.push((c.clone(), value));
 }
 
-/// Replaces the parts of a condition that `facts` decide by constants.
-fn reduce(c: &Node, facts: &[(Node, bool)]) -> Node {
-    if let Some(v) = known(c, facts) {
-        return bool_const(v);
-    }
-    match c {
-        Node::Op { op, args, .. } if matches!(op.as_str(), "!" | "&&" | "||") => {
-            let args = args.iter().map(|a| reduce(a, facts));
-            simplify(&Node::logic(op, args.collect()))
+/// `f` applied to the operands of a condition made of `!`, `&&` and `||`.
+fn rebuilt(c: &NodeRef, f: impl FnMut(&NodeRef) -> NodeRef) -> NodeRef {
+    match &**c {
+        Node::Op { op, args, .. } if matches!(&**op, "!" | "&&" | "||") => {
+            simplify(&NodeRef::from(Node::Op {
+                op: op.clone(),
+                args: args.iter().map(f).collect(),
+                width: 1,
+                signed: false,
+            }))
         }
         _ => c.clone(),
+    }
+}
+
+/// Replaces the parts of a condition that `facts` decide by constants.
+fn reduce(c: &NodeRef, facts: &[(NodeRef, bool)]) -> NodeRef {
+    match known(c, facts) {
+        Some(v) => bool_const(v),
+        None => rebuilt(c, |a| reduce(a, facts)),
     }
 }
 
@@ -294,8 +311,8 @@ const PRUNE_LIMIT: usize = 64;
 /// Reduces each condition of a path by the others and drops those that
 /// become true. Each condition is reduced only by conditions that are kept
 /// or not yet visited, so the kept ones still imply every dropped one.
-fn prune(path: Vec<Node>) -> Vec<Node> {
-    let mut out: Vec<Node> = Vec::new();
+fn prune(path: Vec<NodeRef>) -> Vec<NodeRef> {
+    let mut out: Vec<NodeRef> = Vec::new();
     for (i, c) in path.iter().enumerate() {
         let mut facts = Vec::new();
         if path.len() <= PRUNE_LIMIT {
@@ -308,7 +325,7 @@ fn prune(path: Vec<Node>) -> Vec<Node> {
             continue;
         }
         let mut parts = Vec::new();
-        conjuncts(r, &mut parts);
+        conjuncts(&r, &mut parts);
         for p in parts {
             if !out.contains(&p) {
                 out.push(p);
@@ -338,16 +355,16 @@ struct Walk<'a> {
     st: Reg,
     df: &'a Dataflow,
     through: bool,
-    path: Vec<Node>,
-    facts: Vec<(Node, bool)>,
+    path: Vec<NodeRef>,
+    facts: Vec<(NodeRef, bool)>,
     out: Vec<Leaf>,
 }
 
 impl Walk<'_> {
-    fn enter(&mut self, c: Node, value: bool) {
+    fn enter(&mut self, c: NodeRef, value: bool) {
         assume(&c, value, &mut self.facts);
-        let c = if value { c } else { negate(c) };
-        conjuncts(c, &mut self.path);
+        let c = if value { c } else { negate(&c) };
+        conjuncts(&c, &mut self.path);
     }
 
     /// Collects the leaves of a next-state value, whose bits from `at` up
@@ -355,14 +372,15 @@ impl Walk<'_> {
     /// the state itself.
     fn leaves(&mut self, n: &Node, at: u32) -> bool {
         let end = at.saturating_add(self.st.width);
+        // The walk follows every path.
+        if n.size() > LARGE {
+            return false;
+        }
         match n {
             Node::Const(v) => {
-                let bits = v
-                    .resize(v.width().max(end))
-                    .part_select(Some(i64::from(at)), self.st.width);
                 self.out.push(Leaf {
                     path: self.path.clone(),
-                    to: norm(&bits, self.st.width),
+                    to: constant_part(v, at, self.st.width),
                 });
                 true
             }
@@ -406,43 +424,51 @@ impl Walk<'_> {
                 then_value: then,
                 else_value: els,
                 ..
-            } => {
-                let c = simplify(cond);
-                match known(&c, &self.facts) {
-                    Some(true) => return self.leaves(then, at),
-                    Some(false) => return self.leaves(els, at),
-                    None => {}
+            } => self.choice(cond, then, els, at),
+            Node::Op { op, args, .. } => match masked(op, args) {
+                Some((cond, value)) => {
+                    let none = Node::Const(LogicVec::zeros(end));
+                    let inverted = match &**cond {
+                        Node::Op { op, args, .. } if op == "~" => args.first(),
+                        _ => None,
+                    };
+                    let cond = inverted.map_or_else(|| cond.clone(), |c| not(c.clone()));
+                    self.choice(&cond, value, &none, at)
                 }
-                let (p, f) = (self.path.len(), self.facts.len());
-                self.enter(c.clone(), true);
-                let a = self.leaves(then, at);
-                self.path.truncate(p);
-                self.facts.truncate(f);
-                if !a {
-                    return false;
-                }
-                self.enter(c, false);
-                let b = self.leaves(els, at);
-                self.path.truncate(p);
-                self.facts.truncate(f);
-                b
-            }
+                None => false,
+            },
             _ => false,
         }
+    }
+
+    fn choice(&mut self, cond: &NodeRef, then: &Node, els: &Node, at: u32) -> bool {
+        let c = simplify(cond);
+        match known(&c, &self.facts) {
+            Some(true) => return self.leaves(then, at),
+            Some(false) => return self.leaves(els, at),
+            None => {}
+        }
+        let (p, f) = (self.path.len(), self.facts.len());
+        self.enter(c.clone(), true);
+        let a = self.leaves(then, at);
+        self.path.truncate(p);
+        self.facts.truncate(f);
+        if !a {
+            return false;
+        }
+        self.enter(c, false);
+        let b = self.leaves(els, at);
+        self.path.truncate(p);
+        self.facts.truncate(f);
+        b
     }
 }
 
 /// The value that the bits of a combinational signal come from, and where in
 /// it they start, as in the two-process style with `state <= next_state`.
-fn next_value(df: &Dataflow, sig: SignalId, lsb: u32, width: u32) -> Option<(&Node, u32)> {
-    let end = lsb.saturating_add(width);
-    let mut drivers = df
-        .drivers_of(sig)
-        .filter(|d| d.lsb < end && lsb < d.lsb.saturating_add(d.width));
-    let d = drivers.next()?;
-    let alone = drivers.next().is_none();
-    let whole = d.lsb <= lsb && end <= d.lsb.saturating_add(d.width);
-    (alone && whole && d.kind == DriverKind::Comb).then(|| (&d.value, lsb - d.lsb))
+fn next_value(df: &Dataflow, sig: SignalId, lsb: u32, width: u32) -> Option<(&NodeRef, u32)> {
+    let d = df.only_driver(SignalBits::new(sig, lsb, width))?;
+    (d.kind == DriverKind::Comb).then(|| (&d.value, lsb - d.lsb))
 }
 
 /// A signal, or a member or an element of it.
@@ -466,6 +492,19 @@ fn part(ty: &Ty, lsb: u32, width: u32) -> Option<Part<'_>> {
     if at == 0 && width == value {
         return Some(named(ty.signed));
     }
+    let mut inner = ty
+        .packed
+        .iter()
+        .skip(1)
+        .rev()
+        .scan(element, |size, (l, r)| {
+            let count = u32::try_from(l.abs_diff(*r)).unwrap_or(u32::MAX);
+            *size = size.saturating_mul(count.saturating_add(1));
+            Some(*size)
+        });
+    if inner.any(|size| width == size && at.checked_rem(size) == Some(0)) {
+        return Some(named(false));
+    }
     if !matches!(ty.base, Base::Enum | Base::Struct | Base::Union) {
         return None;
     }
@@ -481,10 +520,13 @@ fn part(ty: &Ty, lsb: u32, width: u32) -> Option<Part<'_>> {
 }
 
 /// Parts of registers that are compared with a constant.
-fn tested_parts(design: &Design, df: &Dataflow) -> HashMap<SignalId, BTreeSet<(u32, u32)>> {
+fn tested_parts(
+    design: &Design,
+    df: &Dataflow,
+    signals: impl Iterator<Item = SignalId>,
+) -> HashMap<SignalId, BTreeSet<(u32, u32)>> {
     let mut out: HashMap<SignalId, BTreeSet<(u32, u32)>> = HashMap::new();
-    for r in &df.registers {
-        let sig = df.drivers[r.driver].signal;
+    for sig in signals {
         let ty = design[sig.instance()]
             .signals
             .get(sig.index())
@@ -496,36 +538,38 @@ fn tested_parts(design: &Design, df: &Dataflow) -> HashMap<SignalId, BTreeSet<(u
     if out.is_empty() {
         return out;
     }
+    let mut readers: Vec<usize> = out
+        .keys()
+        .flat_map(|sig| df.reader_indexes(*sig))
+        .copied()
+        .collect();
+    readers.sort_unstable();
+    readers.dedup();
     let mut test = |n: &Node| {
         let Node::Op { op, args, .. } = n else { return };
-        if !matches!(op.as_str(), "==" | "===" | "!=" | "!==") {
+        if !matches!(&**op, "==" | "===" | "!=" | "!==") {
             return;
         }
-        if let [Node::Signal { signal, lsb, width }, Node::Const(_)]
-        | [Node::Const(_), Node::Signal { signal, lsb, width }] = args.as_slice()
+        let [a, b] = args.as_slice() else { return };
+        if let (Node::Signal { signal, lsb, width }, Node::Const(_))
+        | (Node::Const(_), Node::Signal { signal, lsb, width }) = (&**a, &**b)
         {
             if let Some(parts) = out.get_mut(signal) {
                 parts.insert((*lsb, *width));
             }
         }
     };
-    for d in &df.drivers {
-        d.value.visit(&mut test);
+    for d in readers.into_iter().filter_map(|i| df.drivers.get(i)) {
+        d.value.visit_parts(&mut test);
     }
     out
 }
 
 /// A condition with its tests on the state decided for state `f`.
-fn in_state(n: &Node, st: &Reg, f: &LogicVec) -> Node {
-    if let Some((pos, vs)) = state_test(n, st) {
-        return bool_const(pos == vs.contains(f));
-    }
-    match n {
-        Node::Op { op, args, .. } if matches!(op.as_str(), "!" | "&&" | "||") => {
-            let args = args.iter().map(|a| in_state(a, st, f));
-            simplify(&Node::logic(op, args.collect()))
-        }
-        _ => n.clone(),
+fn in_state(n: &NodeRef, st: &Reg, f: &LogicVec) -> NodeRef {
+    match state_test(n, st) {
+        Some((pos, vs)) => bool_const(pos == vs.contains(f)),
+        None => rebuilt(n, |a| in_state(a, st, f)),
     }
 }
 
@@ -540,7 +584,7 @@ struct StateTest {
 
 impl StateTest {
     /// Takes the state tests out of `conds` and returns the others.
-    fn split(&mut self, conds: Vec<Node>, st: &Reg) -> Vec<Node> {
+    fn split(&mut self, conds: Vec<NodeRef>, st: &Reg) -> Vec<NodeRef> {
         let mut rest = Vec::new();
         for c in conds {
             match state_test(&c, st) {
@@ -560,53 +604,84 @@ impl StateTest {
 
 /// State machines among the registers of `df`.
 pub fn state_machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
-    df.roomy(|| machines(design, df))
+    state_machines_of(design, df, &df.all_stored())
 }
 
-fn machines(design: &Design, df: &Dataflow) -> Vec<StateMachine> {
+/// [`state_machines`] with the stored form of each register.
+pub(crate) fn state_machines_of(
+    design: &Design,
+    df: &Dataflow,
+    stored: &[Option<Stored>],
+) -> Vec<StateMachine> {
+    let deep = stored.iter().flatten().any(|s| s.value.is_deep());
+    match deep {
+        true => on_large_stack(|| machines(design, df, stored)),
+        false => df.roomy(|| machines(design, df, stored)),
+    }
+}
+
+fn machines(design: &Design, df: &Dataflow, above: &[Option<Stored>]) -> Vec<StateMachine> {
+    // Everything but the asynchronous resets: a constant loaded under one
+    // signal may be a synchronous reset or a real transition.
+    let own = df.registers.iter().filter_map(|r| {
+        let d = df.drivers.get(r.driver)?;
+        let bits = SignalBits::new(d.signal, d.lsb, d.width);
+        Some(Stored {
+            value: df.loaded(d, r).clone(),
+            nets: vec![Net { at: 0, bits }],
+        })
+    });
+    let own: Vec<Stored> = own.collect();
+    let nets = own.iter().chain(above.iter().flatten());
+    let nets = nets.flat_map(|s| s.nets.iter().map(|n| n.bits.signal));
+    let tested = tested_parts(design, df, nets);
+    let find = |r: &Register, s: &Stored| -> Vec<StateMachine> {
+        let mut out = Vec::new();
+        for Net { at, bits } in &s.nets {
+            let inside = |&(lsb, width): &(u32, u32)| {
+                let end = lsb.saturating_add(width);
+                (lsb, width) != (bits.lsb, bits.width)
+                    && bits.lsb <= lsb
+                    && end <= bits.lsb.saturating_add(bits.width)
+            };
+            let parts = tested.get(&bits.signal).into_iter().flatten().copied();
+            let all = [(bits.lsb, bits.width)].into_iter();
+            for (lsb, width) in all.chain(parts.filter(inside)) {
+                let state = SignalBits::new(bits.signal, lsb, width);
+                let at = at + (lsb - bits.lsb);
+                out.extend(state_machine(design, df, r, &s.value, at, state));
+            }
+        }
+        out
+    };
     let mut out = Vec::new();
-    let tested = tested_parts(design, df);
-    for r in &df.registers {
-        let d = &df.drivers[r.driver];
-        let inside = |&(lsb, width): &(u32, u32)| {
-            let end = lsb.saturating_add(width);
-            (lsb, width) != (d.lsb, d.width) && d.lsb <= lsb && end <= d.lsb.saturating_add(d.width)
-        };
-        let parts = tested.get(&d.signal).into_iter().flatten().copied();
-        let ranges = [(d.lsb, d.width)].into_iter().chain(parts.filter(inside));
-        out.extend(ranges.filter_map(|(lsb, width)| state_machine(design, df, r, lsb, width)));
+    for ((r, own), above) in df.registers.iter().zip(&own).zip(above) {
+        let mut found = find(r, own);
+        if let (true, Some(above)) = (found.is_empty(), above) {
+            found = find(r, above);
+        }
+        out.append(&mut found);
     }
     out
 }
 
-/// The state machine in bits `lsb..lsb + width` of a register, if they are
-/// one.
+/// The state machine in some bits, which hold a register from bit `at` up,
+/// if they are one. The register loads `value`.
 fn state_machine(
     design: &Design,
     df: &Dataflow,
     r: &Register,
-    lsb: u32,
-    width: u32,
+    value: &NodeRef,
+    at: u32,
+    state: SignalBits,
 ) -> Option<StateMachine> {
-    let d = &df.drivers[r.driver];
-    let state = d.signal;
+    let SignalBits {
+        signal: state,
+        lsb,
+        width,
+    } = state;
     let sig = design[state.instance()].signals.get(state.index())?;
     let part = part(&sig.ty, lsb, width)?;
-    let at = lsb - d.lsb;
-    // Everything but the asynchronous resets: a constant loaded under one
-    // signal may be a synchronous reset or a real transition.
-    let value = r.async_resets().fold(&d.value, |v, reset| match v {
-        Node::Mux {
-            cond,
-            then_value,
-            else_value,
-            ..
-        } => match **cond == reset.when {
-            true => else_value,
-            false => then_value,
-        },
-        _ => v,
-    });
     let st = Reg {
         sig: state,
         lsb,
@@ -630,11 +705,8 @@ fn state_machine(
         .async_reset
         .as_ref()
         .or(r.sync_reset.as_ref())
-        .and_then(|rs| match &rs.value {
-            Node::Const(v) => {
-                let v = v.resize(v.width().max(at.saturating_add(width)));
-                norm(&v.part_select(Some(i64::from(at)), width), width)
-            }
+        .and_then(|rs| match &*rs.value {
+            Node::Const(v) => constant_part(v, at, width),
             _ => None,
         });
     let mut states = Vec::new();

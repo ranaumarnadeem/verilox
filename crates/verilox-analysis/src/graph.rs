@@ -9,8 +9,9 @@ use verilox_elab::{Design, SignalId};
 use verilox_span::Span;
 
 use crate::dataflow::{Dataflow, DriverKind, Origin};
-use crate::fsm::state_machines;
-use crate::node::{node_text, signal_name, write_signal, Node};
+use crate::fsm::state_machines_of;
+use crate::node::{node_text, signal_name, write_signal, NodeRef};
+use crate::stored::net_names;
 
 fn edge_text(e: Edge) -> &'static str {
     match e {
@@ -47,7 +48,7 @@ fn origin_text(o: &Origin, design: &Design) -> String {
 /// the guide's JSON chapter describes. `loc` renders a source location.
 pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> String {
     let name = |s: SignalId| signal_name(design, s, 0, u32::MAX);
-    let text = |n: &Node| node_text(design, n);
+    let text = |n: &NodeRef| node_text(design, n);
     let names = |set: BTreeSet<SignalId>| -> Vec<String> { set.into_iter().map(name).collect() };
     let mut signals = Vec::new();
     for id in design.preorder() {
@@ -80,16 +81,22 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             })
         })
         .collect();
+    let stored = df.all_stored();
     let registers: Vec<Json> = df
         .registers
         .iter()
-        .map(|r| {
+        .zip(&stored)
+        .map(|(r, stored)| {
+            let nets = net_names(design, stored);
             let d = &df.drivers[r.driver];
             let mut o = Map::new();
             o.insert(
                 "signal".into(),
                 json!(signal_name(design, d.signal, d.lsb, d.width)),
             );
+            if !nets.is_empty() {
+                o.insert("nets".into(), json!(nets));
+            }
             if let Some(c) = &r.clock {
                 o.insert("clock".into(), json!(text(&c.value)));
                 o.insert("edge".into(), json!(edge_text(c.edge)));
@@ -154,7 +161,7 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
             })
         })
         .collect();
-    let fsms: Vec<Json> = state_machines(design, df)
+    let fsms: Vec<Json> = state_machines_of(design, df, &stored)
         .iter()
         .map(|m| {
             let state = |v: &LogicVec| m.state_name(design, v);

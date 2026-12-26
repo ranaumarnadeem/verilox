@@ -1,0 +1,125 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a state machine whose state is stored by nested flip-flop modules with an enable and a clear is found in the parent
+input_file: tests/fixtures/dataflow/fsm_flip_flop_module.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by top.low_ff.clk, top.high_ff.clk
+top.rst_n
+  comb input
+  read by top.low_ff.rst_n, top.high_ff.rst_n
+top.go
+  comb input
+  read by top.next
+top.stop
+  comb input
+  read by top.next
+top.en
+  comb input
+  read by top.low_ff.en, top.high_ff.en
+top.clear
+  comb input
+  read by top.low_ff.clear, top.high_ff.clear
+top.busy
+  comb assign @32:10 <- (top.state[0] == 2'b1)
+top.state
+  [1] comb connection @31:38 <- top.high_ff.dout
+  [0] comb connection @30:37 <- top.low_ff.dout
+  read by top.busy, top.next
+top.next
+  [0] comb always_comb @21:5 <- ((top.state[0] == 2'b0) ? (top.go ? 2'b1 : 2'b0) : ((top.state[0] == 2'b1) ? (top.stop ? 2'b10 : 2'b1) : 2'b0))
+  [1] comb always_comb @21:5 <- ((top.state[1] == 2'b0) ? (top.go ? 2'b1 : 2'b0) : ((top.state[1] == 2'b1) ? (top.stop ? 2'b10 : 2'b1) : 2'b0))
+  read by top.low_ff.din, top.high_ff.din
+top.high_ff.din
+  comb connection @31:23 <- top.next[1]
+  read by top.high_ff.next
+top.high_ff.en
+  comb connection @31:14 <- top.en
+  read by top.high_ff.next
+top.high_ff.clear
+  comb connection @31:14 <- top.clear
+  read by top.high_ff.next
+top.high_ff.clk
+  comb connection @31:14 <- top.clk
+  read by top.high_ff.ff.clk
+top.high_ff.rst_n
+  comb connection @31:14 <- top.rst_n
+  read by top.high_ff.ff.rst_n
+top.high_ff.dout
+  comb connection @14:12 <- top.high_ff.ff.dout
+  read by top.state, top.high_ff.next
+top.high_ff.next
+  comb assign @13:10 <- ({2{~top.high_ff.clear}} & (top.high_ff.en ? top.high_ff.din : top.high_ff.dout))
+  read by top.high_ff.ff.din
+top.high_ff.ff.din
+  comb connection @14:16 <- top.high_ff.next
+  read by top.high_ff.ff.dout
+top.high_ff.ff.clk
+  comb connection @14:12 <- top.high_ff.clk
+  read by event control
+top.high_ff.ff.rst_n
+  comb connection @14:12 <- top.high_ff.rst_n
+  read by top.high_ff.ff.dout, event control
+top.high_ff.ff.dout
+  register always_ff @7:3 <- (!top.high_ff.ff.rst_n ? 2'b0 : top.high_ff.ff.din)
+  read by top.high_ff.dout
+top.low_ff.din
+  comb connection @30:22 <- top.next[0]
+  read by top.low_ff.next
+top.low_ff.en
+  comb connection @30:14 <- top.en
+  read by top.low_ff.next
+top.low_ff.clear
+  comb connection @30:14 <- top.clear
+  read by top.low_ff.next
+top.low_ff.clk
+  comb connection @30:14 <- top.clk
+  read by top.low_ff.ff.clk
+top.low_ff.rst_n
+  comb connection @30:14 <- top.rst_n
+  read by top.low_ff.ff.rst_n
+top.low_ff.dout
+  comb connection @14:12 <- top.low_ff.ff.dout
+  read by top.state, top.low_ff.next
+top.low_ff.next
+  comb assign @13:10 <- ({2{~top.low_ff.clear}} & (top.low_ff.en ? top.low_ff.din : top.low_ff.dout))
+  read by top.low_ff.ff.din
+top.low_ff.ff.din
+  comb connection @14:16 <- top.low_ff.next
+  read by top.low_ff.ff.dout
+top.low_ff.ff.clk
+  comb connection @14:12 <- top.low_ff.clk
+  read by event control
+top.low_ff.ff.rst_n
+  comb connection @14:12 <- top.low_ff.rst_n
+  read by top.low_ff.ff.dout, event control
+top.low_ff.ff.dout
+  register always_ff @7:3 <- (!top.low_ff.ff.rst_n ? 2'b0 : top.low_ff.ff.din)
+  read by top.low_ff.dout
+-- registers --
+top.high_ff.ff.dout as top.state[1]: clock posedge top.high_ff.ff.clk, async reset when !top.high_ff.ff.rst_n to 2'b0, next top.high_ff.ff.din
+top.low_ff.ff.dout as top.state[0]: clock posedge top.low_ff.ff.clk, async reset when !top.low_ff.ff.rst_n to 2'b0, next top.low_ff.ff.din
+-- state machines --
+top.state[1]: states IDLE, RUN, DONE, reset IDLE
+  IDLE -> RUN when !top.clear && top.en && top.go
+  RUN -> DONE when !top.clear && top.en && top.stop
+  DONE -> IDLE when !top.clear && top.en
+  RUN, DONE -> IDLE when top.clear
+top.state[0]: states IDLE, RUN, DONE, reset IDLE
+  IDLE -> RUN when !top.clear && top.en && top.go
+  RUN -> DONE when !top.clear && top.en && top.stop
+  DONE -> IDLE when !top.clear && top.en
+  RUN, DONE -> IDLE when top.clear
+-- cones --
+fan-out of top.clk: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-out of top.rst_n: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-out of top.go: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-out of top.stop: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-out of top.en: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-out of top.clear: top.low_ff.ff.dout, top.high_ff.ff.dout
+fan-in of top.busy: top.low_ff.ff.dout

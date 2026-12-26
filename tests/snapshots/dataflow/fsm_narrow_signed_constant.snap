@@ -1,0 +1,53 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a signed constant with fewer bits than the state has zeros above it when the operator it is in is not signed, for a branch, a mask and a reset"
+input_file: tests/fixtures/dataflow/fsm_narrow_signed_constant.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst
+  comb input
+  read by top.chosen
+top.go
+  comb input
+  read by top.masked, top.chosen, top.extended
+top.stop
+  comb input
+  read by top.masked
+top.masked
+  register always_ff @7:3 <- ((top.masked == 0) ? ({2{top.go}} & 2'sb10) : ((top.masked == 2) ? (top.stop ? 3'b0 : hold) : 3'b0))
+  read by top.masked
+top.chosen
+  register always_ff @13:3 <- (top.rst ? 3'b10 : ((top.chosen == 2) ? (top.go ? 2'sb10 : 3'b0) : 3'b10))
+  read by top.chosen
+top.extended
+  register always_ff @17:3 <- ((top.extended == 0) ? (top.go ? 3'b110 : hold) : 3'b0)
+  read by top.extended
+-- registers --
+top.masked: clock posedge top.clk, next ((top.masked == 0) ? ({2{top.go}} & 2'sb10) : ((top.masked == 2) ? (top.stop ? 3'b0 : hold) : 3'b0))
+top.chosen: clock posedge top.clk, sync reset when top.rst to 3'b10, next ((top.chosen == 2) ? (top.go ? 2'sb10 : 3'b0) : 3'b10)
+top.extended: clock posedge top.clk, next ((top.extended == 0) ? (top.go ? 3'b110 : hold) : 3'b0)
+-- state machines --
+top.masked: states 3'b0, 3'b10
+  3'b0 -> 3'b10 when top.go
+  3'b10 -> 3'b0 when top.stop
+top.chosen: states 3'b10, 3'b0, reset 3'b10
+  3'b0 -> 3'b10 when top.rst
+  3'b10 -> 3'b0 when !top.rst && !top.go
+  3'b0 -> 3'b10 when !top.rst
+top.extended: states 3'b0, 3'b110
+  3'b0 -> 3'b110 when top.go
+  3'b110 -> 3'b0
+-- cones --
+fan-out of top.clk: top.masked, top.chosen, top.extended
+fan-out of top.rst: top.chosen
+fan-out of top.go: top.masked, top.chosen, top.extended
+fan-out of top.stop: top.masked
+fan-in of top.masked: top.go, top.stop, top.masked
+fan-in of top.chosen: top.rst, top.go, top.chosen
+fan-in of top.extended: top.go, top.extended

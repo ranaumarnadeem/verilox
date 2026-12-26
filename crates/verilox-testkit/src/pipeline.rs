@@ -336,7 +336,10 @@ fn crossings_and_scan(fx: &Fixture, design: &Design, df: &Dataflow) -> String {
         names.join(", ")
     };
     let mut out = String::new();
-    let crossings = df.clock_crossings(design);
+    let find = |name: &String| SignalBits::find(design, name);
+    let same = fx.directives.same.iter();
+    let same: Vec<Vec<SignalBits>> = same.map(|g| g.iter().filter_map(find).collect()).collect();
+    let crossings = df.clock_crossings(design, &same);
     if !crossings.is_empty() {
         out.push_str("-- crossings --\n");
     }
@@ -352,7 +355,6 @@ fn crossings_and_scan(fx: &Fixture, design: &Design, df: &Dataflow) -> String {
             names(&c.to),
         );
     }
-    let find = |name: &String| SignalBits::find(design, name);
     let Some(output) = fx.directives.scan.as_ref().and_then(find) else {
         return out;
     };

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use pyo3::prelude::*;
 use pyo3::types::PyInt;
-use verilox::analysis::{self, internal, Node};
+use verilox::analysis::{self, internal, Node, NodeRef};
 use verilox::value::LogicVec;
 
 use crate::{path, text, Design};
@@ -12,40 +12,12 @@ use crate::{path, text, Design};
 #[pyclass(module = "verilox", frozen)]
 pub struct Expr {
     design: Py<Design>,
-    root: Arc<Node>,
-    /// Which operand to take at each level on the way down from `root`.
-    way: Vec<usize>,
-}
-
-fn operands(n: &Node) -> Vec<&Node> {
-    match n {
-        Node::Dynamic { index, .. } => vec![index],
-        Node::Select { base, index, .. } => vec![base, index],
-        Node::Op { args, .. } | Node::Unknown(args) => args.iter().collect(),
-        Node::Slice { base, .. } => vec![base],
-        Node::Mux {
-            cond,
-            then_value,
-            else_value,
-            ..
-        } => vec![cond, then_value, else_value],
-        _ => Vec::new(),
-    }
+    node: NodeRef,
 }
 
 impl Expr {
-    pub(crate) fn new(design: Py<Design>, root: Arc<Node>) -> Expr {
-        Expr {
-            design,
-            root,
-            way: Vec::new(),
-        }
-    }
-
-    fn node(&self) -> &Node {
-        self.way
-            .iter()
-            .fold(&self.root, |n, &i| operands(n).get(i).copied().unwrap_or(n))
+    pub(crate) fn new(design: Py<Design>, node: NodeRef) -> Expr {
+        Expr { design, node }
     }
 }
 
@@ -68,7 +40,7 @@ impl Expr {
     /// What the value is, which says what its operands are.
     #[getter]
     fn kind(&self) -> &'static str {
-        match self.node() {
+        match &*self.node {
             Node::Const(_) => "constant",
             Node::Signal { .. } => "signal",
             Node::Dynamic { .. } => "element",
@@ -87,8 +59,8 @@ impl Expr {
     /// The operator, or the name of the function that is called.
     #[getter]
     fn operator(&self) -> Option<String> {
-        match self.node() {
-            Node::Op { op, .. } if op != "{}" => Some(op.clone()),
+        match &*self.node {
+            Node::Op { op, .. } if op != "{}" => Some(op.to_string()),
             _ => None,
         }
     }
@@ -96,13 +68,9 @@ impl Expr {
     /// The values it is made of.
     #[getter]
     fn operands(&self, py: Python<'_>) -> Vec<Expr> {
-        let below = 0..operands(self.node()).len();
-        below
-            .map(|i| Expr {
-                design: self.design.clone_ref(py),
-                root: Arc::clone(&self.root),
-                way: self.way.iter().copied().chain([i]).collect(),
-            })
+        let operands = self.node.operands();
+        operands
+            .map(|n| Expr::new(self.design.clone_ref(py), n.clone()))
             .collect()
     }
 
@@ -110,7 +78,7 @@ impl Expr {
     #[getter]
     fn signal(&self) -> Option<String> {
         let design = &self.design.get().c.design;
-        match self.node() {
+        match &*self.node {
             Node::Signal {
                 signal, lsb, width, ..
             } => Some(analysis::signal_name(design, *signal, *lsb, *width)),
@@ -122,7 +90,7 @@ impl Expr {
     /// The path of the signal that it reads.
     #[getter]
     fn path(&self) -> Option<String> {
-        match self.node() {
+        match &*self.node {
             Node::Signal { signal, .. } | Node::Dynamic { signal, .. } => {
                 Some(path(&self.design.get().c.design, *signal))
             }
@@ -133,7 +101,7 @@ impl Expr {
     /// The lowest bit it takes.
     #[getter]
     fn lsb(&self) -> Option<u32> {
-        match self.node() {
+        match &*self.node {
             Node::Signal { lsb, .. } | Node::Slice { lsb, .. } => Some(*lsb),
             _ => None,
         }
@@ -142,26 +110,36 @@ impl Expr {
     /// The number of bits, when it is known.
     #[getter]
     fn width(&self) -> Option<u32> {
-        self.node().width()
+        self.node.width()
     }
 
     /// Whether an operator works on signed numbers.
     #[getter]
     fn signed(&self) -> bool {
-        matches!(self.node(), Node::Op { signed: true, .. })
+        matches!(*self.node, Node::Op { signed: true, .. })
     }
 
     /// The number a constant without x and z is.
     #[getter]
     fn value<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        match self.node() {
+        match &*self.node {
             Node::Const(v) => number(py, v),
             _ => Ok(None),
         }
     }
 
+    fn __eq__(&self, other: &Expr) -> bool {
+        self.design.is(&other.design) && self.node == other.node
+    }
+
+    fn __hash__(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.node.hash(&mut hasher);
+        hasher.finish()
+    }
+
     fn __str__(&self) -> String {
-        text(&self.design.get().c.design, self.node())
+        text(&self.design.get().c.design, &self.node)
     }
 
     fn __repr__(&self) -> String {

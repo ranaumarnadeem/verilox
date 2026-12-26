@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use verilox_const::{Bit, LogicVec};
@@ -9,7 +10,7 @@ use crate::clock::Clock;
 use crate::dataflow::{Dataflow, Driver, DriverKind, Register, Reset};
 use crate::exec::slice;
 use crate::index::{Lists, Numbers};
-use crate::node::{is_replication, Node};
+use crate::node::{is_replication, ByPart, Node, NodeRef};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
 
@@ -22,7 +23,15 @@ struct Known<'a> {
     sizes: &'a Numbers,
     /// The bits that were given.
     fixed: BTreeMap<SignalId, Ranges>,
+    /// What is known of the parts of the value that is looked at.
+    parts: RefCell<ByPart<Option<LogicVec>>>,
+    /// Parts, and what is left of them.
+    reduced: RefCell<ByPart<(NodeRef, Reduced)>>,
 }
+
+/// A value with what is known in place of the signals, and what is known of
+/// its value.
+type Reduced = (NodeRef, Option<LogicVec>);
 
 fn is_01(b: Bit) -> bool {
     matches!(b, Bit::Zero | Bit::One)
@@ -99,24 +108,39 @@ fn apply(op: &str, args: &[LogicVec], width: u32, signed: bool) -> Option<LogicV
 }
 
 /// `n` with zeros written above it up to `width` bits.
-fn widened(n: Node, width: Option<u32>) -> Node {
+fn widened(n: NodeRef, width: Option<u32>) -> NodeRef {
     let own = n.width();
     let pad = match (own, width) {
         (Some(own), Some(width)) if own < width => width - own,
         _ => return n,
     };
-    Node::Op {
-        op: "{}".into(),
-        args: vec![Node::Const(LogicVec::zeros(pad)), n],
-        width: width.unwrap_or(0),
-        signed: false,
-    }
+    let zeros = Node::Const(LogicVec::zeros(pad));
+    concat(vec![zeros.into(), n], width.unwrap_or(0))
+}
+
+fn concat(args: Vec<NodeRef>, width: u32) -> NodeRef {
+    let op = "{}".into();
+    let signed = false;
+    NodeRef::from(Node::Op {
+        op,
+        args,
+        width,
+        signed,
+    })
 }
 
 impl Known<'_> {
+    /// Forgets what is known of parts when it was not for a latch, or was.
+    fn for_latch(&mut self, latch: bool) {
+        if self.latch != latch {
+            self.latch = latch;
+            self.reduced.get_mut().clear();
+        }
+    }
+
     /// The value of a driver from which it does not get the bits that were
     /// given.
-    fn override_bits(&self, value: Node, d: &Driver) -> Node {
+    fn override_bits(&self, value: NodeRef, d: &Driver) -> NodeRef {
         let end = d.lsb.saturating_add(d.width);
         let fixed = self.fixed.get(&d.signal);
         let given: Vec<(u32, u32)> = fixed.iter().flat_map(|r| r.within(d.lsb, end)).collect();
@@ -131,18 +155,14 @@ impl Known<'_> {
             if end < top {
                 args.push(rest(end, top));
             }
-            args.push(Node::Const(all.part_select(Some(low.into()), end - low)));
+            let known = all.part_select(Some(low.into()), end - low);
+            args.push(Node::Const(known).into());
             top = low;
         }
         if d.lsb < top {
             args.push(rest(d.lsb, top));
         }
-        Node::Op {
-            op: "{}".into(),
-            args,
-            width: d.width,
-            signed: false,
-        }
+        concat(args, d.width)
     }
 
     fn signal(&self, signal: SignalId, lsb: u32, width: u32) -> Option<LogicVec> {
@@ -152,13 +172,26 @@ impl Known<'_> {
 
     /// What is known of a value, in its own width or fewer bits when those
     /// above are 0.
-    fn value(&self, n: &Node) -> Option<LogicVec> {
+    fn value(&self, n: &NodeRef) -> Option<LogicVec> {
+        let part = n.part();
+        if let Some(known) = part.and_then(|p| self.parts.borrow().get(&p).cloned()) {
+            return known;
+        }
+        let out = self.chosen(n);
+        let known = part.map(|p| (p, out.clone()));
+        self.parts.borrow_mut().extend(known);
+        out
+    }
+
+    fn chosen(&self, n: &NodeRef) -> Option<LogicVec> {
         let mut n = n;
-        let held = |n: &Node| self.latch && *n == Node::Hold;
+        let held = |n: &Node| self.latch && matches!(n, Node::Hold);
         // Long chains of conditions nest in the last branch.
         let mut others: Vec<Option<LogicVec>> = Vec::new();
+        let first = n;
         let last = loop {
-            match n {
+            match &**n {
+                _ if !n.same(first) && n.part().is_some() => break self.value(n),
                 Node::Mux {
                     cond,
                     then_value,
@@ -228,22 +261,26 @@ impl Known<'_> {
         }
     }
 
-    /// `n` with what is known in place of the signals, and what is known of
-    /// its value.
-    fn reduce(&self, n: &Node) -> (Node, Option<LogicVec>) {
+    fn reduce(&self, n: &NodeRef) -> Reduced {
+        let part = n.part();
+        if let Some((_, known)) = part.and_then(|p| self.reduced.borrow().get(&p).cloned()) {
+            return known;
+        }
         let (node, value) = self.reduce_parts(n);
-        match value {
+        let out = match value {
             Some(v) if v.is_known() => {
                 let v = v.resize(n.width().unwrap_or(v.width()));
-                (Node::Const(v.clone()), Some(v))
+                (NodeRef::from(Node::Const(v.clone())), Some(v))
             }
             value => (node, value),
-        }
+        };
+        let known = part.map(|p| (p, (n.clone(), out.clone())));
+        self.reduced.borrow_mut().extend(known);
+        out
     }
 
-    fn reduce_parts(&self, n: &Node) -> (Node, Option<LogicVec>) {
-        let boxed = |n: Node| Box::new(n);
-        match n {
+    fn reduce_parts(&self, n: &NodeRef) -> Reduced {
+        match &**n {
             Node::Const(v) => (n.clone(), known_part(v.clone())),
             Node::Signal { signal, lsb, width } => {
                 let value = self.signal(*signal, *lsb, *width);
@@ -260,11 +297,11 @@ impl Known<'_> {
                     known_part(v.part_select(Some(i64::from(*lsb)), *width))
                 });
                 let node = Node::Slice {
-                    base: boxed(base),
+                    base,
                     lsb: *lsb,
                     width: *width,
                 };
-                (node, value)
+                (node.into(), value)
             }
             Node::Dynamic {
                 signal,
@@ -276,20 +313,20 @@ impl Known<'_> {
                 let (index, value) = self.reduce(index);
                 let size = self.sizes.width(*signal);
                 if let Some(lsb) = inside(position(value, *stride, *bias), *width, size) {
-                    return self.reduce_parts(&Node::Signal {
+                    return self.reduce_parts(&NodeRef::from(Node::Signal {
                         signal: *signal,
                         lsb,
                         width: *width,
-                    });
+                    }));
                 }
                 let node = Node::Dynamic {
                     signal: *signal,
-                    index: boxed(index),
+                    index,
                     width: *width,
                     stride: *stride,
                     bias: *bias,
                 };
-                (node, None)
+                (node.into(), None)
             }
             Node::Select {
                 base,
@@ -306,13 +343,13 @@ impl Known<'_> {
                     return (slice(base, lsb, *width, size), v.and_then(known_part));
                 }
                 let node = Node::Select {
-                    base: boxed(self.reduce(base).0),
-                    index: boxed(index),
+                    base: self.reduce(base).0,
+                    index,
                     width: *width,
                     stride: *stride,
                     bias: *bias,
                 };
-                (node, None)
+                (node.into(), None)
             }
             Node::Mux { .. } => {
                 let mut open = Vec::new();
@@ -322,8 +359,11 @@ impl Known<'_> {
                     then_value,
                     else_value,
                     parallel,
-                } = at
+                } = &**at
                 {
+                    if !at.same(n) && at.part().is_some() {
+                        break;
+                    }
                     let (cond, value) = self.reduce(cond);
                     at = match value.and_then(|v| v.to_bool()) {
                         Some(true) => then_value,
@@ -337,19 +377,19 @@ impl Known<'_> {
                 let unknown = LogicVec::xs(1);
                 let (mut node, mut value) = self.reduce(at);
                 for (cond, (then_node, then), parallel) in open.into_iter().rev() {
-                    value = match (&then_node, &node) {
+                    value = match (&*then_node, &*node) {
                         (Node::Hold, _) if self.latch => value,
                         (_, Node::Hold) if self.latch => then,
                         _ => then
                             .zip(value)
                             .and_then(|(a, b)| known_part(LogicVec::conditional(&unknown, &a, &b))),
                     };
-                    node = Node::Mux {
-                        cond: boxed(cond),
-                        then_value: boxed(then_node),
-                        else_value: boxed(node),
+                    node = NodeRef::from(Node::Mux {
+                        cond,
+                        then_value: then_node,
+                        else_value: node,
                         parallel,
-                    };
+                    });
                 }
                 (widened(node, n.width()), value)
             }
@@ -359,7 +399,7 @@ impl Known<'_> {
                 width,
                 signed,
             } => {
-                let (args, values): (Vec<Node>, Vec<Option<LogicVec>>) =
+                let (args, values): (Vec<NodeRef>, Vec<Option<LogicVec>>) =
                     args.iter().map(|a| self.reduce(a)).unzip();
                 let value = operate(op, &args, values, *width, *signed);
                 let node = Node::Op {
@@ -368,20 +408,20 @@ impl Known<'_> {
                     width: *width,
                     signed: *signed,
                 };
-                (node, value)
+                (node.into(), value)
             }
             Node::Unknown(args) => {
                 let args = args.iter().map(|a| self.reduce(a).0).collect();
-                (Node::Unknown(args), None)
+                (Node::Unknown(args).into(), None)
             }
-            Node::Hold => (Node::Hold, None),
+            Node::Hold => (n.clone(), None),
         }
     }
 
     /// Whether a value reads something that is known.
     fn touches(&self, n: &Node) -> bool {
         let mut found = false;
-        n.visit(&mut |n| {
+        n.visit_parts(&mut |n| {
             if let Node::Signal { signal, .. } | Node::Dynamic { signal, .. } = n {
                 found = found || self.values.contains_key(signal);
             }
@@ -396,7 +436,7 @@ impl Known<'_> {
         read.any(|n| self.touches(n))
     }
 
-    fn condition(&self, n: &Node) -> (Node, Option<bool>) {
+    fn condition(&self, n: &NodeRef) -> (NodeRef, Option<bool>) {
         let (node, value) = self.reduce(n);
         (node, value.and_then(|v| v.to_bool()))
     }
@@ -406,9 +446,9 @@ impl Known<'_> {
             value: self.reduce(&clock.value).0,
             edge: clock.edge,
         };
-        while let Node::Op { op, args, .. } = &out.value {
+        while let Node::Op { op, args, .. } = &*out.value {
             let [inner] = args.as_slice() else { break };
-            if !matches!(op.as_str(), "~" | "!") || inner.width() != Some(1) {
+            if !matches!(&**op, "~" | "!") || inner.width() != Some(1) {
                 break;
             }
             out = Clock {
@@ -438,7 +478,7 @@ impl Known<'_> {
 
     /// Conditions without the ones that always hold, or `None` when they
     /// never all do.
-    fn enables(&self, conds: &[Node]) -> Option<Vec<Node>> {
+    fn enables(&self, conds: &[NodeRef]) -> Option<Vec<NodeRef>> {
         let mut out = Vec::new();
         for c in conds {
             match self.condition(c) {
@@ -466,7 +506,7 @@ fn inside(at: Option<i64>, width: u32, size: u32) -> Option<u32> {
 /// [`apply`] on operands of which `values` is known.
 fn operate(
     op: &str,
-    args: &[Node],
+    args: &[NodeRef],
     values: Vec<Option<LogicVec>>,
     width: u32,
     signed: bool,
@@ -477,10 +517,10 @@ fn operate(
     // LRM 11.4.6: an x in the right operand matches anything, one that
     // stands for a bit that is not known does not.
     let known = |v: &Option<LogicVec>| v.as_ref().is_some_and(LogicVec::is_known);
-    if matches!(op, "==?" | "!=?") && !matches!(args.get(1), Some(Node::Const(_))) {
+    if matches!(op, "==?" | "!=?") && !args.get(1).is_some_and(|n| matches!(**n, Node::Const(_))) {
         values.get(1).filter(|v| known(v))?;
     }
-    let own = |(a, v): (&Node, Option<LogicVec>)| {
+    let own = |(a, v): (&NodeRef, Option<LogicVec>)| {
         let width = a.width()?;
         Some(v.map_or_else(|| LogicVec::xs(width), |v| v.resize(width)))
     };
@@ -489,7 +529,7 @@ fn operate(
 }
 
 /// Bits of a signal from `lsb` up, with constants for those in `v`.
-fn pieces(signal: SignalId, lsb: u32, v: &LogicVec) -> Node {
+fn pieces(signal: SignalId, lsb: u32, v: &LogicVec) -> NodeRef {
     let mut args = Vec::new();
     let mut end = v.width();
     while let Some(top) = end.checked_sub(1) {
@@ -498,24 +538,19 @@ fn pieces(signal: SignalId, lsb: u32, v: &LogicVec) -> Node {
         while low > 0 && is_01(v.get(low - 1)) == known {
             low -= 1;
         }
-        args.push(match known {
+        args.push(NodeRef::from(match known {
             true => Node::Const(v.part_select(Some(i64::from(low)), end - low)),
             false => Node::Signal {
                 signal,
                 lsb: lsb.saturating_add(low),
                 width: end - low,
             },
-        });
+        }));
         end = low;
     }
     match args.len() {
         1 => args.remove(0),
-        _ => Node::Op {
-            op: "{}".into(),
-            args,
-            width: v.width(),
-            signed: false,
-        },
+        _ => concat(args, v.width()),
     }
 }
 
@@ -526,6 +561,8 @@ fn propagate<'a>(df: &'a Dataflow, given: &[(SignalBits, LogicVec)]) -> Known<'a
         latch: false,
         fixed: BTreeMap::new(),
         sizes: &df.numbers,
+        parts: RefCell::default(),
+        reduced: RefCell::default(),
     };
     for (bits, value) in given {
         let (low, end) = df.inside(*bits);
@@ -543,6 +580,7 @@ fn propagate<'a>(df: &'a Dataflow, given: &[(SignalBits, LogicVec)]) -> Known<'a
             continue;
         }
         known.latch = d.kind == DriverKind::Latch;
+        known.parts.borrow_mut().clear();
         let Some(mut value) = known.value(&d.value).map(|v| v.resize(d.width)) else {
             continue;
         };
@@ -602,15 +640,16 @@ impl Dataflow {
     fn given(&self, given: &[(SignalBits, LogicVec)]) -> Dataflow {
         let mut known = propagate(self, given);
         let mut df = self.clone();
+        df.wires = Default::default();
         if known.values.is_empty() {
             return df;
         }
         for d in &mut df.drivers {
-            known.latch = d.kind == DriverKind::Latch;
+            known.for_latch(d.kind == DriverKind::Latch);
             let bits = known.signal(d.signal, d.lsb, d.width);
             match bits.filter(|v| d.width > 0 && v.is_known()) {
                 Some(v) => {
-                    d.value = Node::Const(v);
+                    d.value = Node::Const(v).into();
                     d.kind = match d.kind {
                         DriverKind::Initial => DriverKind::Initial,
                         _ => DriverKind::Comb,
@@ -620,23 +659,21 @@ impl Dataflow {
                     if known.touches(&d.value) {
                         d.value = known.reduce(&d.value).0;
                     }
-                    let value = std::mem::replace(&mut d.value, Node::Hold);
-                    d.value = known.override_bits(value, d);
+                    d.value = known.override_bits(d.value.clone(), d);
                 }
             }
             if d.kind == DriverKind::Latch && !d.value.holds() {
                 d.kind = DriverKind::Comb;
             }
         }
-        known.latch = false;
+        known.for_latch(false);
         let kinds: Vec<DriverKind> = df.drivers.iter().map(|d| d.kind).collect();
         let is = |i: usize, kind: DriverKind| kinds.get(i) == Some(&kind);
         df.latches.retain(|l| is(l.driver, DriverKind::Latch));
         df.registers.retain(|r| is(r.driver, DriverKind::Register));
         for r in &mut df.registers {
             if let Some(d) = self.drivers.get(r.driver) {
-                let next = std::mem::replace(&mut r.next, Node::Hold);
-                r.next = known.override_bits(next, d);
+                r.next = known.override_bits(r.next.clone(), d);
             }
             if !known.touches_register(r) {
                 continue;
@@ -645,7 +682,7 @@ impl Dataflow {
             known.reset(&mut r.async_reset);
             r.other_resets.retain_mut(|r| known.applies(r));
             known.reset(&mut r.sync_reset);
-            let never = || vec![Node::Const(LogicVec::zeros(1))];
+            let never = || vec![Node::Const(LogicVec::zeros(1)).into()];
             r.enables = known.enables(&r.enables).unwrap_or_else(never);
             r.next = known.reduce(&r.next).0;
         }

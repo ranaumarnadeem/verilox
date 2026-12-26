@@ -1,9 +1,8 @@
 // @test: dataflow
-// @desc: a value that doubles at every step stops growing at 65536 terms and is unknown over what it reads, W-UNFOLLOWED
+// @desc: a value of more than 65536 terms is written with names for the parts it uses several times, a smaller one in full
 // @lrm: VLX-DATAFLOW, 12.7.1
 // @top: top
-// @expect: warning
-// @diag: W-UNFOLLOWED
+// @expect: ok
 module top (input logic [7:0] a, output logic [7:0] y, z);
   always_comb begin
     y = a;

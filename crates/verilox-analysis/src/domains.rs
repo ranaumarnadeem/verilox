@@ -2,13 +2,14 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use verilox_elab::ir::Edge;
 use verilox_elab::{Design, SignalId};
 
 use crate::clock::Clock;
 use crate::cone::{affected, driven, is_state, listed, Front, Readers};
 use crate::dataflow::{is_output, Dataflow, DriverKind, Register, Reset};
 use crate::follow::{bit_of, End, Term};
-use crate::node::Node;
+use crate::node::{BySignal, Node, NodeRef};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
 
@@ -19,7 +20,7 @@ use crate::select::SignalBits;
 #[non_exhaustive]
 pub struct ClockDomain {
     /// The bits the clock comes from: one, or more when logic such as a
-    /// multiplexer joins several clocks.
+    /// multiplexer joins several clocks or when they were given as the same.
     pub clocks: Vec<SignalBits>,
     /// Indexes in [`Dataflow::registers`].
     pub registers: Vec<usize>,
@@ -117,6 +118,8 @@ struct Clocks<'a> {
     /// How many different clocks depend on a bit.
     shared: HashMap<(SignalId, u32), usize>,
     found: HashMap<(SignalId, u32), Bits>,
+    /// Bits that are one clock; no bit is in two of them.
+    same: Vec<Bits>,
 }
 
 /// What a clock is made of.
@@ -133,6 +136,47 @@ enum Made {
 const RIPPLE: usize = 256;
 
 impl<'a> Clocks<'a> {
+    /// Takes the clocks behind each group of `same` as one clock.
+    fn join(&mut self, same: &[Vec<SignalBits>]) {
+        for group in same {
+            let mut all = Bits::new();
+            for bits in group {
+                let (low, end) = self.df.inside(*bits);
+                for lsb in low..end {
+                    let bit = Node::Signal {
+                        signal: bits.signal,
+                        lsb,
+                        width: 1,
+                    };
+                    let clock = Clock {
+                        value: bit.into(),
+                        edge: Edge::Pos,
+                    };
+                    all.extend(self.sources(&clock, 0));
+                }
+            }
+            self.same.retain(|other| {
+                let apart = other.is_disjoint(&all);
+                if !apart {
+                    all.extend(other);
+                }
+                apart
+            });
+            self.same.push(all);
+        }
+    }
+
+    /// The clock bits behind `clock`, with those that are the same clock.
+    fn domain(&mut self, clock: &Clock) -> Bits {
+        let mut bits = self.sources(clock, 0);
+        for group in &self.same {
+            if !group.is_disjoint(&bits) {
+                bits.extend(group);
+            }
+        }
+        bits
+    }
+
     fn made(&self, clock: &Clock) -> Made {
         let mut front = Front::default();
         match bit_of(&clock.value, 0) {
@@ -207,7 +251,7 @@ impl<'a> Clocks<'a> {
     }
 }
 
-fn domains(df: &Dataflow) -> Domains {
+fn domains(df: &Dataflow, same: &[Vec<SignalBits>]) -> Domains {
     let port_clocks = df.memories.iter().flat_map(|m| &m.writes);
     let all: Vec<&Clock> = df
         .registers
@@ -225,6 +269,7 @@ fn domains(df: &Dataflow) -> Domains {
         direct: Bits::new(),
         shared: HashMap::new(),
         found: HashMap::new(),
+        same: Vec::new(),
     };
     let mut seen: HashMap<(SignalId, u32), ()> = HashMap::new();
     for c in &all {
@@ -243,6 +288,7 @@ fn domains(df: &Dataflow) -> Domains {
             Made::Fixed => {}
         }
     }
+    clocks.join(same);
     let mut numbers: BTreeMap<Bits, usize> = BTreeMap::new();
     let mut by_bit: HashMap<(SignalId, u32), Option<usize>> = HashMap::new();
     let mut number = |c: Option<&Clock>| {
@@ -250,7 +296,7 @@ fn domains(df: &Dataflow) -> Domains {
         if let Some(n) = c.signal().and_then(|b| by_bit.get(&b)) {
             return *n;
         }
-        let bits = clocks.sources(c, 0);
+        let bits = clocks.domain(c);
         let next = numbers.len();
         let n = (!bits.is_empty()).then(|| *numbers.entry(bits).or_insert(next));
         by_bit.extend(c.signal().map(|b| (b, n)));
@@ -277,17 +323,17 @@ fn domains(df: &Dataflow) -> Domains {
 /// Everything that the registers and memories of one domain reach through
 /// combinational logic.
 struct Reach {
-    seen: HashMap<SignalId, Ranges>,
+    seen: BySignal<Ranges>,
     loaded: BTreeSet<usize>,
 }
 
 impl Reach {
     /// What the bits of `front` reach, inside `cone` when there is one.
-    fn new(df: &Dataflow, mut front: Front, cone: Option<&HashMap<SignalId, Ranges>>) -> Reach {
+    fn new(df: &Dataflow, mut front: Front, cone: Option<&BySignal<Ranges>>) -> Reach {
         let mut loaded = BTreeSet::new();
         let mut readers = Readers::default();
         while let Some((s, bits)) = front.next() {
-            for i in readers.of(df, s, &bits) {
+            for &i in readers.of(df, s, &bits).iter() {
                 let Some(d) = df.drivers.get(i) else { continue };
                 if is_state(d) {
                     loaded.insert(i);
@@ -313,7 +359,7 @@ impl Reach {
     }
 
     /// The bits of `n` that it reaches.
-    fn of(&self, n: &Node) -> Ranges {
+    fn of(&self, n: &NodeRef) -> Ranges {
         let mut out = Ranges::default();
         for s in n.signals() {
             if let Some(bits) = self.seen.get(&s) {
@@ -324,7 +370,7 @@ impl Reach {
         out
     }
 
-    fn any<'a>(&self, nodes: impl IntoIterator<Item = &'a Node>) -> bool {
+    fn any<'a>(&self, nodes: impl IntoIterator<Item = &'a NodeRef>) -> bool {
         nodes.into_iter().any(|n| !self.of(n).is_empty())
     }
 
@@ -332,7 +378,7 @@ impl Reach {
     fn behind<'a>(
         &self,
         df: &Dataflow,
-        nodes: impl IntoIterator<Item = &'a Node>,
+        nodes: impl IntoIterator<Item = &'a NodeRef>,
     ) -> Vec<SignalBits> {
         let mut front = Front::default();
         for n in nodes {
@@ -362,7 +408,7 @@ impl Reach {
 
 /// What decides whether and with what a register is loaded, apart from the
 /// data and the asynchronous reset.
-fn controls(r: &Register) -> impl Iterator<Item = &Node> {
+fn controls(r: &Register) -> impl Iterator<Item = &NodeRef> {
     r.enables.iter().chain(r.sync_reset.iter().map(|s| &s.when))
 }
 
@@ -382,7 +428,7 @@ impl Finder<'_> {
     }
 
     /// Whether registers of `domain` make `conds`, and none of another one.
-    fn made_by(&self, domain: usize, conds: &[Node]) -> bool {
+    fn made_by(&self, domain: usize, conds: &[NodeRef]) -> bool {
         let mut front = Front::default();
         for c in conds {
             self.df.read_by(c, (0, u32::MAX), &mut front);
@@ -412,7 +458,7 @@ impl Finder<'_> {
     }
 
     /// The bit that a condition copies and whether it is inverted.
-    fn copied(&self, n: &Node) -> Option<(SignalId, u32, bool)> {
+    fn copied(&self, n: &NodeRef) -> Option<(SignalId, u32, bool)> {
         let Term::Copy {
             signal,
             bit,
@@ -527,9 +573,9 @@ impl Finder<'_> {
     }
 
     /// Everything that registers and memories outside a domain read.
-    fn read_outside(&self, domain: usize) -> HashMap<SignalId, Ranges> {
+    fn read_outside(&self, domain: usize) -> BySignal<Ranges> {
         let mut front = Front::default();
-        let mut read = |n: &Node| self.df.read_by(n, (0, u32::MAX), &mut front);
+        let mut read = |n: &NodeRef| self.df.read_by(n, (0, u32::MAX), &mut front);
         for (r, other) in self.df.registers.iter().zip(&self.domains.registers) {
             if other.is_some_and(|d| d != domain) {
                 controls(r).for_each(&mut read);
@@ -660,9 +706,12 @@ impl Finder<'_> {
 
 impl Dataflow {
     /// The clock domains of the design. A register without a clock of its
-    /// own, or with one that never changes, is in none.
-    pub fn clock_domains(&self) -> Vec<ClockDomain> {
-        let found = self.roomy(|| domains(self));
+    /// own, or with one that never changes, is in none. The clocks of each
+    /// group in `same` count as one, such as two inputs that the same clock
+    /// drives. A gated or selected clock stands for every clock it is made
+    /// of.
+    pub fn clock_domains(&self, same: &[Vec<SignalBits>]) -> Vec<ClockDomain> {
+        let found = self.roomy(|| domains(self, same));
         let mut out: Vec<ClockDomain> = found
             .clocks
             .iter()
@@ -689,13 +738,14 @@ impl Dataflow {
 
     /// Everything that gets from the registers of one clock domain to those
     /// of another through combinational logic. Top-level inputs, latches and
-    /// black boxes have no known clock and are left out.
-    pub fn clock_crossings(&self, design: &Design) -> Vec<Crossing> {
-        self.roomy(|| self.crossings(design))
+    /// black boxes have no known clock and are left out. The clocks of each
+    /// group in `same` count as one, as in [`Dataflow::clock_domains`].
+    pub fn clock_crossings(&self, design: &Design, same: &[Vec<SignalBits>]) -> Vec<Crossing> {
+        self.roomy(|| self.crossings(design, same))
     }
 
-    fn crossings(&self, design: &Design) -> Vec<Crossing> {
-        let domains = domains(self);
+    fn crossings(&self, design: &Design, same: &[Vec<SignalBits>]) -> Vec<Crossing> {
+        let domains = domains(self, same);
         let mut out = Vec::new();
         if domains.clocks.len() < 2 {
             return out;

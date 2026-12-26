@@ -118,9 +118,9 @@ top.u_icg.q
   comb always_latch @15:3 <- 1'b1
 -- registers --
 top.half: clock posedge top.clk, next ~top.half
-top.u_a.q: clock posedge top.u_a.clk, async reset when !top.u_a.rst_n to 1'b0, next top.u_a.si
-top.u_b.q: clock posedge top.u_b.clk, async reset when !top.u_b.rst_n to 1'b0, next top.u_b.si
-top.u_c.q: clock posedge top.u_c.clk, async reset when !top.u_c.rst_n to 1'b0, next top.u_c.si
+top.u_a.q as top.a: clock posedge top.u_a.clk, async reset when !top.u_a.rst_n to 1'b0, next top.u_a.si
+top.u_b.q as top.b: clock posedge top.u_b.clk, async reset when !top.u_b.rst_n to 1'b0, next top.u_b.si
+top.u_c.q as top.c: clock posedge top.u_c.clk, async reset when !top.u_c.rst_n to 1'b0, next top.u_c.si
 -- latches --
 top.lock: (!top.clk ? top.b : hold)
 -- constants --

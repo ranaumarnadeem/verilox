@@ -47,8 +47,8 @@ fn query(design: &Design, df: &Dataflow) -> Result<(), String> {
     expect("path", df.path(s, q, false).is_some_and(|p| p.len() == 2))?;
     expect("readers", df.readers_of_bits(a).count() == 1)?;
     expect("machines", state_machines(design, df).is_empty())?;
-    expect("crossings", df.clock_crossings(design).is_empty())?;
-    expect("clocks", df.clock_domains().len() == 1)?;
+    expect("crossings", df.clock_crossings(design, &[]).is_empty())?;
+    expect("clocks", df.clock_domains(&[]).len() == 1)?;
     expect("test issues", df.test_issues().is_empty())?;
     expect(
         "text",

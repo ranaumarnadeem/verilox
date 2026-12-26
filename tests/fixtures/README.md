@@ -38,6 +38,7 @@ lines in the header are free text. The header ends at the first line of code.
 | `@strict` | no | no | Run in strict mode (verification constructs become errors) |
 | `@blackbox` | no | no | Treat undefined modules as black-box cells (`--blackbox-unknown`), for gate-level netlists |
 | `@constant: NAME=NUMBER` | no | yes | For `dataflow`: hold a signal or bits of it at a value |
+| `@same: NAME, NAME` | no | yes | For `dataflow`: clocks that count as one when crossings are listed |
 | `@scan: NAME` | no | no | For `dataflow`: scan output whose chain to follow, with what a scan test cannot control |
 | `@unexpanded` | no | no | Elaborate each module once for each set of parameter values instead of expanding its instances |
 

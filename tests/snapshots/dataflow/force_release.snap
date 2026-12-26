@@ -37,7 +37,7 @@ top.u_ff.q
   register always_ff @10:3 <- top.u_ff.d
   read by top.q
 -- registers --
-top.u_ff.q: clock posedge top.u_ff.clk, next top.u_ff.d
+top.u_ff.q as top.q: clock posedge top.u_ff.clk, next top.u_ff.d
 -- latches --
 top.u_ff.q: (top.test ? unknown(1'b0) : hold), not intended
 top.r: (top.test ? unknown(top.d) : hold), not intended

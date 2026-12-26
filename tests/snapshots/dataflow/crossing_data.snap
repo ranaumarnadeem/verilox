@@ -66,7 +66,7 @@ top.z: clock negedge top.cb, next (top.req & top.seen)
 top.half: clock posedge top.ca, next ~top.half
 top.slow: clock posedge top.half, next top.req
 top.fast: clock posedge (top.ca & top.gate), next top.req
-top.u_sync.s: clock posedge top.u_sync.clk, next {top.u_sync.s[0], top.u_sync.d}
+top.u_sync.s as top.seen: clock posedge top.u_sync.clk, next {top.u_sync.s[0], top.u_sync.d}
 -- latches --
 top.gate: (!top.ca ? top.en : hold)
 -- cones --

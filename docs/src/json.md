@@ -70,6 +70,7 @@ element and `unpacked` lists the unpacked dimension sizes, outermost first:
   ],
   "registers": [
     { "signal": "top.q", "clock": "top.clk", "edge": "posedge",
+      "nets": ["top.state"],  // nets of the parent, only for a module that just stores its input
       "async_reset": { "when": "!top.rst_n", "value": "4'b0" },  // or sync_reset; both optional
       "other_resets": [ { "when": "top.set", "value": "4'b1" } ],  // further asynchronous ones, if any
       "enables": ["top.en"], "next": "top.d" }
@@ -94,7 +95,8 @@ besides the current state; staying in a state is not a transition.
 
 Values are written with signal names in full and `hold` where a driver
 keeps the previous value. A range that is not the whole signal is shown
-with declared indices (`top.y[7:4]`).
+with declared indices (`top.y[7:4]`). A value of more than 65536 terms names
+the parts it uses several times: `(let $1 = (top.a ^ top.b) in ...)`.
 
 Every key path the fixtures produce is listed in `tests/json-keys.txt`,
 and a test fails when one of them disappears.

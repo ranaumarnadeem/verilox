@@ -23,9 +23,24 @@ impl Ranges {
             .map(move |r| (r.0.max(low), r.1.min(end)))
     }
 
+    /// Whether every bit of `low..end` is in the set.
+    pub fn contains(&self, low: u32, end: u32) -> bool {
+        low >= end || self.within(low, end).next() == Some((low, end))
+    }
+
     pub fn add(&mut self, low: u32, end: u32) {
         if low >= end {
             return;
+        }
+        // Most sets are built from the lowest bits up.
+        match self.0.last_mut() {
+            Some(last) if last.1 < low => return self.0.push((low, end)),
+            Some(last) if last.0 <= low => {
+                last.1 = last.1.max(end);
+                return;
+            }
+            Some(_) => {}
+            None => return self.0.push((low, end)),
         }
         let first = self.0.partition_point(|r| r.1 < low);
         let last = first + self.0[first..].partition_point(|r| r.0 <= end);
@@ -83,6 +98,7 @@ mod tests {
                 assert_eq!(has(&inside, b), here && bits[b as usize]);
                 assert_eq!(has(&missing, b), here && !bits[b as usize]);
             }
+            assert_eq!(set.contains(low, end), missing.is_empty());
             let all: Vec<_> = set.iter().collect();
             assert!(all.iter().all(|r| r.0 < r.1));
             assert!(all.windows(2).all(|w| w[0].1 < w[1].0));

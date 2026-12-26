@@ -43,8 +43,8 @@ signals had before the process ran.
 - `iff` after a clock edge is the register's enable.
 - `pullup`, `pulldown`, `tri0` and `tri1` give a constant to a net that has
   no other driver.
-- A value of more than 65536 terms, such as one that doubles in every step of
-  a loop, becomes unknown over the bits it reads, with `W-UNFOLLOWED`.
+- A value that nests more than 65536 levels deep becomes unknown over the bits
+  it reads, with `W-UNFOLLOWED`.
 - These have an unknown value or condition, with `W-UNFOLLOWED`: a pull on a
   net with other drivers, `force` and procedural `assign`, `iff` in a list of
   events, and an event control or `wait` after the start of an `always`
@@ -62,6 +62,12 @@ run-time index in a clocked process are reported as memories with their write
 and read ports; a write port has the bits of the word it writes, for byte
 enables.
 
+A register in a module that only stores what its parent gives it, such as a
+flip-flop of a library, is known in the design by the net that its output
+drives. The listing shows both, `top.state_ff.dout as top.state`.
+`Dataflow::nets` in Rust and `Register.nets` in Python give these nets, and
+the register's own signal for every other register.
+
 Bits have the names and indices of the declaration: `top.r.state`,
 `top.table[2]`, `top.q[7:4]`.
 
@@ -72,9 +78,20 @@ extends operands with fewer bits, with their sign when it is signed and with
 zeros otherwise. A comparison extends the narrower side. Everywhere else,
 missing bits are zeros. `{4{a}}` is `a` four times.
 
+A value of more than 65536 terms, such as one that a loop uses twice in every
+step, is written with names for the parts it uses several times:
+
+```text
+(let $1 = ((top.a << 1) ^ (top.a >> 3)), $2 = (($1 << 1) ^ ($1 >> 3)) in ...)
+```
+
 In Python, `Driver.expr` is the value as a tree of `Expr` objects with
 their operator, operands and width; `next_expr`, `enable_exprs` and
-`clock_expr` are the same for a register. In Rust, values are `Node`s.
+`clock_expr` are the same for a register. In Rust, values are `NodeRef`s,
+which give a `Node` and can be copied at no cost. Equal values are equal keys
+of a dictionary or a map in both languages. Code that follows operands should
+use one to remember the parts it has seen, as a value can use a part more
+often than a program can visit.
 
 ## State machines
 
@@ -82,10 +99,11 @@ A register, or a structure member or array element of one, is a state
 machine when every value it can load is a constant or its own value, chosen
 by comparing the register with constants. The
 next-state logic may be in the same clocked process or in a combinational
-signal the register loads (`state <= next_state`). `state_machines` lists
-the states (enum constants when the register has an enum type), the reset
-state and each transition with the conditions it needs besides the current
-state:
+signal the register loads (`state <= next_state`). When a flip-flop module
+stores the state, the state machine is found in the parent, with the net that
+holds the state. `state_machines` lists the states (enum constants when the
+register has an enum type), the reset state and each transition with the
+conditions it needs besides the current state:
 
 ```text
 top.state: states IDLE, RUN, WAIT, reset IDLE
@@ -140,7 +158,16 @@ stay those of the design without fixed values.
 
 `clock_domains` groups registers and memories by clock. A divided clock
 belongs to the domain of the register that makes it, and a gated clock to
-that of the clock it gates. Two top-level inputs are two clocks.
+that of the clock it gates. Two top-level inputs are two clocks. Name the
+ones that the same clock drives in `same`, which `clock_crossings` takes too:
+
+```python
+dataflow.clock_domains(same=[["top.clk", "top.clk_always_on"]])
+```
+
+A gated or divided clock in `same` stands for the clock it comes from, and a
+selected one for all the clocks it is chosen from, so those become one domain
+too.
 
 `clock_crossings` lists what gets from the registers of one domain to those of
 another through combinational logic, with the protection it found:

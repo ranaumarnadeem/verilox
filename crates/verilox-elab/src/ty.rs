@@ -335,12 +335,29 @@ pub fn logic_text(v: &LogicVec) -> String {
     let w = v.width();
     let s = if v.is_signed() { "s" } else { "" };
     if let Some(n) = v.to_u64() {
-        return match w {
-            32 if v.is_signed() => format!("{n}"),
-            0..=7 => format!("{w}'{s}b{n:b}"),
-            8..=32 => format!("{w}'{s}d{n}"),
-            _ => format!("{w}'{s}h{n:x}"),
+        if w == 32 && v.is_signed() {
+            return n.to_string();
+        }
+        let mut out = w.to_string();
+        out.push('\'');
+        out.push_str(s);
+        let digits = |bits: u32| {
+            let top = n.checked_ilog2().unwrap_or(0) / bits;
+            let digit = move |i| (n >> (i * bits)) as u32 & ((1 << bits) - 1);
+            let digits = (0..=top).rev().map(digit);
+            digits.filter_map(|d| char::from_digit(d, 16))
         };
+        match w {
+            0..=7 => out.push('b'),
+            8..=32 => out.push('d'),
+            _ => out.push('h'),
+        }
+        match w {
+            0..=7 => out.extend(digits(1)),
+            8..=32 => out.push_str(&n.to_string()),
+            _ => out.extend(digits(4)),
+        }
+        return out;
     }
     if w == 32 && v.is_signed() && v.is_known() {
         return v.to_decimal_string();

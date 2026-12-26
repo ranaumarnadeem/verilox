@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use verilox_diag::{Code, Diagnostic};
 use verilox_elab::ir::{Edge, ExprKind, ProcessKind};
@@ -13,9 +13,10 @@ use crate::cone::{affected, sources};
 use crate::exec::{self, slice, Outcome};
 use crate::index::{Lists, Numbers};
 use crate::lint::{Clocked, Lint};
-use crate::node::{signal_name, Node};
+use crate::node::{signal_name, BySignal, Node, NodeRef};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
+use crate::stored::Wires;
 
 /// Where a driver comes from.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,7 +104,7 @@ pub struct Driver {
     /// Number of driven bits.
     pub width: u32,
     /// Value in terms of signal values before the driver acts.
-    pub value: Node,
+    pub value: NodeRef,
     /// Source.
     pub origin: Origin,
     /// Kind of logic.
@@ -117,9 +118,9 @@ pub struct Driver {
 #[non_exhaustive]
 pub struct Reset {
     /// Condition under which the reset applies.
-    pub when: Node,
+    pub when: NodeRef,
     /// Value loaded.
-    pub value: Node,
+    pub value: NodeRef,
 }
 
 /// An inferred register.
@@ -139,9 +140,9 @@ pub struct Register {
     /// Synchronous reset.
     pub sync_reset: Option<Reset>,
     /// Conditions that must all hold for the register to load.
-    pub enables: Vec<Node>,
+    pub enables: Vec<NodeRef>,
     /// Value loaded when enabled.
-    pub next: Node,
+    pub next: NodeRef,
 }
 
 impl Register {
@@ -168,15 +169,15 @@ pub struct WritePort {
     /// all but one.
     pub clock: Option<Clock>,
     /// Conditions that must all hold to write.
-    pub enables: Vec<Node>,
+    pub enables: Vec<NodeRef>,
     /// Address.
-    pub address: Node,
+    pub address: NodeRef,
     /// Lowest bit of the word that is written.
     pub lsb: u32,
     /// Number of bits written.
     pub width: u32,
     /// Data.
-    pub data: Node,
+    pub data: NodeRef,
 }
 
 /// A read port of a memory.
@@ -184,7 +185,7 @@ pub struct WritePort {
 #[non_exhaustive]
 pub struct ReadPort {
     /// Address.
-    pub address: Node,
+    pub address: NodeRef,
     /// Signal that receives the data.
     pub target: SignalId,
     /// Read on a clock edge rather than combinationally.
@@ -244,11 +245,12 @@ pub struct Dataflow {
     pub(crate) readers: Lists,
     /// Processes that wait for each signal, and the registers and memories
     /// that each process loads.
-    events: HashMap<SignalId, Vec<Trigger>>,
+    events: BySignal<Vec<Trigger>>,
     by_process: Lists,
     proc_reads: BTreeSet<SignalId>,
     /// Whether some value nests too deeply to recurse on any thread.
     deep: bool,
+    pub(crate) wires: OnceLock<Wires>,
 }
 
 /// Port names that are outputs of a black-box cell (standard-cell
@@ -533,12 +535,12 @@ fn memory_drivers<'a>(
             signal,
             lsb: 0,
             width: total_width(design, signal),
-            value: Node::Op {
+            value: NodeRef::from(Node::Op {
                 op: "write".into(),
                 args: args.collect(),
                 width: total_width(design, signal),
                 signed: false,
-            },
+            }),
             origin: Origin::MemoryWrite,
             kind: DriverKind::Memory,
             span: declared.map_or(inst.span, |s| s.span),
@@ -605,7 +607,7 @@ fn build(design: &Design) -> Dataflow {
                 signal: sig,
                 lsb: 0,
                 width: total_width(design, sig),
-                value: Node::Unknown(Vec::new()),
+                value: Node::Unknown(Vec::new()).into(),
                 origin: Origin::External,
                 kind: DriverKind::Comb,
                 span: p.span,
@@ -619,8 +621,8 @@ fn build(design: &Design) -> Dataflow {
     let mut signals = Vec::new();
     for (i, d) in df.drivers.iter().enumerate() {
         driven.extend(df.numbers.get(d.signal).map(|n| (n, i)));
-        let size = d.value.add_signals(&mut signals);
-        df.deep = df.deep || d.value.is_deep(size);
+        d.value.add_signals(&mut signals);
+        df.deep = df.deep || d.value.is_deep();
         let numbers = signals.drain(..).filter_map(|s| df.numbers.get(s));
         read.extend(numbers.map(|n| (n, i)));
     }
@@ -767,7 +769,7 @@ fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
             "CLK" | "CK" | "CLK_N" | "CLKN" | "CP" | "GATE" | "GATE_N" | "GN"
         )
     }) || (has("D") && (has("Q") || has("QN") || has("Q_N")));
-    let inputs: Vec<Node> = inst
+    let inputs: Vec<NodeRef> = inst
         .connections
         .iter()
         .filter(|c| !is_out(&c.port))
@@ -782,12 +784,12 @@ fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                 signal: sig,
                 lsb,
                 width,
-                value: Node::Op {
-                    op: inst.definition.clone(),
+                value: NodeRef::from(Node::Op {
+                    op: inst.definition.to_string().into(),
                     args: inputs.clone(),
                     width,
                     signed: false,
-                },
+                }),
                 origin: Origin::Cell {
                     instance: id,
                     port: c.port.clone(),
@@ -830,17 +832,17 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             then_value: then,
             else_value: els,
             ..
-        } = node
+        } = &**node
         {
             let (when, value, rest) = match (is_const(then), is_const(els)) {
                 _ if !timing.is_control(cond) => break,
-                (true, _) => ((**cond).clone(), then, els),
-                (_, true) => (Node::logic("!", vec![(**cond).clone()]), els, then),
+                (true, _) => (cond.clone(), then, els),
+                (_, true) => (Node::logic("!", vec![cond.clone()]).into(), els, then),
                 _ => break,
             };
             async_resets.push(Reset {
                 when,
-                value: (**value).clone(),
+                value: value.clone(),
             });
             node = rest;
         }
@@ -851,7 +853,7 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             then_value: then,
             else_value: els,
             ..
-        } = node
+        } = &**node
         {
             let cs = cond.signals();
             if is_const(then)
@@ -861,8 +863,8 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
                 && !timing.is_control(cond)
             {
                 sync_reset = Some(Reset {
-                    when: (**cond).clone(),
-                    value: (**then).clone(),
+                    when: cond.clone(),
+                    value: then.clone(),
                 });
                 node = els;
             }
@@ -873,13 +875,13 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             then_value: then,
             else_value: els,
             ..
-        } = node
+        } = &**node
         {
             if matches!(**els, Node::Hold) {
-                enables.push((**cond).clone());
+                enables.push(cond.clone());
                 node = then;
             } else if matches!(**then, Node::Hold) {
-                enables.push(Node::logic("!", vec![(**cond).clone()]));
+                enables.push(Node::logic("!", vec![cond.clone()]).into());
                 node = els;
             } else {
                 break;
@@ -926,7 +928,7 @@ fn infer_memories(df: &mut Dataflow, writes: BTreeMap<SignalId, Vec<WritePort>>)
             {
                 if let Some(r) = reads.get_mut(sig) {
                     r.push(ReadPort {
-                        address: (**index).clone(),
+                        address: index.clone(),
                         target: d.signal,
                         synchronous: d.kind == DriverKind::Register,
                     });

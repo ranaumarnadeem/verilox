@@ -638,7 +638,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-122 | `dataflow/scan_test_mode` | VLX-DATAFLOW, 9.4.2.2 | 3 | with test mode and scan enable held at 1 every clock and reset comes from an input and the chain is whole |
 | DF-123 | `dataflow/blocking_race` | VLX-DATAFLOW, 10.4 | 3 | a blocking assignment that another block reads on the same clock edge; uses in the same block, on the other edge and of loop variables that both blocks assign are not reported; W-RACE |
 | DF-124 | `dataflow/undriven_bits` | VLX-DATAFLOW, 11.5.1 | 3 | bits that are read although only other bits of the signal have a driver; bits that nobody reads and bits with an initial value are not reported; W-UNDRIVEN |
-| DF-125 | `dataflow/value_too_large` | VLX-DATAFLOW, 12.7.1 | 3 | a value that doubles at every step stops growing at 65536 terms and is unknown over what it reads; W-UNFOLLOWED |
+| DF-125 | `dataflow/value_shared_parts` | VLX-DATAFLOW, 12.7.1 | 3 | a value of more than 65536 terms is written with names for the parts it uses several times, a smaller one in full |
 | DF-126 | `dataflow/write_indexed_narrows` | VLX-DATAFLOW, 11.6.1, 11.5.1 | 3 | a value wider than the bits it is assigned to at a run-time index loses its upper bits before the bits are put together |
 | DF-127 | `dataflow/port_extends_sign` | VLX-DATAFLOW, 23.3.3, 11.6.1 | 3 | a port connection extends a narrower signed expression or output port with its sign, an unsigned one with zeros |
 | DF-128 | `dataflow/sensitivity_selects` | VLX-DATAFLOW, 9.4.2.1 | 3 | a list with the whole vector or every element covers a run-time index into it; bits of a signal that something else drives count, although the block assigns other bits; W-SENSITIVITY |
@@ -652,6 +652,12 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-136 | `dataflow/case_item_widths` | VLX-DATAFLOW, 12.5, 12.5.1 | 3 | case labels are compared at the width of the widest, with their sign when all are signed; patterns of one item that overlap are not W-CASE-COVERED |
 | DF-137 | `dataflow/casez_x_label` | VLX-DATAFLOW, 12.5.1 | 3 | an x in a label of a casez only matches an x, so the item is never taken; a casex ignores it |
 | DF-138 | `dataflow/async_reset_else` | VLX-DATAFLOW, 9.4.2 | 3 | an asynchronous reset tested for its inactive level, with the reset value in the else branch, also below a set |
+| DF-139 | `dataflow/fsm_flip_flop_module` | VLX-DATAFLOW, 23.3.3 | 3 | a state machine whose state is stored by nested flip-flop modules with an enable and a clear is found in the parent |
+| DF-140 | `dataflow/register_nets` | VLX-DATAFLOW, 23.3.3 | 3 | the nets of registers in modules that only store an input, split over several nets, partly open, and of modules that do more |
+| DF-141 | `dataflow/crossing_same_clock` | VLX-DATAFLOW, 9.4.2 | 3 | clocks given as the same make one domain, also with what they are gated or divided into and joined by a second group; others still cross |
+| DF-142 | `dataflow/fsm_narrow_signed_constant` | VLX-DATAFLOW, 11.8.1, 11.8.2 | 3 | a signed constant with fewer bits than the state has zeros above it when the operator it is in is not signed, for a branch, a mask and a reset |
+| DF-143 | `dataflow/loop_break_keeps_width` | VLX-DATAFLOW, 11.6.1, 12.8 | 3 | a value with fewer bits than the part of the variable it is assigned to keeps the zeros above it when a `break` rules out its other branch |
+| DF-144 | `dataflow/crossing_same_gated_clock` | VLX-DATAFLOW, 9.4.2 | 3 | a gated clock given as the same as another one joins the clock it gates, also through a latch and a multiplexer |
 
 ### 8.6 Codegen
 

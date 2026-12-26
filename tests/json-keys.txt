@@ -34,6 +34,7 @@ dataflow registers[].async_reset.when
 dataflow registers[].clock
 dataflow registers[].edge
 dataflow registers[].enables
+dataflow registers[].nets
 dataflow registers[].next
 dataflow registers[].other_resets
 dataflow registers[].other_resets[].value

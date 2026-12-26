@@ -1,0 +1,106 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a gated clock given as the same as another one joins the clock it gates, also through a latch and a multiplexer"
+input_file: tests/fixtures/dataflow/crossing_same_gated_clock.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk_a
+  comb input
+  read by top.gated, event control
+top.clk_b
+  comb input
+  read by event control
+top.clk_c
+  comb input
+  read by top.latched, top.open
+top.clk_d
+  comb input
+  read by event control
+top.clk_e
+  comb input
+  read by top.chosen
+top.clk_f
+  comb input
+  read by top.chosen
+top.clk_g
+  comb input
+  read by event control
+top.en
+  comb input
+  read by top.gated, top.open
+top.sel
+  comb input
+  read by top.chosen
+top.d
+  comb input
+  read by top.a, top.a_gated
+top.a
+  register always_ff @15:3 <- top.d
+  read by top.b
+top.a_gated
+  register always_ff @16:3 <- top.d
+  read by top.b
+top.b
+  register always_ff @17:3 <- (top.a ^ top.a_gated)
+  read by top.c
+top.c
+  register always_ff @18:3 <- top.b
+  read by top.e
+top.e
+  register always_ff @19:3 <- top.c
+  read by top.f
+top.f
+  register always_ff @20:3 <- top.e
+  read by top.g
+top.g
+  register always_ff @21:3 <- top.f
+top.gated
+  comb assign @11:10 <- (top.clk_a & top.en)
+  read by event control
+top.latched
+  comb assign @13:10 <- (top.clk_c & top.open)
+  read by event control
+top.chosen
+  comb assign @14:10 <- (top.sel ? top.clk_e : top.clk_f)
+  read by event control
+top.open
+  latch always_latch @12:3 <- (!top.clk_c ? top.en : hold)
+  read by top.latched
+-- registers --
+top.a: clock posedge top.clk_a, next top.d
+top.a_gated: clock posedge top.gated, next top.d
+top.b: clock posedge top.clk_b, next (top.a ^ top.a_gated)
+top.c: clock posedge top.latched, next top.b
+top.e: clock posedge top.clk_d, next top.c
+top.f: clock posedge top.chosen, next top.e
+top.g: clock posedge top.clk_g, next top.f
+-- latches --
+top.open: (!top.clk_c ? top.en : hold)
+-- cones --
+fan-out of top.clk_a: top.a, top.a_gated
+fan-out of top.clk_b: top.b
+fan-out of top.clk_c: top.c
+fan-out of top.clk_d: top.e
+fan-out of top.clk_e: top.f
+fan-out of top.clk_f: top.f
+fan-out of top.clk_g: top.g
+fan-out of top.en: top.a_gated, top.c
+fan-out of top.sel: top.f
+fan-out of top.d: top.a, top.a_gated
+fan-in of top.a: top.d
+fan-in of top.a_gated: top.d
+fan-in of top.b: top.a, top.a_gated
+fan-in of top.c: top.b
+fan-in of top.e: top.c
+fan-in of top.f: top.e
+fan-in of top.g: top.f
+-- crossings --
+data (top.clk_a, top.clk_b) -> (top.clk_d, top.en), protection none
+  from top.b
+  to top.c
+data (top.clk_d, top.en) -> (top.clk_e, top.clk_f, top.clk_g, top.sel), protection none
+  from top.e
+  to top.f

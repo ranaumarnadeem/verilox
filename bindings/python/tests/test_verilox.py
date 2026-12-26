@@ -494,6 +494,56 @@ class Expressions(unittest.TestCase):
         a, b, c = (x.expr for x in d.instance("top.u").connections)
         self.assertEqual((a.value, b.value, c.value), (-3, None, (1 << 80) - 1))
 
+    def test_a_part_that_is_used_often_is_one_key(self):
+        text = """
+        module top (input [7:0] a, output reg [7:0] y, output [7:0] z);
+          integer i;
+          always @* begin y = a; for (i = 0; i < 100; i = i + 1) y = (y << 1) ^ (y >> 3); end
+          assign z = (a << 1) ^ (a >> 3);
+        endmodule
+        """
+        df = verilox.compile(texts={"t.sv": text}).dataflow()
+        self.assertEqual(df.diagnostics, [])
+        y, z = (df.drivers(f"top.{n}")[0].expr for n in "yz")
+        found = {}
+
+        def value(x, a):
+            if x not in found:
+                if x.kind == "signal":
+                    found[x] = a
+                elif x.kind == "constant":
+                    found[x] = x.value
+                else:
+                    left, right = (value(o, a) for o in x.operands)
+                    found[x] = {"<<": left << right, ">>": left >> right, "^": left ^ right}[x.operator] & 0xFF
+            return found[x]
+
+        expected = 0xA5
+        for _ in range(100):
+            expected = (expected << 1 ^ expected >> 3) & 0xFF
+        self.assertEqual(value(y, 0xA5), expected)
+        self.assertLess(len(found), 310)
+        self.assertIn(z, found)
+        self.assertTrue(str(y).startswith("(let $1 = ((top.a << 1) ^ (top.a >> 3)), $2 = "))
+        self.assertNotEqual(z, z.operands[0])
+        self.assertNotEqual(z, "z")
+
+    def test_a_register_in_a_flip_flop_module_has_the_net_it_drives(self):
+        text = """
+        module dff (input clk, input [1:0] d, output reg [1:0] q); always @(posedge clk) q <= d; endmodule
+        module top (input clk, go, output reg [1:0] own);
+          wire [1:0] state; reg [1:0] next;
+          always @* case (state) 0: next = go ? 1 : 0; 1: next = 2; default: next = 0; endcase
+          dff ff (.clk(clk), .d(next), .q(state));
+          always @(posedge clk) own <= state + 1;
+        endmodule
+        """
+        df = verilox.compile(texts={"t.v": text}).dataflow()
+        nets = {r.signal: r.nets for r in df.registers()}
+        self.assertEqual(nets, {"top.ff.q": ["top.state"], "top.own": ["top.own"]})
+        (machine,) = df.state_machines()
+        self.assertEqual((machine.signal, len(machine.states)), ("top.state", 3))
+
     def test_an_expression_outlives_its_design(self):
         x = verilox.compile(texts={"bus.sv": BUS}).dataflow().drivers("top.y")[0].expr
         gc.collect()
@@ -512,6 +562,13 @@ class Clocks(unittest.TestCase):
         self.assertEqual(found["top.u_sync.s[0]"], ("data", ["top.req"], "synchronizer"))
         self.assertEqual(found["top.held"], ("data", ["top.a"], "enable"))
         self.assertEqual(found["top.sum"], ("data", ["top.a"], "none"))
+        same = [["top.ca", "top.cb"]]
+        (both,) = df.clock_domains(same=same)
+        self.assertEqual(both.clocks, ["top.ca", "top.cb"])
+        self.assertEqual(sorted(both.registers), sorted(a.registers + b.registers))
+        self.assertEqual(df.clock_crossings(same=same), [])
+        with self.assertRaises(KeyError):
+            df.clock_crossings(same=[["top.ca", "top.nope"]])
 
     def test_scan(self):
         df = verilox.compile([fixture("dataflow/scan_functional.sv")], top=["top"]).dataflow()

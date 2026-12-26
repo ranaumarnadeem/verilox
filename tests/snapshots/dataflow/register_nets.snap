@@ -1,0 +1,110 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the nets of registers in modules that only store an input, split over several nets, partly open, and of modules that do more"
+input_file: tests/fixtures/dataflow/register_nets.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by top.split.clk, top.open.clk, top.unused.clk, top.named.clk, top.count.clk, top.own.clk
+top.load
+  comb input
+  read by top.split.d, top.count.load, top.own.d
+top.d
+  comb input
+  read by top.split.d, top.open.d, top.unused.d, top.named.d, top.count.d
+top.a
+  [3:1] comb connection @27:36 <- top.open.q
+  [0] comb connection @26:51 <- top.split.q[2]
+top.b
+  comb connection @29:34 <- top.named.q
+top.c
+  comb connection @30:38 <- top.count.q
+top.y
+  comb assign @32:10 <- {top.valid, top.low, 1'b0}
+top.t
+  comb connection @31:31 <- top.own.q
+top.low
+  comb connection @26:51 <- top.split.q[1:0]
+  read by top.y
+top.valid
+  comb connection @26:51 <- top.split.q[3]
+  read by top.y
+top.count.clk
+  comb connection @30:18 <- top.clk
+  read by event control
+top.count.load
+  comb connection @30:24 <- top.load
+  read by top.count.q
+top.count.d
+  comb connection @30:31 <- top.d
+  read by top.count.q
+top.count.q
+  register always_ff @16:3 <- (top.count.load ? top.count.d : (top.count.q + 1))
+  read by top.c, top.count.q
+top.named.clk
+  comb connection @29:21 <- top.clk
+  read by event control
+top.named.d
+  comb connection @29:27 <- top.d
+  read by top.named.r
+top.named.q
+  comb assign @12:10 <- top.named.r
+  read by top.b
+top.named.r
+  register always_ff @11:3 <- top.named.d
+  read by top.named.q
+top.open.clk
+  comb connection @27:18 <- top.clk
+  read by event control
+top.open.d
+  comb connection @27:24 <- top.d[2:0]
+  read by top.open.q
+top.open.q
+  register always_ff @6:3 <- top.open.d
+  read by top.a
+top.own.clk
+  comb connection @31:15 <- top.clk
+  read by event control
+top.own.d
+  comb connection @31:21 <- top.load
+  read by top.own.q
+top.own.q
+  register always_ff @20:3 <- (top.own.q ? top.own.d : hold)
+  read by top.t, top.own.q
+top.split.clk
+  comb connection @26:19 <- top.clk
+  read by event control
+top.split.d
+  comb connection @26:25 <- {top.d[0], top.load, top.d[3:2]}
+  read by top.split.q
+top.split.q
+  register always_ff @6:3 <- top.split.d
+  read by top.a, top.low, top.valid
+top.unused.clk
+  comb connection @28:20 <- top.clk
+  read by event control
+top.unused.d
+  comb connection @28:26 <- top.d
+  read by top.unused.q
+top.unused.q
+  register always_ff @6:3 <- top.unused.d
+-- registers --
+top.count.q: clock posedge top.count.clk, next (top.count.load ? top.count.d : (top.count.q + 1))
+top.named.r as top.b: clock posedge top.named.clk, next top.named.d
+top.open.q as top.a[3:1]: clock posedge top.open.clk, next top.open.d
+top.own.q: clock posedge top.own.clk, enable top.own.q, next top.own.d
+top.split.q as top.low, top.a[0], top.valid: clock posedge top.split.clk, next top.split.d
+top.unused.q: clock posedge top.unused.clk, next top.unused.d
+-- cones --
+fan-out of top.clk: top.split.q, top.open.q, top.unused.q, top.named.r, top.count.q, top.own.q
+fan-out of top.load: top.split.q, top.count.q, top.own.q
+fan-out of top.d: top.split.q, top.open.q, top.unused.q, top.named.r, top.count.q
+fan-in of top.a: top.split.q, top.open.q
+fan-in of top.b: top.named.r
+fan-in of top.c: top.count.q
+fan-in of top.y: top.split.q
+fan-in of top.t: top.own.q

@@ -44,7 +44,7 @@ fn crossings_are_what_cones_say() {
         bits.iter().map(|b| b.name(design)).collect()
     };
     check(|design, df| {
-        let domains = df.clock_domains();
+        let domains = df.clock_domains(&[]);
         let mut registers = Vec::new();
         for domain in &domains {
             for r in &domain.registers {
@@ -65,7 +65,7 @@ fn crossings_are_what_cones_say() {
             }
         }
         let mut found = BTreeSet::new();
-        for c in df.clock_crossings(design) {
+        for c in df.clock_crossings(design, &[]) {
             let from_clocks = clocks(design, &c.from_clocks);
             for (from, _) in registers.iter().filter(|r| r.1 == from_clocks) {
                 if c.from.iter().any(|b| overlap(b, from)) {

@@ -163,7 +163,12 @@ class Expr:
     `width` is `None` when the value alone does not say it. An operator
     extends operands with fewer bits, with their sign when it is `signed` and
     with zeros otherwise. A comparison extends the narrower side. Everywhere
-    else, missing bits are zeros."""
+    else, missing bits are zeros.
+
+    A value can use one of its parts many times, such as the value of a loop
+    that uses the one of the step before. Code that follows the operands
+    should keep what it found for each `Expr` in a dictionary: equal values
+    of a design are equal keys."""
 
     kind: Literal[
         "constant",
@@ -187,6 +192,8 @@ class Expr:
     width: Optional[int]
     signed: bool
     value: Optional[int]
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
 
 @final
 class Signal:
@@ -275,9 +282,14 @@ class Driver:
 class Register:
     """`clock_expr`, `enable_exprs` and `next_expr` are `clock`, `enables` and
     `next` as trees. Resets are a condition and the value loaded;
-    `other_resets` are further asynchronous ones, such as a set."""
+    `other_resets` are further asynchronous ones, such as a set.
+
+    `nets` hold the value where the design uses it: `signal` itself or, when
+    its module only stores what its parent gives it, such as a flip-flop of a
+    library, the nets of the parent, lowest bits first."""
 
     signal: str
+    nets: list[str]
     clock: Optional[str]
     edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
     async_reset: Optional[tuple[str, str]]
@@ -330,6 +342,9 @@ class Transition:
 
 @final
 class StateMachine:
+    """`signal` holds the state: a register or, when its module only stores
+    what its parent gives it, a net of the parent."""
+
     signal: str
     states: list[str]
     reset: Optional[str]
@@ -340,7 +355,7 @@ class ClockDomain:
     """The registers and memories that one clock loads. A divided clock is in
     the domain of the register that makes it, a gated clock in that of the
     clock it gates. `clocks` has several bits when logic such as a multiplexer
-    joins them."""
+    joins them or when they were given as the same."""
 
     clocks: list[str]
     registers: list[str]
@@ -409,7 +424,9 @@ class Dataflow:
     those of the design.
 
     `clock_crossings` leaves out what comes from top-level inputs, latches and
-    black boxes, whose clock is not known. Look at `test_issues` and
+    black boxes, whose clock is not known. The clocks of each group in `same`
+    count as one, such as `[["top.clk", "top.clk_on"]]` for two inputs that
+    the same clock drives. Look at `test_issues` and
     `scan_chain` with the test mode and scan enable inputs held active."""
 
     @property
@@ -426,8 +443,8 @@ class Dataflow:
         self, source: str, target: str, *, registers: bool = False
     ) -> Optional[list[Driver]]: ...
     def with_constants(self, constants: dict[str, int]) -> Dataflow: ...
-    def clock_domains(self) -> list[ClockDomain]: ...
-    def clock_crossings(self) -> list[Crossing]: ...
+    def clock_domains(self, *, same: Sequence[Sequence[str]] = ...) -> list[ClockDomain]: ...
+    def clock_crossings(self, *, same: Sequence[Sequence[str]] = ...) -> list[Crossing]: ...
     def test_issues(self) -> list[TestIssue]: ...
     def scan_chain(self, output: str) -> ScanChain: ...
     def registers(self) -> list[Register]: ...
