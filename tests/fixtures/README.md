@@ -37,6 +37,8 @@ lines in the header are free text. The header ends at the first line of code.
 | `@phase: <n>` | no | no | Phase in which the fixture becomes active. Defaults to the stage's first phase |
 | `@strict` | no | no | Run in strict mode (verification constructs become errors) |
 | `@blackbox` | no | no | Treat undefined modules as black-box cells (`--blackbox-unknown`), for gate-level netlists |
+| `@constant: NAME=NUMBER` | no | yes | For `dataflow`: hold a signal or bits of it at a value |
+| `@scan: NAME` | no | no | For `dataflow`: scan output whose chain to follow, with what a scan test cannot control |
 | `@unexpanded` | no | no | Elaborate each module once for each set of parameter values instead of expanding its instances |
 
 Consistency rules (checked by `tests/harness.rs`):
@@ -85,8 +87,9 @@ Stage dumps:
 - `dataflow`: per signal its drivers (`<range> <kind> <origin> @<line>:<col>
   <- <value>`, values in terms of signals before the driver acts, `hold`
   where it keeps its value) and readers, then `-- registers --`,
-  `-- latches --`, `-- memories --`, `-- constants --`, `-- tristate --`
-  and `-- cones --` (fan-in of top outputs, fan-out of top inputs)
+  `-- latches --`, `-- memories --`, `-- constants --`, `-- tristate --`,
+  `-- cones --` (fan-in of top outputs, fan-out of top inputs),
+  `-- crossings --` between clock domains and, with `@scan`, `-- scan --`
 - `codegen`: `roundtrip_*` state that the reprint equals the source (the
   round-trip invariant compares the bytes); `emit_*` show the normalized
   output, or with `@top` the elaborated output

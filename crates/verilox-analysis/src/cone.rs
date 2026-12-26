@@ -174,7 +174,7 @@ pub(crate) fn sources(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, 
 }
 
 /// The bits of `n` that depend on `bits` of `signal`.
-fn affected(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
+pub(crate) fn affected(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
     let mut out = Ranges::default();
     let all = reached(n, signal, bits);
     for (low, end) in all.within(0, n.width().unwrap_or(u32::MAX)) {
@@ -315,13 +315,13 @@ fn reached(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
 
 /// Bits still to visit and bits already visited.
 #[derive(Default)]
-struct Front {
+pub(crate) struct Front {
     waiting: BTreeMap<SignalId, Ranges>,
-    seen: HashMap<SignalId, Ranges>,
+    pub seen: HashMap<SignalId, Ranges>,
 }
 
 impl Front {
-    fn add(&mut self, signal: SignalId, low: u32, end: u32) {
+    pub fn add(&mut self, signal: SignalId, low: u32, end: u32) {
         let seen = self.seen.entry(signal).or_default();
         for (low, end) in seen.missing(low, end) {
             seen.add(low, end);
@@ -329,12 +329,12 @@ impl Front {
         }
     }
 
-    fn next(&mut self) -> Option<(SignalId, Ranges)> {
+    pub fn next(&mut self) -> Option<(SignalId, Ranges)> {
         self.waiting.pop_first()
     }
 }
 
-fn listed(ends: BTreeMap<SignalId, Ranges>) -> Vec<SignalBits> {
+pub(crate) fn listed(ends: BTreeMap<SignalId, Ranges>) -> Vec<SignalBits> {
     let bits = |(s, r): (SignalId, Ranges)| -> Vec<SignalBits> {
         r.iter()
             .map(|(low, end)| SignalBits::new(s, low, end - low))
@@ -344,24 +344,24 @@ fn listed(ends: BTreeMap<SignalId, Ranges>) -> Vec<SignalBits> {
 }
 
 /// The bits a driver drives, one for a signal without a value.
-fn driven(d: &Driver) -> (u32, u32) {
+pub(crate) fn driven(d: &Driver) -> (u32, u32) {
     (d.lsb, d.lsb.saturating_add(d.width.max(1)))
 }
 
-fn is_state(d: &Driver) -> bool {
+pub(crate) fn is_state(d: &Driver) -> bool {
     matches!(d.kind, DriverKind::Register | DriverKind::Memory)
 }
 
 impl Dataflow {
     /// The bits as a range inside the signal.
-    fn inside(&self, bits: SignalBits) -> (u32, u32) {
+    pub(crate) fn inside(&self, bits: SignalBits) -> (u32, u32) {
         let size = self.numbers.width(bits.signal);
         (bits.lsb.min(size), bits.end().min(size))
     }
 
     /// Drivers of some of the bits `low..end` of a signal other than initial
     /// values, and the bits each drives.
-    fn drivers_in(
+    pub(crate) fn drivers_in(
         &self,
         signal: SignalId,
         low: u32,
@@ -401,21 +401,39 @@ impl Dataflow {
     /// by bit through selects, concatenations and bitwise operators. The
     /// cone also ends at every signal of `stop`.
     pub fn fan_in_bits(&self, of: SignalBits, stop: &BTreeSet<SignalId>) -> BitCone {
-        let mut cells = BTreeSet::new();
-        let mut ends: BTreeMap<SignalId, Ranges> = BTreeMap::new();
         let mut front = Front::default();
-        let mut follow = |front: &mut Front, d: &Driver, low: u32, end: u32| {
-            if let Origin::Cell { instance, .. } = d.origin {
-                cells.insert(instance);
-            }
-            sources(&d.value, (low - d.lsb, end - d.lsb), &mut |s, a, b| {
-                front.add(s, a, b.min(self.numbers.width(s)));
-            });
-        };
+        let mut own = BTreeSet::new();
         let (low, end) = self.inside(of);
         for (_, d, low, end) in self.drivers_in(of.signal, low, end) {
-            follow(&mut front, d, low, end);
+            if let Origin::Cell { instance, .. } = d.origin {
+                own.insert(instance);
+            }
+            self.read_by(&d.value, (low - d.lsb, end - d.lsb), &mut front);
         }
+        let (ends, mut cells) = self.ends(front, stop);
+        cells.append(&mut own);
+        BitCone {
+            bits: listed(ends),
+            cells,
+        }
+    }
+
+    /// Adds the bits that bits `low..end` of a value read to `front`.
+    pub(crate) fn read_by(&self, n: &Node, range: (u32, u32), front: &mut Front) {
+        sources(n, range, &mut |s, a, b| {
+            front.add(s, a, b.min(self.numbers.width(s)));
+        });
+    }
+
+    /// Where the cone of the bits in `front` ends, and the black boxes in
+    /// it.
+    pub(crate) fn ends(
+        &self,
+        mut front: Front,
+        stop: &BTreeSet<SignalId>,
+    ) -> (BTreeMap<SignalId, Ranges>, BTreeSet<InstanceId>) {
+        let mut cells = BTreeSet::new();
+        let mut ends: BTreeMap<SignalId, Ranges> = BTreeMap::new();
         while let Some((s, bits)) = front.next() {
             for (low, end) in bits.iter() {
                 if stop.contains(&s) {
@@ -428,7 +446,10 @@ impl Dataflow {
                     if is_state(d) || d.origin == Origin::External {
                         ends.entry(s).or_default().add(low, end);
                     } else {
-                        follow(&mut front, d, low, end);
+                        if let Origin::Cell { instance, .. } = d.origin {
+                            cells.insert(instance);
+                        }
+                        self.read_by(&d.value, (low - d.lsb, end - d.lsb), &mut front);
                     }
                 }
                 for (low, end) in driven.missing(low, end) {
@@ -436,10 +457,7 @@ impl Dataflow {
                 }
             }
         }
-        BitCone {
-            bits: listed(ends),
-            cells,
-        }
+        (ends, cells)
     }
 
     /// What the value of `sig` depends on through combinational logic.

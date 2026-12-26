@@ -1,0 +1,146 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: with test mode and scan enable held at 1 every clock and reset comes from an input and the chain is whole
+input_file: tests/fixtures/dataflow/scan_test_mode.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by top.slow, top.lock, top.u_icg.clk, top.u_a.clk, event control
+top.rst_n
+  comb input
+  read by top.soft_n, top.u_a.rst_n, top.u_b.rst_n
+top.tm
+  comb input
+top.se
+  comb input
+top.si
+  comb input
+  read by top.u_a.si
+top.en
+  comb input
+  read by top.u_icg.en
+top.d
+  comb input
+  read by top.u_a.d, top.u_b.d
+top.so
+  comb assign @28:10 <- top.c
+top.x
+  comb assign @28:18 <- (top.a ^ top.c)
+top.y
+  comb assign @28:29 <- top.half
+top.a
+  comb connection @24:67 <- top.u_a.q
+  read by top.x, top.u_b.d, top.u_b.si
+top.b
+  comb connection @25:71 <- top.u_b.q
+  read by top.lock, top.u_c.d
+top.c
+  comb connection @27:71 <- top.u_c.q
+  read by top.so, top.x
+top.half
+  register always_ff @23:3 <- ~top.half
+  read by top.y, top.half
+top.fast
+  comb connection @20:43 <- top.u_icg.gclk
+  read by top.u_b.clk
+top.slow
+  comb assign @21:10 <- top.clk
+  read by top.u_c.clk
+top.soft_n
+  comb assign @22:10 <- top.rst_n
+  read by top.u_c.rst_n
+top.lock
+  latch always_latch @26:3 <- (!top.clk ? top.b : hold)
+  read by top.u_c.si
+top.u_a.clk
+  comb connection @24:16 <- top.clk
+  read by event control
+top.u_a.rst_n
+  comb connection @24:27 <- top.rst_n
+  read by top.u_a.q, event control
+top.u_a.d
+  comb connection @24:42 <- top.d
+top.u_a.si
+  comb connection @24:49 <- top.si
+  read by top.u_a.q
+top.u_a.se
+  comb connection @24:58 <- 1'b1
+top.u_a.q
+  register always_ff @10:3 <- (!top.u_a.rst_n ? 1'b0 : top.u_a.si)
+  read by top.a
+top.u_b.clk
+  comb connection @25:16 <- top.fast
+  read by event control
+top.u_b.rst_n
+  comb connection @25:28 <- top.rst_n
+  read by top.u_b.q, event control
+top.u_b.d
+  comb connection @25:43 <- (top.a & top.d)
+top.u_b.si
+  comb connection @25:54 <- top.a
+  read by top.u_b.q
+top.u_b.se
+  comb connection @25:62 <- 1'b1
+top.u_b.q
+  register always_ff @10:3 <- (!top.u_b.rst_n ? 1'b0 : top.u_b.si)
+  read by top.b
+top.u_c.clk
+  comb connection @27:16 <- top.slow
+  read by event control
+top.u_c.rst_n
+  comb connection @27:28 <- top.soft_n
+  read by top.u_c.q, event control
+top.u_c.d
+  comb connection @27:44 <- top.b
+top.u_c.si
+  comb connection @27:51 <- top.lock
+  read by top.u_c.q
+top.u_c.se
+  comb connection @27:62 <- 1'b1
+top.u_c.q
+  register always_ff @10:3 <- (!top.u_c.rst_n ? 1'b0 : top.u_c.si)
+  read by top.c
+top.u_icg.clk
+  comb connection @20:14 <- top.clk
+  read by top.u_icg.gclk
+top.u_icg.en
+  comb connection @20:25 <- top.en
+top.u_icg.te
+  comb connection @20:34 <- 1'b1
+top.u_icg.gclk
+  comb assign @16:10 <- (top.u_icg.clk & 1'b1)
+  read by top.fast
+top.u_icg.q
+  comb always_latch @15:3 <- 1'b1
+-- registers --
+top.half: clock posedge top.clk, next ~top.half
+top.u_a.q: clock posedge top.u_a.clk, async reset when !top.u_a.rst_n to 1'b0, next top.u_a.si
+top.u_b.q: clock posedge top.u_b.clk, async reset when !top.u_b.rst_n to 1'b0, next top.u_b.si
+top.u_c.q: clock posedge top.u_c.clk, async reset when !top.u_c.rst_n to 1'b0, next top.u_c.si
+-- latches --
+top.lock: (!top.clk ? top.b : hold)
+-- constants --
+top.u_a.se = 1'b1
+top.u_b.se = 1'b1
+top.u_c.se = 1'b1
+top.u_icg.q = 1'b1
+top.u_icg.te = 1'b1
+top.tm = 1'b1
+top.se = 1'b1
+-- cones --
+fan-out of top.clk: top.half, top.u_a.q, top.u_b.q, top.u_c.q
+fan-out of top.rst_n: top.u_a.q, top.u_b.q, top.u_c.q
+fan-out of top.tm: (none)
+fan-out of top.se: (none)
+fan-out of top.si: top.u_a.q
+fan-out of top.en: (none)
+fan-out of top.d: (none)
+fan-in of top.so: top.u_c.q
+fan-in of top.x: top.u_a.q, top.u_c.q
+fan-in of top.y: top.half
+-- scan --
+chain from top.si (input): top.u_a.q, top.u_b.q, top.lock, top.u_c.q

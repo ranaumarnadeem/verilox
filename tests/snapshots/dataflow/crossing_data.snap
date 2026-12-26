@@ -1,0 +1,94 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "what one clock domain reads from another, bare, through a two-stage synchronizer and under an enable; gated and divided clocks stay in the domain of their source"
+input_file: tests/fixtures/dataflow/crossing_data.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ca
+  comb input
+  read by top.gate, event control
+top.cb
+  comb input
+  read by top.u_sync.clk, event control
+top.en
+  comb input
+  read by top.gate
+top.d
+  comb input
+  read by top.a, top.req
+top.held
+  register always_ff @19:3 <- (top.seen ? top.a : hold)
+  read by top.sum
+top.sum
+  register always_ff @20:3 <- (top.a + top.held)
+top.slow
+  register always_ff @23:3 <- top.req
+top.fast
+  register always_ff @25:3 <- top.req
+top.z
+  register always_ff @21:3 <- (top.req & top.seen)
+top.a
+  register always_ff @17:3 <- top.d
+  read by top.held, top.sum
+top.req
+  register always_ff @17:3 <- ^top.d
+  read by top.slow, top.fast, top.z, top.u_sync.d
+top.seen
+  comb connection @18:35 <- top.u_sync.q
+  read by top.held, top.z
+top.half
+  register always_ff @22:3 <- ~top.half
+  read by top.half, event control
+top.gate
+  latch always_latch @24:3 <- (!top.ca ? top.en : hold)
+  read by event control
+top.u_sync.clk
+  comb connection @18:16 <- top.cb
+  read by event control
+top.u_sync.d
+  comb connection @18:26 <- top.req
+  read by top.u_sync.s
+top.u_sync.q
+  comb assign @9:10 <- top.u_sync.s[1]
+  read by top.seen
+top.u_sync.s
+  register always_ff @8:3 <- {top.u_sync.s[0], top.u_sync.d}
+  read by top.u_sync.q, top.u_sync.s
+-- registers --
+top.a: clock posedge top.ca, next top.d
+top.req: clock posedge top.ca, next ^top.d
+top.held: clock posedge top.cb, enable top.seen, next top.a
+top.sum: clock posedge top.cb, next (top.a + top.held)
+top.z: clock negedge top.cb, next (top.req & top.seen)
+top.half: clock posedge top.ca, next ~top.half
+top.slow: clock posedge top.half, next top.req
+top.fast: clock posedge (top.ca & top.gate), next top.req
+top.u_sync.s: clock posedge top.u_sync.clk, next {top.u_sync.s[0], top.u_sync.d}
+-- latches --
+top.gate: (!top.ca ? top.en : hold)
+-- cones --
+fan-out of top.ca: top.fast, top.a, top.req, top.half
+fan-out of top.cb: top.held, top.sum, top.z, top.u_sync.s
+fan-out of top.en: top.fast
+fan-out of top.d: top.a, top.req
+fan-in of top.held: top.a, top.u_sync.s
+fan-in of top.sum: top.held, top.a
+fan-in of top.slow: top.req
+fan-in of top.fast: top.req
+fan-in of top.z: top.req, top.u_sync.s
+-- crossings --
+data (top.ca) -> (top.cb), protection enable
+  from top.a
+  to top.held
+data (top.ca) -> (top.cb), protection none
+  from top.a
+  to top.sum
+data (top.ca) -> (top.cb), protection none
+  from top.req
+  to top.z
+data (top.ca) -> (top.cb), protection synchronizer
+  from top.req
+  to top.u_sync.s[0]

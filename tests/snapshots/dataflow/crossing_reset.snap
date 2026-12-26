@@ -1,0 +1,61 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an asynchronous reset made in one clock domain and used in another, bare and with a synchronous release"
+input_file: tests/fixtures/dataflow/crossing_reset.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ca
+  comb input
+  read by event control
+top.cb
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.soft_n, event control
+top.kill
+  comb input
+  read by top.soft_n
+top.d
+  comb input
+  read by top.q, top.r, top.s
+top.q
+  register always_ff @14:3 <- (!top.soft_n ? 1'b0 : top.d)
+top.r
+  register always_ff @19:3 <- (!top.own ? 1'b0 : top.d)
+top.s
+  register always_ff @21:3 <- (!top.soft_n ? 1'b0 : top.d)
+top.soft_n
+  register always_ff @12:3 <- (!top.rst_n ? 1'b0 : ~top.kill)
+  read by top.q, top.s, top.sync, event control
+top.own
+  comb assign @18:10 <- top.sync[1]
+  read by top.r, event control
+top.sync
+  register always_ff @16:3 <- (!top.soft_n ? 2'b0 : {top.sync[0], 1'b1})
+  read by top.own, top.sync
+-- registers --
+top.soft_n: clock posedge top.ca, async reset when !top.rst_n to 1'b0, next ~top.kill
+top.q: clock posedge top.cb, async reset when !top.soft_n to 1'b0, next top.d
+top.sync: clock posedge top.cb, async reset when !top.soft_n to 2'b0, next {top.sync[0], 1'b1}
+top.r: clock posedge top.cb, async reset when !top.own to 1'b0, next top.d
+top.s: clock posedge top.ca, async reset when !top.soft_n to 1'b0, next top.d
+-- cones --
+fan-out of top.ca: top.s, top.soft_n
+fan-out of top.cb: top.q, top.r, top.sync
+fan-out of top.rst_n: top.soft_n
+fan-out of top.kill: top.soft_n
+fan-out of top.d: top.q, top.r, top.s
+fan-in of top.q: top.d, top.soft_n
+fan-in of top.r: top.d, top.sync
+fan-in of top.s: top.d, top.soft_n
+-- crossings --
+reset (top.ca) -> (top.cb), protection none
+  from top.soft_n
+  to top.q
+reset (top.ca) -> (top.cb), protection synchronizer
+  from top.soft_n
+  to top.sync

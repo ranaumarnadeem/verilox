@@ -1,0 +1,61 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a memory written in one clock domain and read in another
+input_file: tests/fixtures/dataflow/crossing_memory.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ca
+  comb input
+  read by event control
+top.cb
+  comb input
+  read by event control
+top.we
+  comb input
+  read by top.mem
+top.re
+  comb input
+  read by top.q, top.clear
+top.wa
+  comb input
+  read by top.mem
+top.ra
+  comb input
+  read by top.q
+top.d
+  comb input
+  read by top.mem
+top.q
+  register always_ff @13:3 <- (top.re ? top.mem[top.ra] : hold)
+top.mem
+  memory <- write(top.wa, (top.clear ? 8'd0 : top.d), top.we)
+  read by top.q
+top.clear
+  register always_ff @14:3 <- top.re
+  read by top.mem
+-- registers --
+top.q: clock posedge top.cb, enable top.re, next top.mem[top.ra]
+top.clear: clock posedge top.cb, next top.re
+-- memories --
+top.mem: 4 x 8
+  write: clock posedge top.ca, enable top.we, address top.wa, data (top.clear ? 8'd0 : top.d)
+  read: address top.ra to top.q, synchronous
+-- cones --
+fan-out of top.ca: top.mem
+fan-out of top.cb: top.q, top.clear
+fan-out of top.we: top.mem
+fan-out of top.re: top.q, top.clear
+fan-out of top.wa: top.mem
+fan-out of top.ra: top.q
+fan-out of top.d: top.mem
+fan-in of top.q: top.re, top.ra, top.mem
+-- crossings --
+data (top.cb) -> (top.ca), protection enable
+  from top.clear
+  to top.mem
+data (top.ca) -> (top.cb), protection enable
+  from top.mem
+  to top.q

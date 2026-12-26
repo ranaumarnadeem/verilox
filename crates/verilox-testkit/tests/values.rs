@@ -228,10 +228,10 @@ fn dataflow_matches_constant_evaluation() {
         bodies.push(format!("{types:?} {inputs:?} {body}"));
     }
     let (design, df) = design(text);
-    let mut flips = 0;
+    let mut modules = Vec::new();
+    let mut given: Vec<(SignalBits, LogicVec)> = Vec::new();
     for &top in &design.tops {
         let inst = &design[top];
-        let body = &bodies[inst.definition[1..].parse::<usize>().unwrap()];
         let id = SignalId::new(top, 0);
         let constant = |name: &str| {
             let p = inst.params.iter().find(|p| p.name == name).unwrap();
@@ -240,19 +240,39 @@ fn dataflow_matches_constant_evaluation() {
                 other => panic!("{other:?}"),
             }
         };
-        let y = signal(inst, id, "y");
-        let expected = constant("Y");
-        let width = expected.width();
-        let mut inputs: Vec<(SignalId, LogicVec)> = [("a", "A"), ("b", "B"), ("c", "C")]
+        let inputs: Vec<(SignalId, LogicVec)> = [("a", "A"), ("b", "B"), ("c", "C")]
             .iter()
             .map(|(s, p)| (signal(inst, id, s), constant(p)))
             .collect();
+        for (s, v) in &inputs {
+            for bit in 0..v.width() {
+                let value = v.part_select(Some(i64::from(bit)), 1);
+                given.push((SignalBits::new(*s, bit, 1), value));
+            }
+        }
+        let body = &bodies[inst.definition[1..].parse::<usize>().unwrap()];
+        modules.push((body, signal(inst, id, "y"), constant("Y"), inputs));
+    }
+    let all_held = df.with_constants(&given);
+    given.retain(|_| r.below(3) > 0);
+    let some_held = df.with_constants(&given);
+    let mut flips = 0;
+    for (body, y, expected, mut inputs) in modules {
+        let width = expected.width();
         let found = drive(&df, y, width, &inputs);
         assert_eq!(
             found.to_binary_string(),
             expected.to_binary_string(),
             "{body}"
         );
+        for d in all_held.drivers_of(y) {
+            let bits = expected.part_select(Some(i64::from(d.lsb)), d.width);
+            if bits.is_known() {
+                assert_eq!(d.value, Node::Const(bits), "{body}");
+            }
+        }
+        let held = drive(&some_held, y, width, &inputs);
+        assert_eq!(held, found, "some bits held of {body}");
         let cones: Vec<Vec<SignalBits>> = (0..width)
             .map(|b| {
                 let bit = SignalBits::new(y, b, 1);

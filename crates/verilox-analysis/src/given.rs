@@ -1,0 +1,531 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::collections::{BTreeMap, HashMap};
+
+use verilox_const::{Bit, LogicVec};
+use verilox_elab::ir::Edge;
+use verilox_elab::SignalId;
+
+use crate::clock::Clock;
+use crate::dataflow::{Dataflow, DriverKind, Reset};
+use crate::index::Lists;
+use crate::node::{is_replication, Node};
+use crate::ranges::Ranges;
+use crate::select::SignalBits;
+
+/// The bits that have a fixed value; the others are x.
+struct Known {
+    values: HashMap<SignalId, LogicVec>,
+    /// Whether the values are those of a latch, which has every value that
+    /// it only ever loads once it has been open.
+    latch: bool,
+}
+
+fn is_01(b: Bit) -> bool {
+    matches!(b, Bit::Zero | Bit::One)
+}
+
+/// `v` without what is not known, or nothing when no bit is.
+fn known_part(mut v: LogicVec) -> Option<LogicVec> {
+    let mut any = false;
+    for i in 0..v.width() {
+        match is_01(v.get(i)) {
+            true => any = true,
+            false => v.set(i, Bit::X),
+        }
+    }
+    any.then(|| v.with_signed(false))
+}
+
+/// The result of an operator on operands of their own widths (LRM 11.6.1).
+fn apply(op: &str, args: &[LogicVec], width: u32, signed: bool) -> Option<LogicVec> {
+    let to = |v: &LogicVec, w: u32| v.clone().with_signed(signed).resize(w);
+    let widest = args.iter().map(LogicVec::width).max()?;
+    Some(match (op, args) {
+        ("{}", _) => LogicVec::concat(args)?,
+        (_, [a]) => match op {
+            "~" => to(a, width).not(),
+            "-" => to(a, width).neg(),
+            "+" => to(a, width),
+            "!" => a.logical_not(),
+            "&" => a.reduce_and(),
+            "|" => a.reduce_or(),
+            "^" => a.reduce_xor(),
+            "~&" => a.reduce_nand(),
+            "~|" => a.reduce_nor(),
+            "~^" => a.reduce_xnor(),
+            "$signed" | "$unsigned" => a.clone(),
+            _ if is_replication(op) => {
+                let count = op.trim_matches(['{', '}']).parse().ok()?;
+                a.replicate(count)?
+            }
+            _ => return None,
+        },
+        (_, [a, b]) => {
+            let both = |f: fn(&LogicVec, &LogicVec) -> LogicVec| f(&to(a, width), &to(b, width));
+            let compare =
+                |f: fn(&LogicVec, &LogicVec) -> LogicVec| f(&to(a, widest), &to(b, widest));
+            match op {
+                "&" => both(LogicVec::and),
+                "|" => both(LogicVec::or),
+                "^" => both(LogicVec::xor),
+                "~^" => both(LogicVec::xnor),
+                "+" => both(LogicVec::add),
+                "-" => both(LogicVec::sub),
+                "*" => both(LogicVec::mul),
+                "/" => both(LogicVec::div),
+                "%" => both(LogicVec::rem),
+                "<" => compare(LogicVec::lt),
+                "<=" => compare(LogicVec::le),
+                ">" => compare(LogicVec::gt),
+                ">=" => compare(LogicVec::ge),
+                // The operands hold x where a bit is not known, so that an
+                // x that is compared for has no answer.
+                "==" | "===" if b.is_known() || a.is_known() => compare(LogicVec::logic_eq),
+                "!=" | "!==" if b.is_known() || a.is_known() => compare(LogicVec::logic_ne),
+                "&&" => a.logical_and(b),
+                "||" => a.logical_or(b),
+                "<<" | "<<<" => to(a, width).shl(b),
+                ">>" => to(a, width).shr(b),
+                ">>>" => to(a, width).ashr(b),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// `n` with zeros written above it up to `width` bits.
+fn widened(n: Node, width: Option<u32>) -> Node {
+    let own = n.width();
+    let pad = match (own, width) {
+        (Some(own), Some(width)) if own < width => width - own,
+        _ => return n,
+    };
+    Node::Op {
+        op: "{}".into(),
+        args: vec![Node::Const(LogicVec::zeros(pad)), n],
+        width: width.unwrap_or(0),
+        signed: false,
+    }
+}
+
+impl Known {
+    fn signal(&self, signal: SignalId, lsb: u32, width: u32) -> Option<LogicVec> {
+        let all = self.values.get(&signal)?;
+        known_part(all.part_select(Some(i64::from(lsb)), width))
+    }
+
+    /// What is known of a value, in its own width or fewer bits when those
+    /// above are 0.
+    fn value(&self, n: &Node) -> Option<LogicVec> {
+        let mut n = n;
+        let held = |n: &Node| self.latch && *n == Node::Hold;
+        // Long chains of conditions nest in the last branch.
+        let mut others: Vec<Option<LogicVec>> = Vec::new();
+        let last = loop {
+            match n {
+                Node::Mux {
+                    cond,
+                    then_value,
+                    else_value,
+                    ..
+                } => match self.value(cond).and_then(|c| c.to_bool()) {
+                    Some(true) => n = then_value,
+                    Some(false) => n = else_value,
+                    None if held(then_value) => n = else_value,
+                    None => {
+                        others.push(self.value(then_value));
+                        n = else_value;
+                    }
+                },
+                _ if held(n) => break others.pop()?,
+                _ => break self.plain(n),
+            }
+        };
+        let unknown = LogicVec::xs(1);
+        let mut v = last?;
+        for other in others {
+            v = known_part(LogicVec::conditional(&unknown, &other?, &v))?;
+        }
+        Some(v)
+    }
+
+    fn plain(&self, n: &Node) -> Option<LogicVec> {
+        match n {
+            Node::Const(v) => known_part(v.clone()),
+            Node::Signal { signal, lsb, width } => self.signal(*signal, *lsb, *width),
+            Node::Slice { base, lsb, width } => {
+                let base = self.value(base)?.resize(lsb.saturating_add(*width));
+                known_part(base.part_select(Some(i64::from(*lsb)), *width))
+            }
+            Node::Op {
+                op,
+                args,
+                width,
+                signed,
+            } => {
+                let values: Vec<Option<LogicVec>> = args.iter().map(|a| self.value(a)).collect();
+                operate(op, args, values, *width, *signed)
+            }
+            _ => None,
+        }
+    }
+
+    /// `n` with what is known in place of the signals, and what is known of
+    /// its value.
+    fn reduce(&self, n: &Node) -> (Node, Option<LogicVec>) {
+        let (node, value) = self.reduce_parts(n);
+        match value {
+            Some(v) if v.is_known() => {
+                let v = v.resize(n.width().unwrap_or(v.width()));
+                (Node::Const(v.clone()), Some(v))
+            }
+            value => (node, value),
+        }
+    }
+
+    fn reduce_parts(&self, n: &Node) -> (Node, Option<LogicVec>) {
+        let boxed = |n: Node| Box::new(n);
+        match n {
+            Node::Const(v) => (n.clone(), known_part(v.clone())),
+            Node::Signal { signal, lsb, width } => {
+                let value = self.signal(*signal, *lsb, *width);
+                let node = match &value {
+                    Some(v) => pieces(*signal, *lsb, v),
+                    None => n.clone(),
+                };
+                (node, value)
+            }
+            Node::Slice { base, lsb, width } => {
+                let (base, v) = self.reduce(base);
+                let value = v.and_then(|v| {
+                    let v = v.resize(lsb.saturating_add(*width));
+                    known_part(v.part_select(Some(i64::from(*lsb)), *width))
+                });
+                let node = Node::Slice {
+                    base: boxed(base),
+                    lsb: *lsb,
+                    width: *width,
+                };
+                (node, value)
+            }
+            Node::Dynamic {
+                signal,
+                index,
+                width,
+            } => {
+                let node = Node::Dynamic {
+                    signal: *signal,
+                    index: boxed(self.reduce(index).0),
+                    width: *width,
+                };
+                (node, None)
+            }
+            Node::Select { base, index, width } => {
+                let node = Node::Select {
+                    base: boxed(self.reduce(base).0),
+                    index: boxed(self.reduce(index).0),
+                    width: *width,
+                };
+                (node, None)
+            }
+            Node::Mux { .. } => {
+                let mut open = Vec::new();
+                let mut at = n;
+                while let Node::Mux {
+                    cond,
+                    then_value,
+                    else_value,
+                    parallel,
+                } = at
+                {
+                    let (cond, value) = self.reduce(cond);
+                    at = match value.and_then(|v| v.to_bool()) {
+                        Some(true) => then_value,
+                        Some(false) => else_value,
+                        None => {
+                            open.push((cond, self.reduce(then_value), *parallel));
+                            else_value
+                        }
+                    };
+                }
+                let unknown = LogicVec::xs(1);
+                let (mut node, mut value) = self.reduce(at);
+                for (cond, (then_node, then), parallel) in open.into_iter().rev() {
+                    value = match (&then_node, &node) {
+                        (Node::Hold, _) if self.latch => value,
+                        (_, Node::Hold) if self.latch => then,
+                        _ => then
+                            .zip(value)
+                            .and_then(|(a, b)| known_part(LogicVec::conditional(&unknown, &a, &b))),
+                    };
+                    node = Node::Mux {
+                        cond: boxed(cond),
+                        then_value: boxed(then_node),
+                        else_value: boxed(node),
+                        parallel,
+                    };
+                }
+                (widened(node, n.width()), value)
+            }
+            Node::Op {
+                op,
+                args,
+                width,
+                signed,
+            } => {
+                let (args, values): (Vec<Node>, Vec<Option<LogicVec>>) =
+                    args.iter().map(|a| self.reduce(a)).unzip();
+                let value = operate(op, &args, values, *width, *signed);
+                let node = Node::Op {
+                    op: op.clone(),
+                    args,
+                    width: *width,
+                    signed: *signed,
+                };
+                (node, value)
+            }
+            Node::Unknown(args) => {
+                let args = args.iter().map(|a| self.reduce(a).0).collect();
+                (Node::Unknown(args), None)
+            }
+            Node::Hold => (Node::Hold, None),
+        }
+    }
+
+    fn condition(&self, n: &Node) -> (Node, Option<bool>) {
+        let (node, value) = self.reduce(n);
+        (node, value.and_then(|v| v.to_bool()))
+    }
+
+    fn clock(&self, clock: &Clock) -> Clock {
+        let mut out = Clock {
+            value: self.reduce(&clock.value).0,
+            edge: clock.edge,
+        };
+        while let Node::Op { op, args, .. } = &out.value {
+            let [inner] = args.as_slice() else { break };
+            if !matches!(op.as_str(), "~" | "!") || inner.width() != Some(1) {
+                break;
+            }
+            out = Clock {
+                value: inner.clone(),
+                edge: match out.edge {
+                    Edge::Pos => Edge::Neg,
+                    Edge::Neg => Edge::Pos,
+                    other => other,
+                },
+            };
+        }
+        out
+    }
+
+    fn reset(&self, reset: &mut Option<Reset>) {
+        if let Some(r) = reset {
+            let (when, truth) = self.condition(&r.when);
+            r.when = when;
+            if truth == Some(false) {
+                *reset = None;
+            }
+        }
+    }
+
+    /// Conditions without the ones that always hold, or `None` when they
+    /// never all do.
+    fn enables(&self, conds: &[Node]) -> Option<Vec<Node>> {
+        let mut out = Vec::new();
+        for c in conds {
+            match self.condition(c) {
+                (_, Some(true)) => {}
+                (_, Some(false)) => return None,
+                (c, None) => out.push(c),
+            }
+        }
+        Some(out)
+    }
+}
+
+/// [`apply`] on operands of which `values` is known.
+fn operate(
+    op: &str,
+    args: &[Node],
+    values: Vec<Option<LogicVec>>,
+    width: u32,
+    signed: bool,
+) -> Option<LogicVec> {
+    if values.iter().all(Option::is_none) {
+        return None;
+    }
+    let own = |(a, v): (&Node, Option<LogicVec>)| {
+        let width = a.width()?;
+        Some(v.map_or_else(|| LogicVec::xs(width), |v| v.resize(width)))
+    };
+    let values: Option<Vec<LogicVec>> = args.iter().zip(values).map(own).collect();
+    known_part(apply(op, &values?, width, signed)?)
+}
+
+/// Bits of a signal from `lsb` up, with constants for those in `v`.
+fn pieces(signal: SignalId, lsb: u32, v: &LogicVec) -> Node {
+    let mut args = Vec::new();
+    let mut end = v.width();
+    while let Some(top) = end.checked_sub(1) {
+        let known = is_01(v.get(top));
+        let mut low = top;
+        while low > 0 && is_01(v.get(low - 1)) == known {
+            low -= 1;
+        }
+        args.push(match known {
+            true => Node::Const(v.part_select(Some(i64::from(low)), end - low)),
+            false => Node::Signal {
+                signal,
+                lsb: lsb.saturating_add(low),
+                width: end - low,
+            },
+        });
+        end = low;
+    }
+    match args.len() {
+        1 => args.remove(0),
+        _ => Node::Op {
+            op: "{}".into(),
+            args,
+            width: v.width(),
+            signed: false,
+        },
+    }
+}
+
+/// Follows constants through the design from `given` on.
+fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
+    let mut known = Known {
+        values: HashMap::new(),
+        latch: false,
+    };
+    let mut fixed: BTreeMap<SignalId, Ranges> = BTreeMap::new();
+    let mut waiting: Vec<usize> = Vec::new();
+    for (bits, value) in given {
+        let (low, end) = df.inside(*bits);
+        fixed.entry(bits.signal).or_default().add(low, end);
+        let value = value.resize(end - low);
+        if learn(df, &mut known, bits.signal, low, &value) {
+            waiting.extend(df.reader_indexes(bits.signal));
+        }
+    }
+    waiting.extend(0..df.drivers.len());
+    // The last one is taken first: what `given` changes comes before the rest.
+    waiting.reverse();
+    let mut listed = vec![true; df.drivers.len()];
+    while let Some(i) = waiting.pop() {
+        let Some(d) = df.drivers.get(i) else { continue };
+        listed[i] = false;
+        if !matches!(d.kind, DriverKind::Comb | DriverKind::Latch) || d.width == 0 {
+            continue;
+        }
+        known.latch = d.kind == DriverKind::Latch;
+        let Some(mut value) = known.value(&d.value).map(|v| v.resize(d.width)) else {
+            continue;
+        };
+        let end = d.lsb.saturating_add(d.width);
+        let alone = df.drivers_in(d.signal, d.lsb, end).nth(1).is_none();
+        if !alone {
+            continue;
+        }
+        if let Some(fixed) = fixed.get(&d.signal) {
+            for (a, b) in fixed.within(d.lsb, end) {
+                (a..b).for_each(|bit| value.set(bit - d.lsb, Bit::X));
+            }
+        }
+        if learn(df, &mut known, d.signal, d.lsb, &value) {
+            for r in df.reader_indexes(d.signal) {
+                if !std::mem::replace(&mut listed[*r], true) {
+                    waiting.push(*r);
+                }
+            }
+        }
+    }
+    known
+}
+
+/// Adds what `value` says about the bits from `lsb` up; whether that is new.
+fn learn(df: &Dataflow, known: &mut Known, signal: SignalId, lsb: u32, value: &LogicVec) -> bool {
+    let size = df.numbers.width(signal);
+    let mut new = false;
+    for i in (0..value.width()).filter(|i| is_01(value.get(*i))) {
+        let all = known.values.entry(signal);
+        let all = all.or_insert_with(|| LogicVec::xs(size));
+        let at = lsb.saturating_add(i);
+        if at < size && !is_01(all.get(at)) {
+            all.set(at, value.get(i));
+            new = true;
+        }
+    }
+    new
+}
+
+impl Dataflow {
+    /// The dataflow while some bits have fixed values, such as a test mode
+    /// input: those bits and what follows from them are constants, and
+    /// branches that cannot be taken are gone. A latch that can only load
+    /// one value counts as having it. Diagnostics stay the ones of the
+    /// design as it is.
+    pub fn with_constants(&self, given: &[(SignalBits, LogicVec)]) -> Dataflow {
+        let mut known = propagate(self, given);
+        let mut df = self.clone();
+        if known.values.is_empty() {
+            return df;
+        }
+        for d in &mut df.drivers {
+            known.latch = d.kind == DriverKind::Latch;
+            let bits = known.signal(d.signal, d.lsb, d.width);
+            match bits.filter(|v| d.width > 0 && v.is_known()) {
+                Some(v) => {
+                    d.value = Node::Const(v);
+                    d.kind = match d.kind {
+                        DriverKind::Initial => DriverKind::Initial,
+                        _ => DriverKind::Comb,
+                    };
+                }
+                None => d.value = known.reduce(&d.value).0,
+            }
+            if d.kind == DriverKind::Latch && !d.value.holds() {
+                d.kind = DriverKind::Comb;
+            }
+        }
+        known.latch = false;
+        let kinds: Vec<DriverKind> = df.drivers.iter().map(|d| d.kind).collect();
+        let is = |i: usize, kind: DriverKind| kinds.get(i) == Some(&kind);
+        df.latches.retain(|l| is(l.driver, DriverKind::Latch));
+        df.registers.retain(|r| is(r.driver, DriverKind::Register));
+        for r in &mut df.registers {
+            r.clock = r.clock.as_ref().map(|c| known.clock(c));
+            known.reset(&mut r.async_reset);
+            known.reset(&mut r.sync_reset);
+            let never = || vec![Node::Const(LogicVec::zeros(1))];
+            r.enables = known.enables(&r.enables).unwrap_or_else(never);
+            r.next = known.reduce(&r.next).0;
+        }
+        for m in &mut df.memories {
+            m.writes.retain_mut(|w| {
+                let Some(enables) = known.enables(&w.enables) else {
+                    return false;
+                };
+                w.enables = enables;
+                w.clock = w.clock.as_ref().map(|c| known.clock(c));
+                w.address = known.reduce(&w.address).0;
+                w.data = known.reduce(&w.data).0;
+                true
+            });
+            for r in &mut m.reads {
+                r.address = known.reduce(&r.address).0;
+            }
+        }
+        let mut read = Vec::new();
+        for (i, d) in df.drivers.iter().enumerate() {
+            for s in d.value.signals() {
+                read.extend(df.numbers.get(s).map(|n| (n, i)));
+            }
+        }
+        df.readers = Lists::new(df.numbers.len(), &read);
+        df
+    }
+}

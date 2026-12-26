@@ -135,6 +135,10 @@ pub struct Directives {
     pub blackbox: bool,
     /// Do not expand instances (`@unexpanded`).
     pub unexpanded: bool,
+    /// Bits held at a value for the dataflow (`@constant`, repeatable).
+    pub constants: Vec<(String, u64)>,
+    /// Scan output whose chain to follow (`@scan`).
+    pub scan: Option<String>,
     /// LRM clauses (IEEE 1800-2023) or `VLX-*` tags covered (`@lrm`, repeatable,
     /// comma-separated).
     pub lrm: Vec<String>,
@@ -212,6 +216,8 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
     let mut strict = false;
     let mut blackbox = false;
     let mut unexpanded = false;
+    let mut constants = Vec::new();
+    let mut scan = None;
     let mut lrm = Vec::new();
     let mut diags = Vec::new();
     let mut defines = Vec::new();
@@ -295,6 +301,20 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
                     },
                 };
                 defines.push(def);
+            }
+            "constant" => {
+                let v = need_value(value)?;
+                let pair = v.split_once('=').and_then(|(name, value)| {
+                    Some((name.trim().to_string(), value.trim().parse().ok()?))
+                });
+                constants.push(pair.ok_or_else(|| {
+                    err(line_no, format!("@constant must be NAME=NUMBER, got '{v}'"))
+                })?);
+            }
+            "scan" => {
+                if scan.replace(need_value(value)?).is_some() {
+                    return Err(dup(key));
+                }
             }
             "include" => include_dirs.push(need_value(value)?),
             "library" => library_files.push(need_value(value)?),
@@ -388,6 +408,8 @@ pub fn parse_directives(source: &str) -> Result<Directives, DirectiveError> {
         strict,
         blackbox,
         unexpanded,
+        constants,
+        scan,
         lrm,
     })
 }
@@ -629,6 +651,8 @@ mod tests {
 // @strict
 // @blackbox
 // @unexpanded
+// @constant: top.mode = 1
+// @scan: top.so
 // @lrm: 23.10.2, 6.20.2
 // @lrm: VLX-ELAB
 module top; endmodule
@@ -657,6 +681,8 @@ module top; endmodule
         assert!(d.strict);
         assert!(d.blackbox);
         assert!(d.unexpanded);
+        assert_eq!(d.constants, vec![("top.mode".into(), 1)]);
+        assert_eq!(d.scan.as_deref(), Some("top.so"));
         assert_eq!(d.lrm, vec!["23.10.2", "6.20.2", "VLX-ELAB"]);
     }
 

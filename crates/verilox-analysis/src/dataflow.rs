@@ -231,7 +231,7 @@ pub struct Dataflow {
     pub(crate) numbers: Numbers,
     /// Drivers of each signal and drivers that read it, by signal number.
     by_sig: Lists,
-    readers: Lists,
+    pub(crate) readers: Lists,
     /// Processes that wait for each signal, and the registers and memories
     /// that each process loads.
     events: HashMap<SignalId, Vec<Trigger>>,
@@ -311,6 +311,11 @@ impl Dataflow {
     /// Drivers of a signal, as indexes.
     pub(crate) fn indexes_of(&self, sig: SignalId) -> &[usize] {
         self.numbers.get(sig).map_or(&[], |n| self.by_sig.of(n))
+    }
+
+    /// Drivers whose value reads `sig`, as indexes.
+    pub(crate) fn reader_indexes(&self, sig: SignalId) -> &[usize] {
+        self.numbers.get(sig).map_or(&[], |n| self.readers.of(n))
     }
 
     /// Drivers that an edge of some of the bits of `sig` triggers.

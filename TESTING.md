@@ -630,6 +630,11 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-115 | `dataflow/loop_between_bits` | VLX-DATAFLOW, 11.4.8, 11.4.10 | 3 | a chain through the bits of one vector is not a loop; a path from a bit back to itself is; W-COMB-LOOP |
 | DF-116 | `dataflow/part_zero_extended` | VLX-DATAFLOW, 11.5.1, 11.6 | 3 | a short part select on the right side reads zeros above its bits when other bits are assigned later |
 | DF-117 | `dataflow/latch_bits` | VLX-DATAFLOW, 9.2.2.3 | 3 | a latch warning names the bits; those next to each other are one warning; W-LATCH-INFERRED |
+| DF-118 | `dataflow/crossing_data` | VLX-DATAFLOW, 9.4.2 | 3 | what one clock domain reads from another, bare, through a two-stage synchronizer and under an enable; gated and divided clocks stay in the domain of their source |
+| DF-119 | `dataflow/crossing_reset` | VLX-DATAFLOW, 9.4.2.2 | 3 | an asynchronous reset made in one clock domain and used in another, bare and with a synchronous release |
+| DF-120 | `dataflow/crossing_memory` | VLX-DATAFLOW, 7.4 | 3 | a memory written in one clock domain and read in another |
+| DF-121 | `dataflow/scan_functional` | VLX-DATAFLOW, 9.4.2.2 | 3 | without test mode a scan test cannot control a gated and a divided clock and a reset made by a register, and there is no chain |
+| DF-122 | `dataflow/scan_test_mode` | VLX-DATAFLOW, 9.4.2.2 | 3 | with test mode and scan enable held at 1 every clock and reset comes from an input and the chain is whole |
 
 ### 8.6 Codegen
 

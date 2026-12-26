@@ -16,6 +16,7 @@ workspace = true
 insta.workspace = true
 verilox-span.workspace = true
 verilox-diag.workspace = true
+verilox-const.workspace = true
 verilox-syntax.workspace = true
 verilox-hir.workspace = true
 verilox-elab.workspace = true
@@ -25,4 +26,3 @@ serde_json.workspace = true
 
 [dev-dependencies]
 verilox.workspace = true
-verilox-const.workspace = true

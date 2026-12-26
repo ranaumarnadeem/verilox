@@ -3,7 +3,10 @@
 
 use std::fmt::Write as _;
 
+use verilox_analysis::{signal_name, Dataflow, SignalBits};
+use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
+use verilox_elab::Design;
 use verilox_span::{FileId, SourceDb, Span};
 use verilox_syntax::internal::{lex, Role};
 use verilox_syntax::{
@@ -325,17 +328,82 @@ pub fn elab_fixture(fx: &Fixture) -> StageRun {
     }
 }
 
+/// Clock domain crossings and, for a fixture with a scan output, what a
+/// scan test cannot control and the scan chain.
+fn crossings_and_scan(fx: &Fixture, design: &Design, df: &Dataflow) -> String {
+    let names = |bits: &[SignalBits]| {
+        let names: Vec<String> = bits.iter().map(|b| b.name(design)).collect();
+        names.join(", ")
+    };
+    let mut out = String::new();
+    let crossings = df.clock_crossings(design);
+    if !crossings.is_empty() {
+        out.push_str("-- crossings --\n");
+    }
+    for c in &crossings {
+        let _ = writeln!(
+            out,
+            "{} ({}) -> ({}), protection {}\n  from {}\n  to {}",
+            c.kind.as_str(),
+            names(&c.from_clocks),
+            names(&c.to_clocks),
+            c.protection.as_str(),
+            names(&c.from),
+            names(&c.to),
+        );
+    }
+    let find = |name: &String| SignalBits::find(design, name);
+    let Some(output) = fx.directives.scan.as_ref().and_then(find) else {
+        return out;
+    };
+    out.push_str("-- scan --\n");
+    for t in df.test_issues() {
+        let registers = t.registers.iter().filter_map(|r| {
+            let d = df.drivers.get(df.registers.get(*r)?.driver)?;
+            Some(SignalBits::new(d.signal, d.lsb, d.width))
+        });
+        let registers: Vec<SignalBits> = registers.collect();
+        let source = t
+            .source
+            .text(&|s, lsb, width| signal_name(design, s, lsb, width));
+        let _ = writeln!(out, "{} {source}: {}", t.kind.as_str(), names(&registers));
+    }
+    let chain = df.scan_chain(output);
+    let _ = writeln!(
+        out,
+        "chain from {} ({}): {}",
+        chain.start.name(design),
+        if chain.complete { "input" } else { "broken" },
+        names(&chain.bits),
+    );
+    out
+}
+
 /// Elaborates a fixture and runs the dataflow analysis: drivers and loads
-/// per signal, registers, latches, memories and cones.
+/// per signal, registers, latches, memories, cones and crossings.
 pub fn dataflow_fixture(fx: &Fixture) -> StageRun {
     let e = elaborate_fixture(fx);
-    let df = verilox_analysis::analyze(&e.design);
+    let mut df = verilox_analysis::analyze(&e.design);
+    let given: Vec<(SignalBits, LogicVec)> = fx
+        .directives
+        .constants
+        .iter()
+        .filter_map(|(name, value)| {
+            let bits = SignalBits::find(&e.design, name)?;
+            Some((bits, LogicVec::from_u64(64, *value, false)))
+        })
+        .collect();
+    if !given.is_empty() {
+        df = df.with_constants(&given);
+    }
     let mut all = e.diagnostics.clone();
     all.extend(df.diagnostics.iter().cloned());
     let ds = diags(&e.db, e.main, &all);
     let loc = |s: Span| format!("@{}", location(&e.db, e.main, s));
+    let mut text = verilox_analysis::to_text(&e.design, &df, &loc);
+    text.push_str(&crossings_and_scan(fx, &e.design, &df));
     StageRun {
-        rendered: render(&ds, &verilox_analysis::to_text(&e.design, &df, &loc)),
+        rendered: render(&ds, &text),
         codes: ds.iter().map(|d| d.code.clone()).collect(),
         spans: spans_in(e.main, all.iter().map(|d| d.span)),
         reprinted: None,
