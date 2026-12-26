@@ -638,6 +638,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-122 | `dataflow/scan_test_mode` | VLX-DATAFLOW, 9.4.2.2 | 3 | with test mode and scan enable held at 1 every clock and reset comes from an input and the chain is whole |
 | DF-123 | `dataflow/blocking_race` | VLX-DATAFLOW, 10.4 | 3 | a blocking assignment that another block reads on the same clock edge; uses in the same block, on the other edge and of loop variables that both blocks assign are not reported; W-RACE |
 | DF-124 | `dataflow/undriven_bits` | VLX-DATAFLOW, 11.5.1 | 3 | bits that are read although only other bits of the signal have a driver; bits that nobody reads and bits with an initial value are not reported; W-UNDRIVEN |
+| DF-125 | `dataflow/value_too_large` | VLX-DATAFLOW, 12.7.1 | 3 | a value that doubles at every step stops growing at 65536 terms and is unknown over what it reads; W-UNFOLLOWED |
 
 ### 8.6 Codegen
 

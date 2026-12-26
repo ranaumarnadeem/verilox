@@ -25,6 +25,8 @@ struct Val {
     kind: Kind,
     /// Nodes in the `Node` tree it stands for, saturating.
     size: usize,
+    /// Whether a part of it became `Unknown` because of its size.
+    cut: bool,
     /// What it reads, kept once a cap has needed it.
     leaves: OnceCell<Rc<Leaves>>,
 }
@@ -77,26 +79,31 @@ impl PartialEq for Val {
 }
 
 fn val(kind: Kind) -> V {
-    let size = match &kind {
-        Kind::Const(_) | Kind::Signal { .. } | Kind::Hold => 1,
-        Kind::Dynamic { index, .. } => index.size.saturating_add(1),
-        Kind::Op { args, .. } | Kind::Unknown(args) => {
-            args.iter().fold(1, |n: usize, a| n.saturating_add(a.size))
-        }
-        Kind::Slice { base, .. } => base.size.saturating_add(1),
+    let (mut size, mut cut) = (1usize, false);
+    let mut add = |v: &V| {
+        size = size.saturating_add(v.size);
+        cut |= v.cut;
+    };
+    match &kind {
+        Kind::Const(_) | Kind::Signal { .. } | Kind::Hold => {}
+        Kind::Dynamic { index: v, .. } | Kind::Slice { base: v, .. } => add(v),
+        Kind::Op { args, .. } | Kind::Unknown(args) => args.iter().for_each(add),
         Kind::Select { base, index, .. } => {
-            1usize.saturating_add(base.size).saturating_add(index.size)
+            add(base);
+            add(index);
         }
         Kind::Mux {
             cond, then, els, ..
-        } => 1usize
-            .saturating_add(cond.size)
-            .saturating_add(then.size)
-            .saturating_add(els.size),
-    };
+        } => {
+            add(cond);
+            add(then);
+            add(els);
+        }
+    }
     Rc::new(Val {
         kind,
         size,
+        cut,
         leaves: OnceCell::new(),
     })
 }
@@ -559,6 +566,16 @@ pub(crate) fn run(design: &Design, instance: InstanceId, p: &ir::Process) -> Out
                     paths.prune(&s.val)
                 }
             };
+            if v.cut {
+                let signal = design[sig.instance()].signals.get(sig.index());
+                ex.unfollowed.extend(ex.span.zip(signal).map(|(at, s)| {
+                    let name = &s.name;
+                    let what = format!(
+                        "value of '{name}' has over {MAX_NODES} terms, part of it is unknown"
+                    );
+                    (at, what)
+                }));
+            }
             values.push((
                 sig,
                 Seg {
@@ -680,7 +697,15 @@ fn cap(v: V) -> V {
     if v.size <= MAX_NODES {
         return v;
     }
-    unknown_over(&[&v])
+    too_large(&[&v])
+}
+
+fn too_large(vals: &[&V]) -> V {
+    let mut v = unknown_over(vals);
+    if let Some(v) = Rc::get_mut(&mut v) {
+        v.cut = true;
+    }
+    v
 }
 
 /// `Unknown` over the bit ranges `vals` read, in order, then `hold` and
@@ -806,7 +831,7 @@ fn mux(cond: &V, x: Option<V>, y: Option<V>, parallel: bool) -> V {
         .saturating_add(x.size)
         .saturating_add(y.size);
     if size > MAX_NODES {
-        return unknown_over(&[cond, &x, &y]);
+        return too_large(&[cond, &x, &y]);
     }
     val(Kind::Mux {
         cond: Rc::clone(cond),

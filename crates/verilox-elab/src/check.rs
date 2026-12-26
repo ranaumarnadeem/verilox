@@ -1089,16 +1089,20 @@ impl Elab<'_> {
         }
         writes.sort_by_key(|w| (w.0, w.1));
         let mut found = Vec::new();
-        for (i, a) in writes.iter().enumerate() {
-            let var = inst.signals.get(a.0).filter(|s| s.kind == SignalKind::Var);
-            let Some(var) = var else { continue };
-            let clash = writes[i + 1..]
-                .iter()
-                .take_while(|b| b.0 == a.0)
-                .find(|b| b.1 < a.2 && b.5 != a.5 && (a.3 || b.3));
-            if let Some(b) = clash {
-                let at = if a.3 { a.4 } else { b.4 };
-                found.push((at, var.name.clone()));
+        for writes in writes.chunk_by(|a, b| a.0 == b.0) {
+            let var = inst.signals.get(writes[0].0);
+            let Some(var) = var.filter(|s| s.kind == SignalKind::Var) else {
+                continue;
+            };
+            if writes.iter().all(|w| w.5 == writes[0].5) {
+                continue;
+            }
+            for (i, a) in writes.iter().enumerate() {
+                let mut later = writes[i + 1..].iter();
+                if let Some(b) = later.find(|b| b.1 < a.2 && b.5 != a.5 && (a.3 || b.3)) {
+                    let at = if a.3 { a.4 } else { b.4 };
+                    found.push((at, var.name.clone()));
+                }
             }
         }
         for (span, name) in found {

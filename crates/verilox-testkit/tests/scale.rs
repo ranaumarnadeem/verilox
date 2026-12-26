@@ -188,7 +188,8 @@ endmodule
     let df = verilox_analysis::analyze(&design);
     let sources = df.fan_in(sig("y")).signals;
     assert_eq!(sources.into_iter().collect::<Vec<_>>(), [sig("d")]);
-    assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
+    let codes: Vec<_> = df.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["W-UNFOLLOWED"], "{:?}", df.diagnostics);
 }
 
 fn loops(s: &verilox_elab::ir::Stmt) -> usize {

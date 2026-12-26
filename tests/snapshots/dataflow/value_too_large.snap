@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a value that doubles at every step stops growing at 65536 terms and is unknown over what it reads, W-UNFOLLOWED"
+input_file: tests/fixtures/dataflow/value_too_large.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 8:3 value of 'y' has over 65536 terms, part of it is unknown
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.y
+  comb always_comb @8:3 <- unknown(top.a)
+top.z
+  comb always_comb @12:3 <- ((((top.a << 1) ^ (top.a >> 3)) << 1) ^ (((top.a << 1) ^ (top.a >> 3)) >> 3))
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.z: top.a

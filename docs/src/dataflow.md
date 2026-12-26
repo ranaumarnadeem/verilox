@@ -42,6 +42,8 @@ signals had before the process ran.
 - `iff` after a clock edge is the register's enable.
 - `pullup`, `pulldown`, `tri0` and `tri1` give a constant to a net that has
   no other driver.
+- A value of more than 65536 terms, such as one that doubles in every step of
+  a loop, becomes unknown over the bits it reads, with `W-UNFOLLOWED`.
 - These have an unknown value or condition, with `W-UNFOLLOWED`: a pull on a
   net with other drivers, `force` and procedural `assign`, `iff` in a list of
   events, and an event control or `wait` after the start of an `always`
