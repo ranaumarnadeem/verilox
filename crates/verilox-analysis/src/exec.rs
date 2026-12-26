@@ -266,9 +266,14 @@ fn extend(v: V, width: u32, to: u32, signed: bool) -> V {
     let Some(top) = width.checked_sub(1).filter(|_| pad > 0 && signed) else {
         return v;
     };
-    if let Kind::Const(c) = &v.kind {
-        return val(Kind::Const(c.clone().with_signed(true).resize(to)));
-    }
+    let v = match &v.kind {
+        Kind::Const(c) => return val(Kind::Const(c.clone().with_signed(true).resize(to))),
+        Kind::Op { op, args, .. } if op == "$signed" => match args.as_slice() {
+            [a] if own_width(a) == Some(width) => Rc::clone(a),
+            _ => v,
+        },
+        _ => v,
+    };
     let sign = val(Kind::Op {
         op: format!("{{{pad}{{}}}}"),
         args: vec![cut(Rc::clone(&v), top, 1, width)],
@@ -302,6 +307,11 @@ fn cut(v: V, off: u32, width: u32, total: u32) -> V {
     }
     let width = inside;
     let kind = match &v.kind {
+        Kind::Signal { sig, lsb, .. } => Kind::Signal {
+            sig: *sig,
+            lsb: lsb.saturating_add(off),
+            width,
+        },
         Kind::Slice { base, lsb, .. } => Kind::Slice {
             base: Rc::clone(base),
             lsb: lsb.saturating_add(off),
