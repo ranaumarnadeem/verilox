@@ -1,0 +1,72 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "resets that a scan test cannot control: made by a latch, a second one made by a register, and one that always holds behind an inverter; the inverse of 1 never does"
+input_file: tests/fixtures/dataflow/scan_resets.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.with_set, top.held, event control
+top.en
+  comb input
+  read by top.held
+top.d
+  comb input
+  read by top.from_latch, top.with_set, top.always_reset, top.never_reset, top.set
+top.from_latch
+  register always_ff @16:3 <- (!top.held ? 1'b0 : top.d)
+top.with_set
+  register always_ff @18:3 <- (!top.rst_n ? 1'b0 : (top.set ? 1'b1 : top.d))
+top.always_reset
+  register always_ff @20:3 <- (top.on ? 1'b0 : top.d)
+top.never_reset
+  register always_ff @22:3 <- (top.off ? 1'b0 : top.d)
+top.held
+  latch always_latch @14:3 <- (top.en ? top.rst_n : hold)
+  read by top.from_latch, event control
+top.set
+  register always_ff @15:3 <- top.d
+  read by top.with_set, event control
+top.zero
+  comb assign @12:8 <- 1'b0
+  read by top.on
+top.one
+  comb assign @12:21 <- 1'b1
+  read by top.off
+top.on
+  comb assign @13:8 <- ~top.zero
+  read by top.always_reset, event control
+top.off
+  comb assign @13:20 <- ~top.one
+  read by top.never_reset, event control
+-- registers --
+top.set: clock posedge top.clk, next top.d
+top.from_latch: clock posedge top.clk, async reset when !top.held to 1'b0, next top.d
+top.with_set: clock posedge top.clk, async reset when !top.rst_n to 1'b0, async reset when top.set to 1'b1, next top.d
+top.always_reset: clock posedge top.clk, async reset when top.on to 1'b0, next top.d
+top.never_reset: clock posedge top.clk, async reset when top.off to 1'b0, next top.d
+-- latches --
+top.held: (top.en ? top.rst_n : hold)
+-- constants --
+top.zero = 1'b0
+top.one = 1'b1
+-- cones --
+fan-out of top.clk: top.from_latch, top.with_set, top.always_reset, top.never_reset, top.set
+fan-out of top.rst_n: top.from_latch, top.with_set
+fan-out of top.en: top.from_latch
+fan-out of top.d: top.from_latch, top.with_set, top.always_reset, top.never_reset, top.set
+fan-in of top.from_latch: top.rst_n, top.en, top.d
+fan-in of top.with_set: top.rst_n, top.d, top.set
+fan-in of top.always_reset: top.d
+fan-in of top.never_reset: top.d
+-- scan --
+derived reset top.held: top.from_latch
+derived reset top.set: top.with_set
+active reset top.on: top.always_reset
+chain from top.d (input): top.with_set

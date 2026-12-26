@@ -28,7 +28,7 @@ top.zero
 top.unclear
   register always_ff @19:3 <- top.d
 -- registers --
-top.q: clock posedge top.clk, async reset when !top.rst_n to 1'b0, next (top.set ? 1'b1 : top.d)
+top.q: clock posedge top.clk, async reset when !top.rst_n to 1'b0, async reset when top.set to 1'b1, next top.d
 top.kept: clock posedge top.clk, enable !!top.rst_n && !top.set, next top.d
 top.zero: clock posedge top.clk, next 1'b0
 top.unclear: next top.d

@@ -3089,11 +3089,8 @@ impl<'a> Module<'a> {
             if port.is_some_and(|p| p.direction == Direction::Interface) {
                 continue;
             }
-            let width = c
-                .signals
-                .iter()
-                .find(|s| *s.name == *conn.port)
-                .map_or(e.width, total_width);
+            let signal = c.signals.iter().find(|s| *s.name == *conn.port);
+            let width = signal.map_or(e.width, total_width);
             let output =
                 port.is_some_and(|p| matches!(p.direction, Direction::Out | Direction::InOut));
             let sig = if output {
@@ -3119,7 +3116,13 @@ impl<'a> Module<'a> {
                     let extra = width as usize - bits.len();
                     bits.extend(self.temp(&format!("$unconnected${n}"), extra as u32));
                 }
-                bits.truncate(width as usize);
+                let above = bits.split_off(width as usize);
+                if port.is_some_and(|p| p.direction == Direction::Out) && !above.is_empty() {
+                    // LRM 23.3.3: as if the port were assigned to the net.
+                    let sign = signal.filter(|s| s.ty.signed).and(bits.last());
+                    let fill = vec![*sign.unwrap_or(&ZERO); above.len()];
+                    self.connects.push((above, fill));
+                }
                 bits
             } else {
                 self.value(e, width)

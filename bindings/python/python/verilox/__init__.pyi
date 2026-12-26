@@ -274,12 +274,14 @@ class Driver:
 @final
 class Register:
     """`clock_expr`, `enable_exprs` and `next_expr` are `clock`, `enables` and
-    `next` as trees."""
+    `next` as trees. Resets are a condition and the value loaded;
+    `other_resets` are further asynchronous ones, such as a set."""
 
     signal: str
     clock: Optional[str]
     edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
     async_reset: Optional[tuple[str, str]]
+    other_resets: list[tuple[str, str]]
     sync_reset: Optional[tuple[str, str]]
     enables: list[str]
     next: str

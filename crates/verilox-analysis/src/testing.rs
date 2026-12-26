@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use verilox_elab::SignalId;
 
-use crate::cone::Front;
+use crate::cone::{is_state, Front};
 use crate::dataflow::{Dataflow, DriverKind};
 use crate::follow::{bit_of, End, Term};
 use crate::node::Node;
@@ -121,7 +121,7 @@ impl Dataflow {
                     add(reason, i);
                 }
             }
-            if let Some(reset) = &r.async_reset {
+            for reset in r.async_resets() {
                 if let Some(reason) = self.reset_issue(&reset.when) {
                     add(reason, i);
                 }
@@ -169,11 +169,11 @@ impl Dataflow {
         };
         let mut front = Front::default();
         self.read_by(when, (0, 1), &mut front);
-        let (ends, _) = self.ends(&mut front, &BTreeSet::new());
-        let held = ends.iter().any(|(s, bits)| {
+        self.ends(&mut front, &BTreeSet::new());
+        let held = front.seen.iter().any(|(s, bits)| {
             bits.iter().any(|(low, end)| {
-                self.drivers_in(*s, low, end)
-                    .any(|(_, d, ..)| matches!(d.kind, DriverKind::Register | DriverKind::Memory))
+                let mut drivers = self.drivers_in(*s, low, end);
+                drivers.any(|(_, d, ..)| is_state(d) || d.kind == DriverKind::Latch)
             })
         });
         held.then_some((TestIssueKind::DerivedReset, source))

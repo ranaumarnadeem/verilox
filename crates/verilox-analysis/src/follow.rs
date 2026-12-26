@@ -114,7 +114,10 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
             _ => Term::Logic,
         },
         Node::Op {
-            op, args, signed, ..
+            op,
+            args,
+            signed,
+            width,
         } => {
             let equal = |a: &Node, b: &Node| {
                 let width = a.width().max(b.width()).unwrap_or(u32::MAX);
@@ -156,6 +159,20 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
                 ("~^", [a, b]) => operand(a, at, *signed).xor(operand(b, at, *signed)).not(),
                 ("&&", [a, b]) => truth(a).and(truth(b)),
                 ("||", [a, b]) => truth(a).not().and(truth(b).not()).not(),
+                ("<<" | "<<<" | ">>" | ">>>", [a, Node::Const(by)]) => {
+                    let by = by.to_u64().unwrap_or(u64::MAX);
+                    let by = u32::try_from(by).unwrap_or(u32::MAX);
+                    let end = (*width).max(a.width().unwrap_or(0));
+                    let from = match op.starts_with('<') {
+                        true => at.checked_sub(by),
+                        false => at.checked_add(by).filter(|from| *from < end),
+                    };
+                    match from {
+                        Some(from) => operand(a, from, *signed),
+                        None if op == ">>>" && *signed => operand(a, end.saturating_sub(1), true),
+                        None => Term::Const(false),
+                    }
+                }
                 ("==", [a, b]) => equal(a, b),
                 ("!=", [a, b]) => equal(a, b).not(),
                 _ => Term::Logic,
@@ -168,6 +185,7 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
 /// Where a bit comes from, past everything that only passes it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum End {
+    /// A constant, as the bit that was asked for has it.
     Const(bool),
     /// A top-level input.
     Input,
@@ -186,14 +204,22 @@ pub(crate) enum End {
 pub(crate) struct Root {
     pub signal: SignalId,
     pub bit: u32,
+    /// Whether the bit that was asked for is the inverse of this one.
+    pub inverted: bool,
     pub end: End,
 }
 
 impl Dataflow {
     /// Follows a bit through plain copies and inverters.
     pub(crate) fn root(&self, mut signal: SignalId, mut bit: u32) -> Root {
+        let mut inverted = false;
         for _ in 0..=self.drivers.len() {
-            let at = |end: End| Root { signal, bit, end };
+            let at = |end: End| Root {
+                signal,
+                bit,
+                inverted,
+                end,
+            };
             let mut drivers = self.drivers_in(signal, bit, bit.saturating_add(1));
             let Some((i, d, ..)) = drivers.next() else {
                 return at(End::Open);
@@ -214,17 +240,20 @@ impl Dataflow {
                 return at(End::Latch(i));
             }
             match bit_of(&d.value, bit - d.lsb) {
-                Term::Const(b) => return at(End::Const(b)),
+                Term::Const(b) => return at(End::Const(b != inverted)),
                 Term::Logic => return at(End::Logic),
                 Term::Copy {
-                    signal: s, bit: b, ..
-                } => (signal, bit) = (s, b),
+                    signal: s,
+                    bit: b,
+                    inverted: not,
+                } => (signal, bit, inverted) = (s, b, inverted != not),
             }
         }
         // A loop of copies.
         Root {
             signal,
             bit,
+            inverted,
             end: End::Logic,
         }
     }

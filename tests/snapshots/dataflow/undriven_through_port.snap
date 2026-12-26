@@ -1,0 +1,53 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "bits without a driver that a module below reads, that wait as a clock and that address a memory, W-UNDRIVEN; bits that the module below does not read are not reported"
+input_file: tests/fixtures/dataflow/undriven_through_port.sv
+---
+== diagnostics ==
+W-UNDRIVEN 13:15 'top.p[2]' is read but never driven
+W-UNDRIVEN 14:15 'top.clocks[1]' is read but never driven
+W-UNDRIVEN 14:23 'top.address[1]' is read but never driven
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.q, top.m, top.p, top.address, top.mem
+top.clk
+  comb input
+  read by top.clocks
+top.x
+  comb connection @19:20 <- top.u.o
+top.q
+  register always_ff @20:3 <- top.a[0]
+top.m
+  comb assign @22:10 <- top.mem[top.a]
+top.p
+  [1:0] comb assign @16:10 <- top.a
+  read by top.u.i
+top.clocks
+  [0] comb assign @17:10 <- top.clk
+  read by event control
+top.address
+  [0] comb assign @18:10 <- top.a[0]
+  read by top.mem
+top.mem
+  memory <- write(top.address, top.a)
+  read by top.m
+top.u.i
+  comb connection @19:13 <- top.p
+  read by top.u.o
+top.u.o
+  comb assign @8:10 <- ^top.u.i[2:0]
+  read by top.x
+-- registers --
+top.q: clock posedge top.clocks[1], next top.a[0]
+-- memories --
+top.mem: 4 x 2
+  write: clock posedge top.clocks[0], address top.address, data top.a
+  read: address top.a to top.m, asynchronous
+-- cones --
+fan-out of top.a: top.x, top.q, top.m, top.mem
+fan-out of top.clk: top.mem
+fan-in of top.x: top.a, top.p
+fan-in of top.q: top.a
+fan-in of top.m: top.a, top.mem

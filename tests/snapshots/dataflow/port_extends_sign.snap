@@ -1,0 +1,49 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a port connection extends a narrower signed expression or output port with its sign, an unsigned one with zeros"
+input_file: tests/fixtures/dataflow/port_extends_sign.sv
+---
+== diagnostics ==
+W-PORT-WIDTH 14:18 port 'a' of 'u_signed' is 8 bits wide but is connected to 4 bits
+W-PORT-WIDTH 14:25 port 'o' of 'u_signed' is 4 bits wide but is connected to 8 bits
+W-PORT-WIDTH 15:20 port 'a' of 'u_unsigned' is 8 bits wide but is connected to 4 bits
+W-PORT-WIDTH 15:27 port 'o' of 'u_unsigned' is 4 bits wide but is connected to 8 bits
+W-PORT-WIDTH 16:32 port 'o' of 'u_constant' is 4 bits wide but is connected to 8 bits
+== output ==
+-- signals --
+top.b
+  comb input
+  read by top.u_signed.a
+top.c
+  comb input
+  read by top.u_unsigned.a
+top.x
+  comb connection @14:25 <- {{4{top.u_signed.o[3]}}, top.u_signed.o}
+top.y
+  comb connection @15:27 <- {{4{top.u_unsigned.o[3]}}, top.u_unsigned.o}
+top.z
+  comb connection @16:32 <- {{4{top.u_constant.o[3]}}, top.u_constant.o}
+top.u_constant.a
+  comb connection @16:20 <- -4'sb1
+  read by top.u_constant.o
+top.u_constant.o
+  comb assign @8:10 <- top.u_constant.a[3:0]
+  read by top.z
+top.u_signed.a
+  comb connection @14:18 <- {{4{top.b[3]}}, top.b}
+  read by top.u_signed.o
+top.u_signed.o
+  comb assign @8:10 <- top.u_signed.a[3:0]
+  read by top.x
+top.u_unsigned.a
+  comb connection @15:20 <- top.c
+  read by top.u_unsigned.o
+top.u_unsigned.o
+  comb assign @8:10 <- top.u_unsigned.a[3:0]
+  read by top.y
+-- cones --
+fan-out of top.b: top.x
+fan-out of top.c: top.y
+fan-in of top.x: top.b
+fan-in of top.y: top.c
+fan-in of top.z: (none)

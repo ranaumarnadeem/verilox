@@ -361,6 +361,62 @@ impl Front {
     }
 }
 
+/// Finds the drivers that read some bits without a look at all that read
+/// the signal, for a walk that comes back to it many times.
+#[derive(Default)]
+pub(crate) struct Readers {
+    visits: HashMap<SignalId, usize>,
+    by_bit: HashMap<SignalId, Reads>,
+}
+
+/// Bits `low..end` of a signal that a driver reads, by the lowest, and how
+/// many the widest has.
+struct Reads {
+    of: Vec<(u32, u32, usize)>,
+    widest: u32,
+}
+
+impl Readers {
+    /// Indexes of drivers that may depend on `bits`.
+    pub fn of(&mut self, df: &Dataflow, signal: SignalId, bits: &Ranges) -> Vec<usize> {
+        const FEW: usize = 8;
+        let all = df.reader_indexes(signal);
+        let visits = self.visits.entry(signal).or_default();
+        *visits += 1;
+        if *visits < FEW || all.len() < FEW {
+            return all.to_vec();
+        }
+        let reads = self.by_bit.entry(signal).or_insert_with(|| {
+            let mut reads = Vec::new();
+            for &i in all {
+                let mut read = Ranges::default();
+                df.drivers[i].value.visit(&mut |n| match n {
+                    Node::Signal {
+                        signal: s,
+                        lsb,
+                        width,
+                    } if *s == signal => read.add(*lsb, lsb.saturating_add(*width)),
+                    Node::Dynamic { signal: s, .. } if *s == signal => read.add(ALL.0, ALL.1),
+                    _ => {}
+                });
+                reads.extend(read.iter().map(|(low, end)| (low, end, i)));
+            }
+            reads.sort_unstable();
+            let widest = reads.iter().map(|r| r.1 - r.0).max().unwrap_or(0);
+            Reads { of: reads, widest }
+        });
+        let mut out = BTreeSet::new();
+        for (low, end) in bits.iter() {
+            let first = reads
+                .of
+                .partition_point(|r| r.0.saturating_add(reads.widest) <= low);
+            let near = reads.of[first..].iter().take_while(|r| r.0 < end);
+            out.extend(near.filter(|r| r.1 > low).map(|r| r.2));
+        }
+        out.into_iter().collect()
+    }
+}
+
 pub(crate) fn listed(ends: BTreeMap<SignalId, Ranges>) -> Vec<SignalBits> {
     let bits = |(s, r): (SignalId, Ranges)| -> Vec<SignalBits> {
         r.iter()
@@ -524,6 +580,7 @@ impl Dataflow {
     ) -> Vec<SignalBits> {
         let mut ends: BTreeMap<SignalId, Ranges> = BTreeMap::new();
         let mut front = Front::default();
+        let mut readers = Readers::default();
         let (low, end) = self.inside(of);
         front.add(of.signal, low, end);
         let mut first = true;
@@ -538,7 +595,8 @@ impl Dataflow {
                 let (low, end) = driven(d);
                 ends.entry(d.signal).or_default().add(low, end);
             }
-            for d in self.readers_of(s) {
+            for i in readers.of(self, s, &bits) {
+                let d = &self.drivers[i];
                 let state = is_state(d);
                 let shown = state || is_output(design, d.signal);
                 for (a, b) in affected(&d.value, s, &bits).within(0, d.width.max(1)) {

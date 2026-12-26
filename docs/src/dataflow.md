@@ -19,10 +19,11 @@ signals had before the process ran.
 - A variable declared with a value, `logic [3:0] k = 4'h5;`, gets it from
   an `initial` driver, as from an `initial` block.
 - Loops are unrolled: `for`, `while` and `do`-`while` when constants set in
-  the same procedure, or left by a loop before that ran to its end, decide
-  how often they run, also when a signal can end them early; `repeat` with a constant count; `foreach` over an array of
-  fixed size. What any other loop assigns is unknown, over every signal it
-  reads, with a warning (`W-LOOP-UNROLL`).
+  the same procedure, or left by a loop before that ran to its end, decide how
+  often they run, also when a signal can end them early; `repeat` with a
+  constant count; `foreach` over an array of fixed size. What any other loop
+  assigns is unknown, over every signal it reads, with a warning
+  (`W-LOOP-UNROLL`).
 - `break`, `continue` and `disable` of an enclosing block guard the
   statements they skip.
 - A task, a void function or a function with output arguments is followed
@@ -49,15 +50,17 @@ signals had before the process ran.
   events, and an event control or `wait` after the start of an `always`
   block. `tran` gates and `alias` are followed one way.
 
-Registers are reported with their clock, asynchronous reset (a condition on
-a signal of the sensitivity list that loads a constant), synchronous reset,
-enables and next value. The clock is the bit or expression in the event
-control, `ck[0]` or `clk & en`, with its edge; `posedge ~clk` is given as
-the falling edge of `clk`. In a process that waits for several edges, the
-clock is the one its body does not test, and there is none when that leaves
-more than one. Unpacked arrays written through a run-time index in
-a clocked process are reported as memories with their write and read ports;
-a write port has the bits of the word it writes, for byte enables.
+Registers are reported with their clock, asynchronous reset (a condition on a
+signal of the sensitivity list that loads a constant), synchronous reset,
+enables and next value. Further asynchronous resets, such as a set, are in
+`other_resets`; each applies when the ones before it do not. The clock is the
+bit or expression in the event control, `ck[0]` or `clk & en`, with its edge;
+`posedge ~clk` is given as the falling edge of `clk`. In a process that waits
+for several edges, the clock is the one its body does not test, and there is
+none when that leaves more than one. Unpacked arrays written through a
+run-time index in a clocked process are reported as memories with their write
+and read ports; a write port has the bits of the word it writes, for byte
+enables.
 
 Bits have the names and indices of the declaration: `top.r.state`,
 `top.table[2]`, `top.q[7:4]`.
@@ -123,7 +126,8 @@ for step in dataflow.path("top.addr", "top.hit") or []:
 
 `with_constants` returns the dataflow while some signals or bits have fixed
 values. What follows from them is constant too, and branches that cannot be
-taken are gone, so every other query answers for that mode of the design:
+taken are gone, so every other query answers for that mode of the design.
+Calls of functions are not evaluated:
 
 ```python
 functional = dataflow.with_constants({"top.test_mode": 0, "top.scan_en": 0})
@@ -143,8 +147,8 @@ another through combinational logic, with the protection it found:
 
 | Protection | Meaning |
 |---|---|
-| `synchronizer` | each bit goes straight into a register that only loads the next one; for a reset, a chain that shifts a constant in |
-| `enable` | loaded only under conditions of the receiving domain, which have to hold it off while it changes |
+| `synchronizer` | each bit goes straight into a register that only loads the next one; for a reset, a chain that shifts a constant in and has that reset itself |
+| `enable` | loaded only under conditions that registers of the receiving domain make, which have to hold it off while it changes |
 | `none` | anything else |
 
 Bits that are synchronized side by side can still arrive one cycle apart,
@@ -154,10 +158,10 @@ no known clock and are left out.
 ## Test checks
 
 `test_issues` lists clocks and asynchronous resets that no top-level input
-controls directly: gated, derived and constant clocks, derived resets, and
-resets that are always active. `scan_chain` follows a chain back from its
-output and returns its bits in shift order, or the bit where it breaks. Fix
-the test mode and scan enable first:
+controls directly: gated, derived and constant clocks, resets that depend on
+registers or latches, and resets that are always active. `scan_chain` follows
+a chain back from its output and returns its bits in shift order, or the bit
+where it breaks. Fix the test mode and scan enable first:
 
 ```python
 test = dataflow.with_constants({"top.test_mode": 1, "top.scan_en": 1})

@@ -53,9 +53,9 @@ fan-out of top.ra: top.q
 fan-out of top.d: top.mem
 fan-in of top.q: top.re, top.ra, top.mem
 -- crossings --
-data (top.cb) -> (top.ca), protection enable
+data (top.cb) -> (top.ca), protection none
   from top.clear
   to top.mem
-data (top.ca) -> (top.cb), protection enable
+data (top.ca) -> (top.cb), protection none
   from top.mem
   to top.q

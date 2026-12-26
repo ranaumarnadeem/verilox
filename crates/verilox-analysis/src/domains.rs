@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use verilox_elab::{Design, SignalId};
 
 use crate::clock::Clock;
-use crate::cone::{affected, driven, is_state, listed, Front};
-use crate::dataflow::{is_output, Dataflow, Register};
+use crate::cone::{affected, driven, is_state, listed, Front, Readers};
+use crate::dataflow::{is_output, Dataflow, DriverKind, Register, Reset};
 use crate::follow::{bit_of, End, Term};
 use crate::node::Node;
 use crate::ranges::Ranges;
@@ -57,8 +58,8 @@ pub enum Protection {
     /// to load the next one. Bits that are synchronized side by side can
     /// still arrive one cycle apart.
     Synchronizer,
-    /// The value is only loaded under conditions of the receiving domain,
-    /// which have to hold it off while it changes.
+    /// The value is only loaded under conditions that registers of the
+    /// receiving domain make, which have to hold it off while it changes.
     Enable,
 }
 
@@ -284,8 +285,9 @@ impl Reach {
     /// What the bits of `front` reach, inside `cone` when there is one.
     fn new(df: &Dataflow, mut front: Front, cone: Option<&HashMap<SignalId, Ranges>>) -> Reach {
         let mut loaded = BTreeSet::new();
+        let mut readers = Readers::default();
         while let Some((s, bits)) = front.next() {
-            for &i in df.reader_indexes(s) {
+            for i in readers.of(df, s, &bits) {
                 let Some(d) = df.drivers.get(i) else { continue };
                 if is_state(d) {
                     loaded.insert(i);
@@ -370,11 +372,57 @@ struct Finder<'a> {
     domains: Domains,
     /// Register of each driver.
     register: HashMap<usize, usize>,
+    /// Whether the registers behind some bits are all in a domain.
+    made_in: RefCell<HashMap<(usize, Vec<SignalBits>), bool>>,
 }
 
 impl Finder<'_> {
     fn domain(&self, driver: usize) -> Option<usize> {
         self.domains.registers[*self.register.get(&driver)?]
+    }
+
+    /// Whether registers of `domain` make `conds`, and none of another one.
+    fn made_by(&self, domain: usize, conds: &[Node]) -> bool {
+        let mut front = Front::default();
+        for c in conds {
+            self.df.read_by(c, (0, u32::MAX), &mut front);
+        }
+        let read = front.seen.iter().map(|(s, r)| (*s, r.clone()));
+        let key = (domain, listed(read.collect()));
+        if let Some(known) = self.made_in.borrow().get(&key) {
+            return *known;
+        }
+        let (ends, _) = self.df.ends(&mut front, &BTreeSet::new());
+        let mut found = BTreeSet::new();
+        for (s, bits) in &ends {
+            for (low, end) in bits.iter() {
+                for (i, d, ..) in self.df.drivers_in(*s, low, end) {
+                    if d.kind == DriverKind::Memory {
+                        let memory = self.df.memories.iter().position(|m| m.signal == *s);
+                        found.extend(memory.iter().flat_map(|m| &self.domains.ports[*m]));
+                    } else if is_state(d) {
+                        found.insert(self.domain(i));
+                    }
+                }
+            }
+        }
+        let made = found.len() == 1 && found.contains(&Some(domain));
+        self.made_in.borrow_mut().insert(key, made);
+        made
+    }
+
+    /// The bit that a condition copies and whether it is inverted.
+    fn copied(&self, n: &Node) -> Option<(SignalId, u32, bool)> {
+        let Term::Copy {
+            signal,
+            bit,
+            inverted,
+        } = bit_of(n, 0)
+        else {
+            return None;
+        };
+        let root = self.df.root(signal, bit);
+        Some((root.signal, root.bit, root.inverted != inverted))
     }
 
     /// Whether the only use of a bit is that registers of `domain` load it
@@ -404,7 +452,7 @@ impl Finder<'_> {
                     let Some(r) = self.register.get(&i).map(|r| &self.df.registers[*r]) else {
                         return false;
                     };
-                    let reset = r.async_reset.iter().map(|a| &a.when);
+                    let reset = r.async_resets().map(|a| &a.when);
                     let mut others = controls(r).chain(reset);
                     let read = others.any(|n| !affected(n, signal, &one).is_empty());
                     if self.domain(i) != Some(domain) || !r.enables.is_empty() || read {
@@ -445,13 +493,17 @@ impl Finder<'_> {
     }
 
     /// Whether `r` is part of a chain of registers that shifts a constant in
-    /// when its reset ends, which makes that end synchronous.
-    fn releases(&self, r: &Register, domain: usize) -> bool {
+    /// when their common reset ends, which makes that end synchronous.
+    fn releases(&self, r: &Register, reset: &Reset, domain: usize) -> bool {
         let width = self.df.drivers[r.driver].width;
+        let bit = self.copied(&reset.when);
+        let same = |other: &Reset| {
+            other.when == reset.when || bit.is_some() && self.copied(&other.when) == bit
+        };
         (0..width).all(|at| {
             let (mut r, mut at) = (r, at);
             for _ in 0..RIPPLE {
-                if r.async_reset.is_none() || controls(r).next().is_some() {
+                if !r.async_resets().any(same) || controls(r).next().is_some() {
                     return false;
                 }
                 let (signal, bit) = match bit_of(&r.next, at) {
@@ -481,7 +533,7 @@ impl Finder<'_> {
         for (r, other) in self.df.registers.iter().zip(&self.domains.registers) {
             if other.is_some_and(|d| d != domain) {
                 controls(r).for_each(&mut read);
-                r.async_reset.iter().for_each(|a| read(&a.when));
+                r.async_resets().for_each(|a| read(&a.when));
                 read(&r.next);
             }
         }
@@ -539,8 +591,8 @@ impl Finder<'_> {
                 continue;
             };
             let (r, d) = (&self.df.registers[r], &self.df.drivers[i]);
-            if let Some(reset) = r.async_reset.as_ref().filter(|a| reach.any([&a.when])) {
-                let protection = match self.releases(r, to) {
+            for reset in r.async_resets().filter(|a| reach.any([&a.when])) {
+                let protection = match self.releases(r, reset, to) {
                     true => Protection::Synchronizer,
                     false => Protection::None,
                 };
@@ -559,7 +611,7 @@ impl Finder<'_> {
             let mut each = data.iter().flat_map(|(a, b)| a..b);
             let protection = if control {
                 Protection::None
-            } else if !r.enables.is_empty() {
+            } else if self.made_by(to, &r.enables) {
                 Protection::Enable
             } else if each.all(|at| self.synchronized(r, at, from, to)) {
                 Protection::Synchronizer
@@ -585,9 +637,9 @@ impl Finder<'_> {
                 if !control && !reach.any([&w.data]) {
                     continue;
                 }
-                let protection = match control || w.enables.is_empty() {
-                    true => Protection::None,
-                    false => Protection::Enable,
+                let protection = match !control && self.made_by(to, &w.enables) {
+                    true => Protection::Enable,
+                    false => Protection::None,
                 };
                 let all = w.enables.iter().chain([&w.address, &w.data]);
                 let bits = SignalBits::new(m.signal, 0, self.df.numbers.width(m.signal));
@@ -653,6 +705,7 @@ impl Dataflow {
             df: self,
             design,
             register: register.map(|(i, r)| (r.driver, i)).collect(),
+            made_in: RefCell::default(),
             domains,
         };
         for from in 0..finder.domains.clocks.len() {

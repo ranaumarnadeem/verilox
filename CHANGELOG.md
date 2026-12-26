@@ -24,11 +24,11 @@ First release, as a Rust crate and a Python package.
 - Errors for invalid code: redeclarations, variables with conflicting
   drivers, procedural assignments to nets, enum assignments without a cast,
   unknown types and undeclared names in constant expressions.
-- Dataflow: drivers, fan-in and fan-out, registers with clocks and resets,
-  latches, memories and state machines, also of structure members and array
-  elements. Loops are unrolled and tasks followed where they are called, with
-  a warning for a loop whose iterations are not known and a call that cannot
-  be followed.
+- Dataflow: drivers, fan-in and fan-out, registers with clocks, resets and
+  sets, latches, memories and state machines, also of structure members and
+  array elements. Loops are unrolled and tasks followed where they are called,
+  with a warning for a loop whose iterations are not known and a call that
+  cannot be followed.
 - Queries for single bits: fan-in and fan-out with signals to stop at, and
   the path between two signals. Values as trees of operators with their
   widths.

@@ -593,17 +593,20 @@ fn state_machine(
     let sig = design[state.instance()].signals.get(state.index())?;
     let part = part(&sig.ty, lsb, width)?;
     let at = lsb - d.lsb;
-    // Everything but the asynchronous reset: a constant loaded under one
+    // Everything but the asynchronous resets: a constant loaded under one
     // signal may be a synchronous reset or a real transition.
-    let value = match (&r.async_reset, &d.value) {
-        (
-            Some(_),
-            Node::Mux {
-                else_value: els, ..
-            },
-        ) => els,
-        _ => &d.value,
-    };
+    let value = r.async_resets().fold(&d.value, |v, reset| match v {
+        Node::Mux {
+            cond,
+            then_value,
+            else_value,
+            ..
+        } => match **cond == reset.when {
+            true => else_value,
+            false => then_value,
+        },
+        _ => v,
+    });
     let st = Reg {
         sig: state,
         lsb,

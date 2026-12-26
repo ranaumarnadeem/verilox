@@ -35,6 +35,9 @@ dataflow registers[].clock
 dataflow registers[].edge
 dataflow registers[].enables
 dataflow registers[].next
+dataflow registers[].other_resets
+dataflow registers[].other_resets[].value
+dataflow registers[].other_resets[].when
 dataflow registers[].signal
 dataflow registers[].sync_reset
 dataflow registers[].sync_reset.value

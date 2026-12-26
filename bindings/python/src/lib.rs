@@ -636,6 +636,8 @@ struct Register {
     #[pyo3(get)]
     async_reset: Option<(String, String)>,
     #[pyo3(get)]
+    other_resets: Vec<(String, String)>,
+    #[pyo3(get)]
     sync_reset: Option<(String, String)>,
     #[pyo3(get)]
     enables: Vec<String>,
@@ -926,10 +928,7 @@ impl Dataflow {
         let this = slf.get();
         let d = this.design.get();
         let design = &d.c.design;
-        let reset = |r: &Option<analysis::Reset>| {
-            r.as_ref()
-                .map(|r| (text(design, &r.when), text(design, &r.value)))
-        };
+        let reset = |r: &analysis::Reset| (text(design, &r.when), text(design, &r.value));
         let registers = this.df.registers.iter().enumerate();
         registers
             .map(|(index, r)| {
@@ -938,8 +937,9 @@ impl Dataflow {
                     signal: analysis::signal_name(design, drv.signal, drv.lsb, drv.width),
                     clock: r.clock.as_ref().map(|c| text(design, &c.value)),
                     edge: r.clock.as_ref().map(|c| edge(c.edge)),
-                    async_reset: reset(&r.async_reset),
-                    sync_reset: reset(&r.sync_reset),
+                    async_reset: r.async_reset.as_ref().map(reset),
+                    other_resets: r.other_resets.iter().map(reset).collect(),
+                    sync_reset: r.sync_reset.as_ref().map(reset),
                     enables: texts(design, &r.enables),
                     next: text(design, &r.next),
                     location: location(&d.c.db, drv.span),

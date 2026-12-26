@@ -36,6 +36,11 @@ pub enum Node {
         index: Box<Node>,
         /// Number of bits.
         width: u32,
+        /// Bits between two positions, negative when a higher index is
+        /// further down.
+        stride: i64,
+        /// Lowest bit at index 0.
+        bias: i64,
     },
     /// Bits of a value at a position known only at run time.
     #[non_exhaustive]
@@ -46,6 +51,11 @@ pub enum Node {
         index: Box<Node>,
         /// Number of bits.
         width: u32,
+        /// Bits between two positions, negative when a higher index is
+        /// further down.
+        stride: i64,
+        /// Lowest bit at index 0.
+        bias: i64,
     },
     /// Operator, function call or concatenation applied to operands.
     #[non_exhaustive]
@@ -136,15 +146,27 @@ impl Node {
                 signal,
                 index,
                 width,
+                stride,
+                bias,
             } => Node::Dynamic {
                 signal: *signal,
                 index: boxed(index),
                 width: *width,
+                stride: *stride,
+                bias: *bias,
             },
-            Node::Select { base, index, width } => Node::Select {
+            Node::Select {
+                base,
+                index,
+                width,
+                stride,
+                bias,
+            } => Node::Select {
                 base: boxed(base),
                 index: boxed(index),
                 width: *width,
+                stride: *stride,
+                bias: *bias,
             },
             Node::Op {
                 op,

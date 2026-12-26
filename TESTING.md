@@ -639,6 +639,19 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-123 | `dataflow/blocking_race` | VLX-DATAFLOW, 10.4 | 3 | a blocking assignment that another block reads on the same clock edge; uses in the same block, on the other edge and of loop variables that both blocks assign are not reported; W-RACE |
 | DF-124 | `dataflow/undriven_bits` | VLX-DATAFLOW, 11.5.1 | 3 | bits that are read although only other bits of the signal have a driver; bits that nobody reads and bits with an initial value are not reported; W-UNDRIVEN |
 | DF-125 | `dataflow/value_too_large` | VLX-DATAFLOW, 12.7.1 | 3 | a value that doubles at every step stops growing at 65536 terms and is unknown over what it reads; W-UNFOLLOWED |
+| DF-126 | `dataflow/write_indexed_narrows` | VLX-DATAFLOW, 11.6.1, 11.5.1 | 3 | a value wider than the bits it is assigned to at a run-time index loses its upper bits before the bits are put together |
+| DF-127 | `dataflow/port_extends_sign` | VLX-DATAFLOW, 23.3.3, 11.6.1 | 3 | a port connection extends a narrower signed expression or output port with its sign, an unsigned one with zeros |
+| DF-128 | `dataflow/sensitivity_selects` | VLX-DATAFLOW, 9.4.2.1 | 3 | a list with the whole vector or every element covers a run-time index into it; bits of a signal that something else drives count, although the block assigns other bits; W-SENSITIVITY |
+| DF-129 | `dataflow/scan_resets` | VLX-DATAFLOW, 9.4.2.2 | 3 | resets that a scan test cannot control: made by a latch, a second one made by a register, and one that always holds behind an inverter; the inverse of 1 never does |
+| DF-130 | `dataflow/scan_shifted` | VLX-DATAFLOW, 11.4.10 | 3 | scan chains and synchronizers that move their bits with a shift operator |
+| DF-131 | `dataflow/crossing_enable` | VLX-DATAFLOW, 9.4.2 | 3 | an enable protects data only when registers of the receiving domain make it, not another domain or a top-level input |
+| DF-132 | `dataflow/crossing_reset_chain` | VLX-DATAFLOW, 9.4.2.2 | 3 | a reset ends synchronously only when the whole chain has that reset, also through a port and an inverter, and a second reset crosses like the first |
+| DF-133 | `dataflow/blocking_race_bits` | VLX-DATAFLOW, 10.4, 11.5.1 | 3 | blocks race for the bits that one assigns with = and another reads, not for the rest of the vector; W-RACE |
+| DF-134 | `dataflow/constants_select` | VLX-DATAFLOW, 11.4.6, 11.5.1, 12.5.1 | 3 | fixed inputs settle wildcard patterns and run-time indexes, and only the fixed bits of a driver lose their source |
+| DF-135 | `dataflow/undriven_through_port` | VLX-DATAFLOW, 23.3.3, 11.5.1 | 3 | bits without a driver that a module below reads, that wait as a clock and that address a memory; W-UNDRIVEN; bits that the module below does not read are not reported |
+| DF-136 | `dataflow/case_item_widths` | VLX-DATAFLOW, 12.5, 12.5.1 | 3 | case labels are compared at the width of the widest, with their sign when all are signed; patterns of one item that overlap are not W-CASE-COVERED |
+| DF-137 | `dataflow/casez_x_label` | VLX-DATAFLOW, 12.5.1 | 3 | an x in a label of a casez only matches an x, so the item is never taken; a casex ignores it |
+| DF-138 | `dataflow/async_reset_else` | VLX-DATAFLOW, 9.4.2 | 3 | an asynchronous reset tested for its inactive level, with the reset value in the else branch, also below a set |
 
 ### 8.6 Codegen
 
@@ -721,3 +734,4 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-75 | `codegen/rtlil_error_not_followed` | VLX-RTLIL, 9.4.2.3, 9.4.3, 10.6.2, 10.11, 28.8, 28.10, 29.6 | 3 | rtlil reports what the design does not follow: iff in a list of events, force, a wait in an always block, a pull on a driven net, tran, alias and a toggling primitive |
 | CG-76 | `codegen/rtlil_clock_iff` | VLX-RTLIL, 9.4.2.3 | 3 | rtlil of a clock with iff loads the register only when the condition holds; an event control inside the block is a clock |
 | CG-77 | `codegen/emit_udp_unnamed` | VLX-EMIT, 29.3, 29.8 | 3 | elaborated output keeps a primitive instance without a name, its strengths and its delays |
+| CG-78 | `codegen/rtlil_port_widths` | VLX-RTLIL, 23.3.3, 11.6.1 | 3 | rtlil extends an output port that is narrower than its net with its sign or zeros, and computes a connected expression at the width of the port |

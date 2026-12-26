@@ -1,0 +1,68 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an enable protects data only when registers of the receiving domain make it, not another domain or a top-level input"
+input_file: tests/fixtures/dataflow/crossing_enable.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ca
+  comb input
+  read by event control
+top.cb
+  comb input
+  read by event control
+top.cc
+  comb input
+  read by event control
+top.take
+  comb input
+  read by top.own, top.direct
+top.d
+  comb input
+  read by top.a
+top.own
+  register always_ff @14:3 <- ((top.b & top.take) ? top.a : hold)
+top.foreign
+  register always_ff @15:3 <- (top.c ? top.a : hold)
+top.direct
+  register always_ff @16:3 <- (top.take ? top.a : hold)
+top.a
+  register always_ff @11:3 <- top.d
+  read by top.own, top.foreign, top.direct
+top.b
+  register always_ff @12:3 <- ~top.b
+  read by top.own, top.b
+top.c
+  register always_ff @13:3 <- ~top.c
+  read by top.foreign, top.c
+-- registers --
+top.a: clock posedge top.ca, next top.d
+top.b: clock posedge top.cb, next ~top.b
+top.c: clock posedge top.cc, next ~top.c
+top.own: clock posedge top.cb, enable (top.b & top.take), next top.a
+top.foreign: clock posedge top.cb, enable top.c, next top.a
+top.direct: clock posedge top.cb, enable top.take, next top.a
+-- cones --
+fan-out of top.ca: top.a
+fan-out of top.cb: top.own, top.foreign, top.direct, top.b
+fan-out of top.cc: top.c
+fan-out of top.take: top.own, top.direct
+fan-out of top.d: top.a
+fan-in of top.own: top.take, top.a, top.b
+fan-in of top.foreign: top.a, top.c
+fan-in of top.direct: top.take, top.a
+-- crossings --
+data (top.ca) -> (top.cb), protection enable
+  from top.a
+  to top.own
+data (top.ca) -> (top.cb), protection none
+  from top.a
+  to top.foreign
+data (top.ca) -> (top.cb), protection none
+  from top.a
+  to top.direct
+data (top.cc) -> (top.cb), protection none
+  from top.c
+  to top.foreign

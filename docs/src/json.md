@@ -71,6 +71,7 @@ element and `unpacked` lists the unpacked dimension sizes, outermost first:
   "registers": [
     { "signal": "top.q", "clock": "top.clk", "edge": "posedge",
       "async_reset": { "when": "!top.rst_n", "value": "4'b0" },  // or sync_reset; both optional
+      "other_resets": [ { "when": "top.set", "value": "4'b1" } ],  // further asynchronous ones, if any
       "enables": ["top.en"], "next": "top.d" }
   ],
   "latches": [ { "signal": "top.q", "value": "(top.en ? top.d : hold)", "intended": true } ],

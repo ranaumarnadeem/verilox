@@ -1,0 +1,57 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "fixed inputs settle wildcard patterns and run-time indexes, and only the fixed bits of a driver lose their source"
+input_file: tests/fixtures/dataflow/constants_select.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.s
+  comb input
+top.i
+  comb input
+top.a
+  comb input
+  read by top.y, top.w, top.x, top.mem
+top.b
+  comb input
+  read by top.w
+top.clocks
+  comb input
+  read by top.picked
+top.y
+  comb always_comb @15:3 <- top.a
+top.z
+  comb assign @22:10 <- top.mem[2][0]
+top.w
+  comb assign @23:10 <- {top.b, top.a}[5]
+top.x
+  comb assign @25:10 <- {top.a[3:1], 1'b1}
+top.q
+  register always_ff @26:3 <- 1'b1
+top.mem
+  [3] comb always_comb @21:3 <- (top.a ^ 4'sb11)
+  [2] comb always_comb @21:3 <- (top.a ^ 4'sb10)
+  [1] comb always_comb @21:3 <- (top.a ^ 4'sb1)
+  [0] comb always_comb @21:3 <- (top.a ^ 4'sb0)
+  read by top.z
+top.picked
+  comb assign @24:10 <- top.clocks[2]
+  read by event control
+-- registers --
+top.q: clock posedge top.picked, next 1'b1
+-- constants --
+top.s = 3'b101
+top.i = 2'b10
+-- cones --
+fan-out of top.s: (none)
+fan-out of top.i: (none)
+fan-out of top.a: top.y, top.z, top.x
+fan-out of top.b: top.w
+fan-out of top.clocks: top.q
+fan-in of top.y: top.a
+fan-in of top.z: top.a
+fan-in of top.w: top.b
+fan-in of top.x: top.a
+fan-in of top.q: (none)

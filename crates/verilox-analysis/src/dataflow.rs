@@ -9,7 +9,7 @@ use verilox_span::internal::on_large_stack;
 use verilox_span::Span;
 
 use crate::clock::{Clock, Timing};
-use crate::cone::sources;
+use crate::cone::{affected, sources};
 use crate::exec::{self, slice, Outcome};
 use crate::index::{Lists, Numbers};
 use crate::lint::{Clocked, Lint};
@@ -133,12 +133,21 @@ pub struct Register {
     pub clock: Option<Clock>,
     /// Asynchronous reset: in the sensitivity list.
     pub async_reset: Option<Reset>,
+    /// Further asynchronous resets, such as a set: each applies when the
+    /// ones before it do not.
+    pub other_resets: Vec<Reset>,
     /// Synchronous reset.
     pub sync_reset: Option<Reset>,
     /// Conditions that must all hold for the register to load.
     pub enables: Vec<Node>,
     /// Value loaded when enabled.
     pub next: Node,
+}
+
+impl Register {
+    pub(crate) fn async_resets(&self) -> impl Iterator<Item = &Reset> {
+        self.async_reset.iter().chain(&self.other_resets)
+    }
 }
 
 /// An inferred latch.
@@ -452,7 +461,9 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
             found.lint.case_items(&p.body);
         }
         let listed: Vec<SignalBits> = found.events[first_event..].iter().map(|e| e.0).collect();
-        let assigned: Vec<SignalId> = out.values.iter().map(|v| v.0).collect();
+        let assigned = out.values.iter();
+        let assigned = assigned.map(|(s, seg)| SignalBits::new(*s, seg.lsb, seg.width));
+        let assigned: Vec<SignalBits> = assigned.collect();
         let written = out.mem_writes.iter().flat_map(|w| {
             let data = [&w.addr, &w.data];
             data.into_iter().chain(&w.conds)
@@ -461,8 +472,7 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
         let values = values.chain(written);
         let lint = &mut found.lint;
         if let Some(clock) = timing.clock.clone().filter(|_| edge) {
-            let assigned = assigned.clone();
-            clocked.push(Clocked::new(clock, &p.body, assigned, values.clone()));
+            clocked.push(Clocked::new(clock, &p.body, &assigned, values.clone()));
         }
         lint.sensitivity(design, p, &listed, &assigned, values);
         for (sig, seg) in out.values {
@@ -622,7 +632,7 @@ fn build(design: &Design) -> Dataflow {
     infer_registers(&mut df, &found.timing);
     infer_memories(&mut df, found.mem_writes);
     check(design, &mut df, &order, &found.task_reads);
-    let changes = |s: SignalId| df.drivers_of(s).any(|d| d.kind != DriverKind::Initial);
+    let changes = |b: SignalBits| df.drivers_in(b.signal, b.lsb, b.end()).next().is_some();
     let lint: Vec<Diagnostic> = found.lint.finish(design, changes).collect();
     df.diagnostics.extend(lint);
     df.diagnostics.extend(found.loops.into_iter().map(|span| {
@@ -693,10 +703,7 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                 signal: child_sig,
                 lsb: 0,
                 width: total_width(design, child_sig),
-                value: match inst.parent {
-                    Some(parent) => exec::value(design, parent, expr),
-                    None => exec::pure(expr),
-                },
+                value: exec::port_value(design, inst.parent, expr, total_width(design, child_sig)),
                 origin: Origin::PortIn {
                     instance: id,
                     port: c.port.clone(),
@@ -709,20 +716,13 @@ fn port_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                 targets(expr, &mut parts);
                 let total: u32 = parts.iter().map(|p| p.2).fold(0, u32::saturating_add);
                 let child_w = total_width(design, child_sig);
+                let signed = inst.signals.get(index).is_some_and(|s| s.ty.signed);
+                let port = exec::signal_value(child_sig, child_w, total, signed);
                 let mut top = total;
                 for (sig, lsb, width) in parts {
                     let lo = top.saturating_sub(width);
                     top = lo;
-                    let value = slice(
-                        Node::Signal {
-                            signal: child_sig,
-                            lsb: 0,
-                            width: child_w,
-                        },
-                        lo,
-                        width,
-                        total.max(child_w),
-                    );
+                    let value = slice(port.clone(), lo, width, total.max(child_w));
                     df.drivers.push(Driver {
                         signal: sig,
                         lsb,
@@ -824,22 +824,27 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
             continue;
         };
         let mut node = &d.value;
-        let mut async_reset = None;
-        if let Node::Mux {
+        let mut async_resets = Vec::new();
+        while let Node::Mux {
             cond,
             then_value: then,
             else_value: els,
             ..
         } = node
         {
-            if timing.is_control(cond) && is_const(then) {
-                async_reset = Some(Reset {
-                    when: (**cond).clone(),
-                    value: (**then).clone(),
-                });
-                node = els;
-            }
+            let (when, value, rest) = match (is_const(then), is_const(els)) {
+                _ if !timing.is_control(cond) => break,
+                (true, _) => ((**cond).clone(), then, els),
+                (_, true) => (Node::logic("!", vec![(**cond).clone()]), els, then),
+                _ => break,
+            };
+            async_resets.push(Reset {
+                when,
+                value: (**value).clone(),
+            });
+            node = rest;
         }
+        let mut async_resets = async_resets.into_iter();
         let mut sync_reset = None;
         if let Node::Mux {
             cond,
@@ -883,7 +888,8 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
         df.registers.push(Register {
             driver: i,
             clock: timing.clock.clone(),
-            async_reset,
+            async_reset: async_resets.next(),
+            other_resets: async_resets.collect(),
             sync_reset,
             enables,
             next: node.clone(),
@@ -1098,28 +1104,59 @@ fn check(
     df.diagnostics = diags;
 }
 
-/// The bits of a signal that some process reads although only others have a
-/// driver.
+/// The bits of a signal that are read although only others have a driver.
 fn undriven_part(df: &Dataflow, sig: SignalId) -> Ranges {
-    let mut out = Ranges::default();
+    let width = df.numbers.width(sig);
     let mut driven = Ranges::default();
     for d in df.drivers_of(sig) {
+        if d.lsb == 0 && d.width >= width {
+            return Ranges::default();
+        }
         driven.add(d.lsb, d.lsb.saturating_add(d.width));
     }
-    let open: Vec<(u32, u32)> = driven.missing(0, df.numbers.width(sig));
-    if driven.is_empty() || open.is_empty() {
-        return out;
+    if driven.is_empty() {
+        return driven;
     }
-    let readers = df.readers_of(sig);
-    for d in readers.filter(|d| matches!(d.origin, Origin::Process { .. })) {
-        sources(&d.value, (0, d.width), &mut |s, low, end| {
-            for (a, b) in open.iter().filter(|_| s == sig) {
-                let (low, end) = (low.max(*a), end.min(*b));
-                if low < end {
-                    out.add(low, end);
+    let mut open = Ranges::default();
+    for (low, end) in driven.missing(0, width) {
+        open.add(low, end);
+    }
+    match open.is_empty() {
+        true => open,
+        false => used(df, sig, &open, 0, &mut 0),
+    }
+}
+
+/// Which of `bits` more than a port reads, in the modules behind ports too.
+/// Ways that join again are followed separately, `ports` counts them.
+fn used(df: &Dataflow, sig: SignalId, bits: &Ranges, depth: usize, ports: &mut usize) -> Ranges {
+    const DEPTH: usize = 64;
+    const PORTS: usize = 1 << 16;
+    let mut out = Ranges::default();
+    for e in df.events.get(&sig).into_iter().flatten() {
+        bits.within(e.low, e.end).for_each(|(a, b)| out.add(a, b));
+    }
+    for d in df.readers_of(sig) {
+        let port = matches!(d.origin, Origin::PortIn { .. } | Origin::PortOut { .. });
+        let read: Vec<(u32, u32)> = match port && depth < DEPTH && *ports < PORTS {
+            true => {
+                *ports += 1;
+                let mut to = Ranges::default();
+                for (a, b) in affected(&d.value, sig, bits).within(0, d.width) {
+                    to.add(d.lsb.saturating_add(a), d.lsb.saturating_add(b));
                 }
+                let used = used(df, d.signal, &to, depth + 1, ports);
+                used.iter().map(|(a, b)| (a - d.lsb, b - d.lsb)).collect()
             }
-        });
+            false => vec![(0, d.width.max(1))],
+        };
+        for range in read {
+            sources(&d.value, range, &mut |s, low, end| {
+                if s == sig {
+                    bits.within(low, end).for_each(|(a, b)| out.add(a, b));
+                }
+            });
+        }
     }
     out
 }

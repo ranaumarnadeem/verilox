@@ -1,0 +1,61 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "rtlil extends an output port that is narrower than its net with its sign or zeros, and computes a connected expression at the width of the port"
+input_file: tests/fixtures/codegen/rtlil_port_widths.sv
+---
+== diagnostics ==
+W-PORT-WIDTH 14:24 port 's' of 'u_out' is 4 bits wide but is connected to 8 bits
+W-PORT-WIDTH 14:31 port 'u' of 'u_out' is 4 bits wide but is connected to 8 bits
+W-PORT-WIDTH 15:32 port 'u' of 'u_split' is 4 bits wide but is connected to 6 bits
+W-PORT-WIDTH 16:14 port 'a' of 'u_in' is 8 bits wide but is connected to 4 bits
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 4 input 1 signed \b
+  wire width 4 input 2 \c
+  wire width 8 output 3 \x
+  wire width 8 output 4 \y
+  wire width 8 output 5 \sum
+  wire width 3 output 6 \high
+  wire width 3 output 7 \low
+  wire width 8 $add$1_Y
+  cell \narrow \u_out
+    connect \a \c
+    connect \s \x [3:0]
+    connect \u \y [3:0]
+  end
+  cell \narrow \u_split
+    connect \a \c
+    connect \u { \high [0] \low }
+  end
+  cell $add $add$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 8
+    parameter \B_WIDTH 8
+    parameter \Y_WIDTH 8
+    connect \A { 4'0000 \b }
+    connect \B { 4'0000 \c }
+    connect \Y $add$1_Y
+  end
+  cell \wide \u_in
+    connect \a $add$1_Y
+    connect \y \sum
+  end
+  connect \x [7:4] { \x [3] \x [3] \x [3] \x [3] }
+  connect \y [7:4] 4'0000
+  connect \high [2:1] 2'00
+end
+module \wide
+  wire width 8 input 1 \a
+  wire width 8 output 2 \y
+  connect \y \a
+end
+module \narrow
+  wire width 4 input 1 \a
+  wire width 4 output 2 signed \s
+  wire width 4 output 3 \u
+  connect \s \a
+  connect \u \a
+end

@@ -1,0 +1,100 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a reset ends synchronously only when the whole chain has that reset, also through a port and an inverter, and a second reset crosses like the first"
+input_file: tests/fixtures/dataflow/crossing_reset_chain.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.ca
+  comb input
+  read by event control
+top.cb
+  comb input
+  read by top.u_first.clk, top.u_q.clk, top.u_one.clk, event control
+top.por
+  comb input
+  read by top.s, top.u_first.rst, event control
+top.d
+  comb input
+  read by top.s, top.a
+top.q
+  comb connection @14:44 <- top.u_q.q
+top.r
+  register always_ff @16:3 <- (!top.a_n ? 1'b0 : top.one)
+top.s
+  register always_ff @17:3 <- (top.por ? 1'b0 : (top.a ? 1'b1 : top.d))
+top.a
+  register always_ff @12:3 <- top.d
+  read by top.s, top.a_n, top.u_q.rst, top.u_one.rst, event control
+top.first
+  comb connection @13:49 <- top.u_first.q
+  read by top.u_q.d
+top.one
+  comb connection @15:45 <- top.u_one.q
+  read by top.r
+top.a_n
+  comb assign @11:8 <- ~top.a
+  read by top.r, event control
+top.u_first.clk
+  comb connection @13:18 <- top.cb
+  read by event control
+top.u_first.rst
+  comb connection @13:28 <- top.por
+  read by top.u_first.q, event control
+top.u_first.d
+  comb connection @13:39 <- 1'b1
+  read by top.u_first.q
+top.u_first.q
+  register always_ff @7:3 <- (top.u_first.rst ? 1'b0 : top.u_first.d)
+  read by top.first
+top.u_one.clk
+  comb connection @15:16 <- top.cb
+  read by event control
+top.u_one.rst
+  comb connection @15:26 <- top.a
+  read by top.u_one.q, event control
+top.u_one.d
+  comb connection @15:35 <- 1'b1
+  read by top.u_one.q
+top.u_one.q
+  register always_ff @7:3 <- (top.u_one.rst ? 1'b0 : top.u_one.d)
+  read by top.one
+top.u_q.clk
+  comb connection @14:14 <- top.cb
+  read by event control
+top.u_q.rst
+  comb connection @14:24 <- top.a
+  read by top.u_q.q, event control
+top.u_q.d
+  comb connection @14:33 <- top.first
+  read by top.u_q.q
+top.u_q.q
+  register always_ff @7:3 <- (top.u_q.rst ? 1'b0 : top.u_q.d)
+  read by top.q
+-- registers --
+top.a: clock posedge top.ca, next top.d
+top.r: clock posedge top.cb, async reset when !top.a_n to 1'b0, next top.one
+top.s: clock posedge top.cb, async reset when top.por to 1'b0, async reset when top.a to 1'b1, next top.d
+top.u_first.q: clock posedge top.u_first.clk, async reset when top.u_first.rst to 1'b0, next top.u_first.d
+top.u_one.q: clock posedge top.u_one.clk, async reset when top.u_one.rst to 1'b0, next top.u_one.d
+top.u_q.q: clock posedge top.u_q.clk, async reset when top.u_q.rst to 1'b0, next top.u_q.d
+-- constants --
+top.u_first.d = 1'b1
+top.u_one.d = 1'b1
+-- cones --
+fan-out of top.ca: top.a
+fan-out of top.cb: top.r, top.s, top.u_first.q, top.u_q.q, top.u_one.q
+fan-out of top.por: top.s, top.u_first.q
+fan-out of top.d: top.s, top.a
+fan-in of top.q: top.u_q.q
+fan-in of top.r: top.a, top.u_one.q
+fan-in of top.s: top.por, top.d, top.a
+-- crossings --
+reset (top.ca) -> (top.cb), protection none
+  from top.a
+  to top.s, top.u_q.q
+reset (top.ca) -> (top.cb), protection synchronizer
+  from top.a
+  to top.r, top.u_one.q

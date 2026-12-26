@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an asynchronous reset tested for its inactive level, with the reset value in the else branch, also below a set"
+input_file: tests/fixtures/dataflow/async_reset_else.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.rst_n
+  comb input
+  read by top.q, top.p, event control
+top.set
+  comb input
+  read by top.p, event control
+top.d
+  comb input
+  read by top.q, top.p
+top.q
+  register always_ff @9:3 <- (top.rst_n ? top.d : 1'b0)
+top.p
+  register always_ff @12:3 <- (top.set ? 1'b1 : (top.rst_n ? top.d : 1'b0))
+-- registers --
+top.q: clock posedge top.clk, async reset when !top.rst_n to 1'b0, next top.d
+top.p: clock posedge top.clk, async reset when top.set to 1'b1, async reset when !top.rst_n to 1'b0, next top.d
+-- cones --
+fan-out of top.clk: top.q, top.p
+fan-out of top.rst_n: top.q, top.p
+fan-out of top.set: top.p
+fan-out of top.d: top.q, top.p
+fan-in of top.q: top.rst_n, top.d
+fan-in of top.p: top.rst_n, top.set, top.d

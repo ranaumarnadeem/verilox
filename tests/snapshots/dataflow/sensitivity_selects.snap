@@ -1,0 +1,45 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a list with the whole vector or every element covers a run-time index into it; bits of a signal that something else drives count, although the block assigns other bits, W-SENSITIVITY"
+input_file: tests/fixtures/dataflow/sensitivity_selects.sv
+---
+== diagnostics ==
+W-SENSITIVITY 17:3 sensitivity list lacks 't[7]'
+W-SENSITIVITY 21:3 sensitivity list lacks 'v'
+== output ==
+-- signals --
+top.v
+  comb input
+  read by top.x, top.z, top.mem, event control
+top.i
+  comb input
+  read by top.x, top.y, top.z, event control
+top.a
+  comb input
+  read by top.t, event control
+top.b
+  comb input
+  read by top.t
+top.x
+  comb always @14:3 <- top.v[top.i]
+top.y
+  comb always @15:3 <- top.mem[top.i[0]][0]
+top.z
+  comb always @21:3 <- top.v[top.i]
+top.mem
+  [1] comb always_comb @13:3 <- top.v
+  [0] comb always_comb @13:3 <- top.v
+  read by top.y, event control
+top.t
+  [7:4] comb assign @16:10 <- {4{top.b}}
+  [0] comb always @17:3 <- top.a
+  [3:1] comb always @17:3 <- {3{top.t[7]}}
+  read by top.t
+-- cones --
+fan-out of top.v: top.x, top.y, top.z
+fan-out of top.i: top.x, top.y, top.z
+fan-out of top.a: (none)
+fan-out of top.b: (none)
+fan-in of top.x: top.v, top.i
+fan-in of top.y: top.v, top.i
+fan-in of top.z: top.v, top.i

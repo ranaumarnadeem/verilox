@@ -6,18 +6,22 @@ use verilox_elab::ir::Edge;
 use verilox_elab::SignalId;
 
 use crate::clock::Clock;
-use crate::dataflow::{Dataflow, DriverKind, Register, Reset};
-use crate::index::Lists;
+use crate::dataflow::{Dataflow, Driver, DriverKind, Register, Reset};
+use crate::exec::slice;
+use crate::index::{Lists, Numbers};
 use crate::node::{is_replication, Node};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
 
 /// The bits that have a fixed value; the others are x.
-struct Known {
+struct Known<'a> {
     values: HashMap<SignalId, LogicVec>,
     /// Whether the values are those of a latch, which has every value that
     /// it only ever loads once it has been open.
     latch: bool,
+    sizes: &'a Numbers,
+    /// The bits that were given.
+    fixed: BTreeMap<SignalId, Ranges>,
 }
 
 fn is_01(b: Bit) -> bool {
@@ -80,6 +84,8 @@ fn apply(op: &str, args: &[LogicVec], width: u32, signed: bool) -> Option<LogicV
                 // x that is compared for has no answer.
                 "==" | "===" if b.is_known() || a.is_known() => compare(LogicVec::logic_eq),
                 "!=" | "!==" if b.is_known() || a.is_known() => compare(LogicVec::logic_ne),
+                "==?" => compare(LogicVec::wildcard_eq),
+                "!=?" => compare(LogicVec::wildcard_ne),
                 "&&" => a.logical_and(b),
                 "||" => a.logical_or(b),
                 "<<" | "<<<" => to(a, width).shl(b),
@@ -107,7 +113,38 @@ fn widened(n: Node, width: Option<u32>) -> Node {
     }
 }
 
-impl Known {
+impl Known<'_> {
+    /// The value of a driver from which it does not get the bits that were
+    /// given.
+    fn override_bits(&self, value: Node, d: &Driver) -> Node {
+        let end = d.lsb.saturating_add(d.width);
+        let fixed = self.fixed.get(&d.signal);
+        let given: Vec<(u32, u32)> = fixed.iter().flat_map(|r| r.within(d.lsb, end)).collect();
+        let Some(all) = self.values.get(&d.signal).filter(|_| !given.is_empty()) else {
+            return value;
+        };
+        let total = value.width().unwrap_or(d.width).max(d.width);
+        let mut args = Vec::new();
+        let mut top = end;
+        let rest = |low: u32, top: u32| slice(value.clone(), low - d.lsb, top - low, total);
+        for (low, end) in given.into_iter().rev() {
+            if end < top {
+                args.push(rest(end, top));
+            }
+            args.push(Node::Const(all.part_select(Some(low.into()), end - low)));
+            top = low;
+        }
+        if d.lsb < top {
+            args.push(rest(d.lsb, top));
+        }
+        Node::Op {
+            op: "{}".into(),
+            args,
+            width: d.width,
+            signed: false,
+        }
+    }
+
     fn signal(&self, signal: SignalId, lsb: u32, width: u32) -> Option<LogicVec> {
         let all = self.values.get(&signal)?;
         known_part(all.part_select(Some(i64::from(lsb)), width))
@@ -155,6 +192,28 @@ impl Known {
             Node::Slice { base, lsb, width } => {
                 let base = self.value(base)?.resize(lsb.saturating_add(*width));
                 known_part(base.part_select(Some(i64::from(*lsb)), *width))
+            }
+            Node::Dynamic {
+                signal,
+                index,
+                width,
+                stride,
+                bias,
+            } => {
+                let at = position(self.value(index), *stride, *bias)?;
+                self.signal(*signal, u32::try_from(at).ok()?, *width)
+            }
+            Node::Select {
+                base,
+                index,
+                width,
+                stride,
+                bias,
+            } => {
+                let at = position(self.value(index), *stride, *bias)?;
+                let end = u32::try_from(at.checked_add(i64::from(*width))?).ok()?;
+                let base = base.width().filter(|w| end <= *w).and(self.value(base))?;
+                known_part(base.resize(end).part_select(Some(at), *width))
             }
             Node::Op {
                 op,
@@ -211,19 +270,47 @@ impl Known {
                 signal,
                 index,
                 width,
+                stride,
+                bias,
             } => {
+                let (index, value) = self.reduce(index);
+                let size = self.sizes.width(*signal);
+                if let Some(lsb) = inside(position(value, *stride, *bias), *width, size) {
+                    return self.reduce_parts(&Node::Signal {
+                        signal: *signal,
+                        lsb,
+                        width: *width,
+                    });
+                }
                 let node = Node::Dynamic {
                     signal: *signal,
-                    index: boxed(self.reduce(index).0),
+                    index: boxed(index),
                     width: *width,
+                    stride: *stride,
+                    bias: *bias,
                 };
                 (node, None)
             }
-            Node::Select { base, index, width } => {
+            Node::Select {
+                base,
+                index,
+                width,
+                stride,
+                bias,
+            } => {
+                let (index, value) = self.reduce(index);
+                let size = base.width().unwrap_or(0);
+                if let Some(lsb) = inside(position(value, *stride, *bias), *width, size) {
+                    let (base, v) = self.reduce(base);
+                    let v = v.map(|v| v.resize(size).part_select(Some(lsb.into()), *width));
+                    return (slice(base, lsb, *width, size), v.and_then(known_part));
+                }
                 let node = Node::Select {
                     base: boxed(self.reduce(base).0),
-                    index: boxed(self.reduce(index).0),
+                    index: boxed(index),
                     width: *width,
+                    stride: *stride,
+                    bias: *bias,
                 };
                 (node, None)
             }
@@ -304,7 +391,7 @@ impl Known {
 
     fn touches_register(&self, r: &Register) -> bool {
         let clock = r.clock.iter().map(|c| &c.value);
-        let resets = r.async_reset.iter().chain(&r.sync_reset).map(|r| &r.when);
+        let resets = r.async_resets().chain(&r.sync_reset).map(|r| &r.when);
         let mut read = clock.chain(resets).chain(&r.enables).chain([&r.next]);
         read.any(|n| self.touches(n))
     }
@@ -337,13 +424,16 @@ impl Known {
     }
 
     fn reset(&self, reset: &mut Option<Reset>) {
-        if let Some(r) = reset {
-            let (when, truth) = self.condition(&r.when);
-            r.when = when;
-            if truth == Some(false) {
-                *reset = None;
-            }
+        if reset.as_mut().is_some_and(|r| !self.applies(r)) {
+            *reset = None;
         }
+    }
+
+    /// Whether a reset can still apply.
+    fn applies(&self, r: &mut Reset) -> bool {
+        let (when, truth) = self.condition(&r.when);
+        r.when = when;
+        truth != Some(false)
     }
 
     /// Conditions without the ones that always hold, or `None` when they
@@ -361,6 +451,18 @@ impl Known {
     }
 }
 
+/// The lowest bit that a run-time index selects, when all of it is known.
+fn position(index: Option<LogicVec>, stride: i64, bias: i64) -> Option<i64> {
+    let index = index.filter(LogicVec::is_known)?.to_i64()?;
+    index.checked_mul(stride)?.checked_add(bias)
+}
+
+/// `at` when all of the `width` bits from there are in a value of `size`.
+fn inside(at: Option<i64>, width: u32, size: u32) -> Option<u32> {
+    let at = u32::try_from(at?).ok()?;
+    (at.checked_add(width)? <= size).then_some(at)
+}
+
 /// [`apply`] on operands of which `values` is known.
 fn operate(
     op: &str,
@@ -371,6 +473,12 @@ fn operate(
 ) -> Option<LogicVec> {
     if values.iter().all(Option::is_none) {
         return None;
+    }
+    // LRM 11.4.6: an x in the right operand matches anything, one that
+    // stands for a bit that is not known does not.
+    let known = |v: &Option<LogicVec>| v.as_ref().is_some_and(LogicVec::is_known);
+    if matches!(op, "==?" | "!=?") && !matches!(args.get(1), Some(Node::Const(_))) {
+        values.get(1).filter(|v| known(v))?;
     }
     let own = |(a, v): (&Node, Option<LogicVec>)| {
         let width = a.width()?;
@@ -412,15 +520,16 @@ fn pieces(signal: SignalId, lsb: u32, v: &LogicVec) -> Node {
 }
 
 /// Follows constants through the design from `given` on.
-fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
+fn propagate<'a>(df: &'a Dataflow, given: &[(SignalBits, LogicVec)]) -> Known<'a> {
     let mut known = Known {
         values: HashMap::new(),
         latch: false,
+        fixed: BTreeMap::new(),
+        sizes: &df.numbers,
     };
-    let mut fixed: BTreeMap<SignalId, Ranges> = BTreeMap::new();
     for (bits, value) in given {
         let (low, end) = df.inside(*bits);
-        fixed.entry(bits.signal).or_default().add(low, end);
+        known.fixed.entry(bits.signal).or_default().add(low, end);
         learn(df, &mut known, bits.signal, low, &value.resize(end - low));
     }
     // First in, first out: a value that reads many bits is not looked at
@@ -442,7 +551,7 @@ fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
         if !alone {
             continue;
         }
-        if let Some(fixed) = fixed.get(&d.signal) {
+        if let Some(fixed) = known.fixed.get(&d.signal) {
             for (a, b) in fixed.within(d.lsb, end) {
                 (a..b).for_each(|bit| value.set(bit - d.lsb, Bit::X));
             }
@@ -507,8 +616,13 @@ impl Dataflow {
                         _ => DriverKind::Comb,
                     };
                 }
-                None if known.touches(&d.value) => d.value = known.reduce(&d.value).0,
-                None => {}
+                None => {
+                    if known.touches(&d.value) {
+                        d.value = known.reduce(&d.value).0;
+                    }
+                    let value = std::mem::replace(&mut d.value, Node::Hold);
+                    d.value = known.override_bits(value, d);
+                }
             }
             if d.kind == DriverKind::Latch && !d.value.holds() {
                 d.kind = DriverKind::Comb;
@@ -520,11 +634,16 @@ impl Dataflow {
         df.latches.retain(|l| is(l.driver, DriverKind::Latch));
         df.registers.retain(|r| is(r.driver, DriverKind::Register));
         for r in &mut df.registers {
+            if let Some(d) = self.drivers.get(r.driver) {
+                let next = std::mem::replace(&mut r.next, Node::Hold);
+                r.next = known.override_bits(next, d);
+            }
             if !known.touches_register(r) {
                 continue;
             }
             r.clock = r.clock.as_ref().map(|c| known.clock(c));
             known.reset(&mut r.async_reset);
+            r.other_resets.retain_mut(|r| known.applies(r));
             known.reset(&mut r.sync_reset);
             let never = || vec![Node::Const(LogicVec::zeros(1))];
             r.enables = known.enables(&r.enables).unwrap_or_else(never);

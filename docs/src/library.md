@@ -32,10 +32,10 @@ lists and environment variables. Other options in it are ignored.
 `Compiled` holds the source database (for rendering diagnostics), the
 elaborated `Design` and every diagnostic, and can be sent to other threads.
 Its method `library` returns the definitions with their syntax trees, which
-stay on the thread that asked for them. Index a `Design` with an `InstanceId` for an instance, or
-walk them all with `Design::instances`; a `SignalId` names an instance and
-the index of one of its signals. Both IDs are valid only for the design
-that produced them.
+stay on the thread that asked for them. Index a `Design` with an `InstanceId`
+for an instance, or walk them all with `Design::instances`; a `SignalId` names
+an instance and the index of one of its signals. Both IDs are valid only for
+the design that produced them.
 
 `Sources::expand` is on by default: the `Design` has every instance, and
 equal ones share their lists. With it off, each module is elaborated once

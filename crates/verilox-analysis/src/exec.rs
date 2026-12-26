@@ -45,11 +45,15 @@ enum Kind {
         sig: SignalId,
         index: V,
         width: u32,
+        stride: i64,
+        bias: i64,
     },
     Select {
         base: V,
         index: V,
         width: u32,
+        stride: i64,
+        bias: i64,
     },
     Op {
         op: String,
@@ -116,15 +120,31 @@ fn to_node(v: &V) -> Node {
             lsb: *lsb,
             width: *width,
         },
-        Kind::Dynamic { sig, index, width } => Node::Dynamic {
+        Kind::Dynamic {
+            sig,
+            index,
+            width,
+            stride,
+            bias,
+        } => Node::Dynamic {
             signal: *sig,
             index: Box::new(to_node(index)),
             width: *width,
+            stride: *stride,
+            bias: *bias,
         },
-        Kind::Select { base, index, width } => Node::Select {
+        Kind::Select {
+            base,
+            index,
+            width,
+            stride,
+            bias,
+        } => Node::Select {
             base: Box::new(to_node(base)),
             index: Box::new(to_node(index)),
             width: *width,
+            stride: *stride,
+            bias: *bias,
         },
         Kind::Op {
             op,
@@ -475,6 +495,27 @@ pub(crate) fn value(design: &Design, instance: InstanceId, e: &ir::Expr) -> Node
         ..Exec::default()
     };
     to_node(&ex.eval(e))
+}
+
+/// Value that an input port of `width` bits gets from an expression of
+/// `parent`, as if assigned (LRM 23.3.3).
+pub(crate) fn port_value(
+    design: &Design,
+    parent: Option<InstanceId>,
+    e: &ir::Expr,
+    width: u32,
+) -> Node {
+    let mut ex = Exec {
+        design: parent.map(|p| (design, p)),
+        ..Exec::default()
+    };
+    to_node(&ex.assigned(e, width))
+}
+
+/// A signal of `width` bits assigned to `to` bits.
+pub(crate) fn signal_value(sig: SignalId, width: u32, to: u32, signed: bool) -> Node {
+    let v = val(Kind::Signal { sig, lsb: 0, width });
+    to_node(&extend(v, width, to, signed))
 }
 
 /// Calls `f` on every expression in `s`.
@@ -1386,7 +1427,7 @@ impl Exec<'_> {
     /// Writes `width` bits at a place behind run-time indexes. In a clocked
     /// process that is a write to a memory; elsewhere the variable's value
     /// changes at every position the index can take.
-    fn write_place(&mut self, p: Place, width: u32, v: V, blocking: bool) {
+    fn write_place(&mut self, p: Place, width: u32, v: V, src: u32, blocking: bool) {
         let Place {
             ref key,
             total,
@@ -1415,6 +1456,7 @@ impl Exec<'_> {
             });
             return;
         }
+        let v = cut(v, 0, width, src);
         let write_to = |me: &mut Self, at: u32, w: u32, v: V| {
             let state = if blocking { &mut me.blk } else { &mut me.nba };
             write(state, key.clone(), at, w, v);
@@ -1486,7 +1528,13 @@ impl Exec<'_> {
     }
 
     fn select(&mut self, e: &ir::Expr) -> V {
-        let (index, base) = match &e.kind {
+        let (stride, bias) = match &e.kind {
+            ExprKind::Dynamic { stride, bias, .. } | ExprKind::Select { stride, bias, .. } => {
+                (*stride, *bias)
+            }
+            _ => (0, 0),
+        };
+        let (index, base, from) = match &e.kind {
             ExprKind::Dynamic { signal, index, .. } => {
                 self.reads.insert(*signal);
                 if !self.blk.contains_key(&Key::Sig(*signal)) {
@@ -1496,26 +1544,16 @@ impl Exec<'_> {
                             sig: *signal,
                             index,
                             width: e.width,
+                            stride,
+                            bias,
                         });
                     }
                 }
                 let total = self.total(*signal);
-                (index, self.read(&Key::Sig(*signal), 0, total))
+                (index, self.read(&Key::Sig(*signal), 0, total), total)
             }
-            ExprKind::Select { base, index, .. } => (index, self.eval(base)),
+            ExprKind::Select { base, index, .. } => (index, self.eval(base), base.width),
             _ => return val(Kind::Unknown(Vec::new())),
-        };
-        let (from, stride, bias) = match &e.kind {
-            ExprKind::Dynamic {
-                signal,
-                stride,
-                bias,
-                ..
-            } => (self.total(*signal), *stride, *bias),
-            ExprKind::Select {
-                base, stride, bias, ..
-            } => (base.width, *stride, *bias),
-            _ => (0, 0, 0),
         };
         let index = self.eval(index);
         if let Kind::Const(c) = &index.kind {
@@ -1528,6 +1566,8 @@ impl Exec<'_> {
             base,
             index,
             width: e.width,
+            stride,
+            bias,
         })
     }
 
@@ -1701,10 +1741,15 @@ impl Exec<'_> {
         pieces(self.blk.get(key), lsb, width, &orig)
     }
 
+    /// The value of `e` where it is assigned to `width` bits.
+    fn assigned(&mut self, e: &ir::Expr, width: u32) -> V {
+        let v = self.eval_in(e, width, e.signed);
+        extend_leaf(v, e, width, e.signed)
+    }
+
     fn assign(&mut self, lhs: &[ir::Expr], rhs: &ir::Expr, blocking: bool) {
         let total: u32 = lhs.iter().map(|t| t.width).fold(0, u32::saturating_add);
-        let v = self.eval_in(rhs, total, rhs.signed);
-        let v = extend_leaf(v, rhs, total, rhs.signed);
+        let v = self.assigned(rhs, total);
         let mut top = total;
         for t in lhs {
             let w = t.width;
@@ -1730,7 +1775,7 @@ impl Exec<'_> {
                 }
                 ExprKind::Dynamic { .. } | ExprKind::Select { .. } | ExprKind::Slice { .. } => {
                     if let Some(p) = self.place(t) {
-                        self.write_place(p, w, part, blocking);
+                        self.write_place(p, w, part, src, blocking);
                     }
                 }
                 ExprKind::Const(_) => {}
@@ -1781,7 +1826,7 @@ impl Exec<'_> {
         sel: &V,
         items: &[CaseItem],
         default: Option<&Stmt>,
-        eq: &str,
+        kind: CaseKind,
         parallel: bool,
         complete: bool,
     ) {
@@ -1795,11 +1840,16 @@ impl Exec<'_> {
             return self.stmt(&first.body);
         }
         let labels: Vec<V> = first.labels.iter().map(|l| self.eval(l)).collect();
-        let mut conds = labels
-            .into_iter()
-            .map(|l| fold(logic(eq, vec![Rc::clone(sel), l])));
+        let mut conds = labels.into_iter().map(|l| match (kind, &l.kind) {
+            // LRM 12.5.1: an x in a label of a casez only matches an x.
+            (CaseKind::Casez, Kind::Const(v)) if (0..v.width()).any(|i| v.get(i) == Bit::X) => {
+                val(Kind::Const(LogicVec::zeros(1)))
+            }
+            (CaseKind::Case, _) => fold(logic("==", vec![Rc::clone(sel), l])),
+            _ => fold(logic("==?", vec![Rc::clone(sel), l])),
+        });
         let Some(c0) = conds.next() else {
-            self.case_chain(sel, rest, default, eq, parallel, complete);
+            self.case_chain(sel, rest, default, kind, parallel, complete);
             return;
         };
         let cond = fold(conds.fold(c0, |acc, c| logic("||", vec![acc, c])));
@@ -1807,7 +1857,7 @@ impl Exec<'_> {
         self.fork(
             cond,
             &|ex: &mut Exec| ex.stmt(&body),
-            &|ex: &mut Exec| ex.case_chain(sel, rest, default, eq, parallel, complete),
+            &|ex: &mut Exec| ex.case_chain(sel, rest, default, kind, parallel, complete),
             parallel,
             false,
         );
@@ -1902,12 +1952,8 @@ impl Exec<'_> {
                 let s = self.eval(sel);
                 let labels: Vec<&ir::Expr> = items.iter().flat_map(|i| &i.labels).collect();
                 let complete = *full || (*kind == CaseKind::Case && covers_all(&labels, sel.width));
-                let eq = match kind {
-                    CaseKind::Case => "==",
-                    _ => "==?",
-                };
                 let parallel = matches!(qualifier, Qualifier::Unique | Qualifier::Unique0);
-                self.case_chain(&s, items, default.as_deref(), eq, parallel, complete);
+                self.case_chain(&s, items, default.as_deref(), *kind, parallel, complete);
             }
             Stmt::Block(v) => {
                 for x in v {

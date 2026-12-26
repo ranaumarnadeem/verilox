@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: scan chains and synchronizers that move their bits with a shift operator
+input_file: tests/fixtures/dataflow/scan_shifted.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.other
+  comb input
+  read by event control
+top.se
+  comb input
+top.si
+  comb input
+  read by top.up, top.a
+top.d
+  comb input
+top.so
+  comb assign @19:10 <- top.down[0]
+top.y
+  comb assign @22:10 <- top.sync[1]
+top.up
+  register always_ff @15:3 <- ((top.up << 32'd1) | {3'b0, top.si})
+  read by top.up, top.down
+top.down
+  register always_ff @17:3 <- ((top.down >> 32'd1) | {top.up[3], 3'b0})
+  read by top.so, top.down
+top.sync
+  register always_ff @21:3 <- ((top.sync << 1) | top.a)
+  read by top.y, top.sync
+top.a
+  register always_ff @20:3 <- top.si
+  read by top.sync
+-- registers --
+top.up: clock posedge top.clk, next ((top.up << 32'd1) | {3'b0, top.si})
+top.down: clock posedge top.clk, next ((top.down >> 32'd1) | {top.up[3], 3'b0})
+top.a: clock posedge top.other, next top.si
+top.sync: clock posedge top.clk, next ((top.sync << 1) | top.a)
+-- constants --
+top.se = 1'b1
+-- cones --
+fan-out of top.clk: top.up, top.down, top.sync
+fan-out of top.other: top.a
+fan-out of top.se: (none)
+fan-out of top.si: top.up, top.a
+fan-out of top.d: (none)
+fan-in of top.so: top.down
+fan-in of top.y: top.sync
+-- crossings --
+data (top.other) -> (top.clk), protection synchronizer
+  from top.a
+  to top.sync[0]
+-- scan --
+chain from top.si (input): top.up[0], top.up[1], top.up[2], top.up[3], top.down[3], top.down[2], top.down[1], top.down[0]

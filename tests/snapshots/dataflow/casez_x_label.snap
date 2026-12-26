@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an x in a label of a casez only matches an x, so the item is never taken; a casex ignores it"
+input_file: tests/fixtures/dataflow/casez_x_label.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.s
+  comb input
+  read by top.z
+top.a
+  comb input
+  read by top.z
+top.b
+  comb input
+  read by top.y, top.z
+top.y
+  comb always_comb @6:3 <- top.b
+top.z
+  comb always_comb @11:3 <- ((top.s ==? 2'b1x) ? top.a : top.b)
+-- cones --
+fan-out of top.s: top.z
+fan-out of top.a: top.z
+fan-out of top.b: top.y, top.z
+fan-in of top.y: top.b
+fan-in of top.z: top.s, top.a, top.b

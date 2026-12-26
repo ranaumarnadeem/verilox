@@ -1,0 +1,40 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "case labels are compared at the width of the widest, with their sign when all are signed; patterns of one item that overlap are not W-CASE-COVERED"
+input_file: tests/fixtures/dataflow/case_item_widths.sv
+---
+== diagnostics ==
+W-CASE-COVERED 14:7 an earlier case item covers '1'
+W-CASE-COVERED 20:7 an earlier case item covers '4'sb1111'
+== output ==
+-- signals --
+top.s
+  comb input
+  read by top.x, top.z
+top.t
+  comb input
+  read by top.y
+top.a
+  comb input
+  read by top.x, top.y, top.z
+top.b
+  comb input
+  read by top.x, top.y, top.z
+top.c
+  comb input
+  read by top.x, top.y, top.z
+top.x
+  comb always_comb @11:3 <- ((top.s == 3'b1) ? top.a : ((top.s == 1) ? top.b : top.c))
+top.y
+  comb always_comb @17:3 <- ((top.t == 2'sb11) ? top.a : ((top.t == 4'sb1111) ? top.b : ((top.t == 4'sb11) ? top.c : 1'b0)))
+top.z
+  comb always_comb @24:3 <- (((top.s ==? 4'b1zzz) || (top.s ==? 4'b11zz)) ? top.a : ((top.s ==? 4'b1zz) ? top.b : top.c))
+-- cones --
+fan-out of top.s: top.x, top.z
+fan-out of top.t: top.y
+fan-out of top.a: top.x, top.y, top.z
+fan-out of top.b: top.x, top.y, top.z
+fan-out of top.c: top.x, top.y, top.z
+fan-in of top.x: top.s, top.a, top.b, top.c
+fan-in of top.y: top.t, top.a, top.b, top.c
+fan-in of top.z: top.s, top.a, top.b, top.c

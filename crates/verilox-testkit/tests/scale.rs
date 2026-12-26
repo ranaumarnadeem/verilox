@@ -632,6 +632,34 @@ fn long_operator_chain_passes_every_stage() {
     assert!(worker.is_ok_and(|h| h.join().is_ok()));
 }
 
+#[test]
+fn bit_queries_follow_a_long_ripple_through_one_vector() {
+    use verilox_analysis::SignalBits;
+    let n = 8000u32;
+    let text = format!(
+        "module top (input logic [{n}:0] x, output logic [{n}:0] c);
+           assign c[0] = x[0];
+           for (genvar i = 0; i < {n}; i++) begin : g
+             assign c[i + 1] = c[i] ^ x[i + 1];
+           end
+         endmodule
+"
+    );
+    let design = elaborate_text(text, verilox_elab::Options::default());
+    let df = verilox_analysis::analyze(&design);
+    let bit = |signal, lsb| {
+        let id = verilox_elab::SignalId::new(design.tops[0], signal);
+        SignalBits::new(id, lsb, 1)
+    };
+    let stop = Default::default();
+    let reached = df.fan_out_bits(&design, bit(0, 0), &stop);
+    assert_eq!(reached.iter().map(|b| b.width).sum::<u32>(), n + 1);
+    let cone = df.fan_in_bits(bit(1, n), &stop);
+    assert_eq!(cone.bits.iter().map(|b| b.width).sum::<u32>(), n + 1);
+    let path = df.path(bit(0, 0), bit(1, n), false).unwrap();
+    assert_eq!(path.len(), n as usize + 1);
+}
+
 /// A caller's stack of a test thread, smaller than what deep recursion in
 /// elaboration and RTLIL emission takes in a debug build.
 const SMALL_STACK: usize = 2 << 20;

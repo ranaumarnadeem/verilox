@@ -178,7 +178,7 @@ impl Dump<'_> {
                 self.clock(c);
                 self.text(", ");
             }
-            if let Some(rs) = &r.async_reset {
+            for rs in r.async_resets() {
                 self.reset("async", rs);
                 self.text(", ");
             }

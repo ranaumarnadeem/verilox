@@ -63,8 +63,14 @@ fn body(r: &mut Random) -> String {
     let own = ["a", "b", "c"];
     let all = ["a", "b", "c", "t"];
     let (e, f) = (expression(r, 2, &own), expression(r, 3, &all));
-    match r.below(4) {
+    match r.below(8) {
         0 => format!("t = {e}; y = {f};"),
+        3 => format!("t = {e}; y = {f}; y[a[1:0]] = {e}; t[b[1:0]] = {f}; y = y ^ t;"),
+        4 => format!("t = {e}; y = {f}; y[b[1:0] +: 2] = {e}; y[2:1] = t[c[1:0] +: 2];"),
+        5 => format!("t = {e}; y = {e}; if (a[0]) y[c[1:0] -: 2] = t[a[2:1]] + {f};"),
+        6 => format!(
+            "t = {e}; casez (b[2:0]) 3'b1?0: y = {f}; 3'b?01: begin y = {e}; y[t[1:0]] = {f}; end default: y = t; endcase"
+        ),
         1 => format!("t = {e}; if (a[1]) y = {f}; else y = {e};"),
         2 => format!("t = {e}; y = {f}; if (b[0]) y[2:1] = {e}; else t = y;"),
         _ => format!(
@@ -82,6 +88,10 @@ fn own_type(r: &mut Random) -> String {
 /// says.
 fn value(n: &Node, signal: &dyn Fn(SignalId) -> LogicVec) -> LogicVec {
     let zero_extended = |n: &Node, width: u32| value(n, signal).resize(width);
+    let at = |index: &Node, stride: i64, bias: i64| {
+        let index = value(index, signal).with_signed(false).to_i64();
+        index.map(|i| i * stride + bias)
+    };
     let v = match n {
         Node::Const(v) => v.clone(),
         Node::Signal {
@@ -93,6 +103,22 @@ fn value(n: &Node, signal: &dyn Fn(SignalId) -> LogicVec) -> LogicVec {
         Node::Slice {
             base, lsb, width, ..
         } => zero_extended(base, lsb + width).part_select(Some(i64::from(*lsb)), *width),
+        Node::Dynamic {
+            signal: s,
+            index,
+            width,
+            stride,
+            bias,
+            ..
+        } => signal(*s).part_select(at(index, *stride, *bias), *width),
+        Node::Select {
+            base,
+            index,
+            width,
+            stride,
+            bias,
+            ..
+        } => value(base, signal).part_select(at(index, *stride, *bias), *width),
         Node::Mux {
             cond,
             then_value,
@@ -130,6 +156,7 @@ fn value(n: &Node, signal: &dyn Fn(SignalId) -> LogicVec) -> LogicVec {
                 (">=", 2) => l().ge(&r()),
                 (">", 2) => l().gt(&r()),
                 ("==", 2) => l().logic_eq(&r()),
+                ("==?", 2) => l().wildcard_eq(&r()),
                 ("!=", 2) => l().logic_ne(&r()),
                 ("&&", 2) => own[0].logical_and(&own[1]),
                 ("||", 2) => own[0].logical_or(&own[1]),

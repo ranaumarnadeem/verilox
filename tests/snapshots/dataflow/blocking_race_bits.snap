@@ -1,0 +1,47 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "blocks race for the bits that one assigns with = and another reads, not for the rest of the vector, W-RACE"
+input_file: tests/fixtures/dataflow/blocking_race_bits.sv
+---
+== diagnostics ==
+W-RACE 12:5 another block reads 't' on the clock edge that assigns it with '='
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.d
+  comb input
+  read by top.s, top.t, top.p
+top.x
+  register always @19:3 <- top.s[1]
+top.y
+  register always @19:3 <- top.t[0]
+top.z
+  register always @19:3 <- top.p.data
+top.s
+  [0] register always @10:3 <- top.d[0]
+  [1] register always @15:3 <- top.d[1]
+  read by top.x
+top.t
+  [0] register always @10:3 <- top.d[0]
+  read by top.y
+top.p
+  .valid register always @10:3 <- top.d[1]
+  .data register always @15:3 <- top.d[0]
+  read by top.z
+-- registers --
+top.s[0]: clock posedge top.clk, next top.d[0]
+top.t[0]: clock posedge top.clk, next top.d[0]
+top.p.valid: clock posedge top.clk, next top.d[1]
+top.s[1]: clock posedge top.clk, next top.d[1]
+top.p.data: clock posedge top.clk, next top.d[0]
+top.x: clock posedge top.clk, next top.s[1]
+top.y: clock posedge top.clk, next top.t[0]
+top.z: clock posedge top.clk, next top.p.data
+-- cones --
+fan-out of top.clk: top.x, top.y, top.z, top.s, top.t, top.p
+fan-out of top.d: top.s, top.t, top.p
+fan-in of top.x: top.s
+fan-in of top.y: top.t
+fan-in of top.z: top.p

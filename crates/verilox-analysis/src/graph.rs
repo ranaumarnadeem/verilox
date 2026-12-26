@@ -105,6 +105,12 @@ pub fn to_json(design: &Design, df: &Dataflow, loc: &dyn Fn(Span) -> String) -> 
                     );
                 }
             }
+            if !r.other_resets.is_empty() {
+                let others = r.other_resets.iter();
+                let others =
+                    others.map(|r| json!({"when": text(&r.when), "value": text(&r.value)}));
+                o.insert("other_resets".into(), others.collect());
+            }
             o.insert(
                 "enables".into(),
                 json!(r.enables.iter().map(text).collect::<Vec<_>>()),
