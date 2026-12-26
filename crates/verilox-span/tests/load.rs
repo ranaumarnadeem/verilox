@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Loading source files.
 
-use std::io;
 use std::path::Path;
 
 use verilox_span::SourceDb;
 
 #[cfg(unix)]
 #[test]
-fn a_file_reached_by_several_paths_loads_once() -> io::Result<()> {
+fn a_file_reached_by_several_paths_loads_once() -> std::io::Result<()> {
     use std::fs;
     use std::os::unix::fs::symlink;
 

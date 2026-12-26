@@ -44,7 +44,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Unit, harness and fixture tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
         env:
           INSTA_UPDATE: "no" # never write snapshots in CI
 
