@@ -8,6 +8,7 @@ import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import verilox
 
@@ -16,6 +17,18 @@ FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
 
 def fixture(rel):
     return str(FIXTURES / rel)
+
+
+BUS = """
+module top (input [7:0] a, b, input clk, output [7:0] y, output logic [3:0] q, r);
+  wire [15:0] bus = {b, a};
+  assign y = bus[11:4];
+  always_ff @(posedge clk) begin
+    q <= bus[7:4];
+    r <= q;
+  end
+endmodule
+"""
 
 
 class Compile(unittest.TestCase):
@@ -149,6 +162,36 @@ class Compile(unittest.TestCase):
         self.assertIn("always_ff", "".join(lines[drv.location.line - 1 :]))
         self.assertEqual(d.dataflow().registers()[0].location, drv.location)
 
+    def test_types(self):
+        text = """
+        package p;
+          typedef enum logic [1:0] {IDLE, RUN = 2} state_t;
+          typedef struct packed {state_t state; logic signed [3:0] n;} pair_t;
+        endpackage
+        module top (input p::pair_t [1:0] a [3], input bit b); endmodule
+        """
+        d = verilox.compile(texts={"types.sv": text})
+        self.assertFalse(d.has_errors)
+        a = d.signal("top.a").data_type
+        self.assertEqual((a.kind, a.width, a.four_state), ("struct", 36, True))
+        self.assertEqual((a.packed, a.unpacked), ([(1, 0)], [(0, 2)]))
+        state, n = a.members
+        self.assertEqual((state.name, state.lsb, n.name, n.lsb), ("state", 4, "n", 0))
+        self.assertEqual((state.data_type.kind, state.data_type.name), ("enum", "p::state_t"))
+        self.assertEqual(state.data_type.enum_values, {"IDLE": "2'b0", "RUN": "2'b10"})
+        self.assertTrue(n.data_type.signed)
+        b = d.instance("top").ports[1].data_type
+        self.assertEqual((b.kind, b.four_state, str(b)), ("bit", False, "bit"))
+
+    def test_file_lists(self):
+        with TemporaryDirectory() as folder:
+            Path(folder, "a.v").write_text("module top (output [`W-1:0] y); endmodule")
+            Path(folder, "a.f").write_text("+define+W=3\na.v // the design\n")
+            d = verilox.compile(file_lists=[Path(folder, "a.f")])
+            self.assertEqual(d.signal("top.y").width, 3)
+            with self.assertRaises(OSError):
+                verilox.compile(file_lists=[Path(folder, "b.f")])
+
     def test_diagnostics(self):
         d = verilox.compile([fixture("preprocess/error_undefined_macro.sv")])
         self.assertTrue(d.has_errors)
@@ -273,6 +316,36 @@ class Dataflow(unittest.TestCase):
         with self.assertRaises(KeyError):
             df.fan_in("top.nope")
 
+    def test_queries_on_bits(self):
+        d = verilox.compile(texts={"bus.sv": BUS})
+        self.assertFalse(d.has_errors)
+        df = d.dataflow()
+        self.assertEqual(df.fan_in("top.y"), ["top.a", "top.b"])
+        self.assertEqual(df.fan_in("top.y[3:0]"), ["top.a"])
+        self.assertEqual(df.fan_in("top.y[4:3]", bits=True), ["top.a[7]", "top.b[0]"])
+        self.assertEqual(df.fan_in("top.y[0]", stop=["top.bus"]), ["top.bus"])
+        self.assertEqual(df.fan_out("top.a[4]", bits=True), ["top.y[0]", "top.q[0]"])
+        self.assertEqual([x.signal for x in df.drivers("top.bus[3]")], ["top.bus"])
+        self.assertEqual(df.readers("top.bus[3]"), [])
+        self.assertEqual([x.signal for x in df.readers("top.bus[4]")], ["top.y", "top.q"])
+        for wrong in ("top.y[8]", "top.y.v", "top.y[", ""):
+            with self.assertRaises(KeyError):
+                df.fan_in(wrong)
+
+    def test_register_names_lead_back(self):
+        d = verilox.compile([fixture("dataflow/fsm_struct_member.sv")], top=["top"])
+        df = d.dataflow()
+        for r in df.registers():
+            self.assertIn(r.signal, [x.signal for x in df.drivers(r.signal)])
+
+    def test_path(self):
+        df = verilox.compile(texts={"bus.sv": BUS}).dataflow()
+        self.assertEqual([x.signal for x in df.path("top.a", "top.y")], ["top.bus", "top.y"])
+        self.assertIsNone(df.path("top.a[7]", "top.y[4]"))
+        self.assertIsNone(df.path("top.a", "top.r"))
+        steps = df.path("top.a", "top.r", registers=True)
+        self.assertEqual([x.signal for x in steps], ["top.bus", "top.q", "top.r"])
+
     def test_state_machine(self):
         d = verilox.compile([fixture("dataflow/fsm_two_process.sv")], top=["top"])
         (m,) = d.dataflow().state_machines()
@@ -370,6 +443,50 @@ class Threads(unittest.TestCase):
         self.assertEqual(first, query(0))
         [(_, text)] = rewriter.finish()
         self.assertIn("wire added;", text)
+
+
+class Expressions(unittest.TestCase):
+    def test_tree(self):
+        text = """
+        module top (input [7:0] a, b, input [2:0] i, input clk, e,
+                    output [7:0] y, output z, output logic [7:0] q);
+          assign y = e ? a & b[3:0] : 8'hf0;
+          assign z = a[i];
+          always_ff @(posedge clk) if (e) q <= {a[3:0], b[7:4]};
+        endmodule
+        """
+        df = verilox.compile(texts={"t.sv": text}).dataflow()
+        (y,) = df.drivers("top.y")
+        x = y.expr
+        self.assertEqual((x.kind, str(x)), ("conditional", y.value))
+        cond, then, other = x.operands
+        self.assertEqual((cond.kind, cond.path, cond.width), ("signal", "top.e", 1))
+        self.assertEqual((then.kind, then.operator, then.width), ("operator", "&", 8))
+        self.assertEqual((other.kind, other.value, other.width), ("constant", 0xF0, 8))
+        b = then.operands[1]
+        self.assertEqual((b.signal, b.lsb, b.width), ("top.b[3:0]", 0, 4))
+        (z,) = df.drivers("top.z")
+        self.assertEqual((z.expr.kind, z.expr.path), ("element", "top.a"))
+        self.assertEqual(z.expr.operands[0].signal, "top.i")
+        (q,) = df.registers()
+        self.assertEqual((str(q.clock_expr), q.next_expr.kind), ("top.clk", "concat"))
+        self.assertEqual([str(e) for e in q.enable_exprs], q.enables)
+        self.assertEqual([p.signal for p in q.next_expr.operands], ["top.a[3:0]", "top.b[7:4]"])
+
+    def test_constants(self):
+        text = """
+        module leaf (input signed [69:0] a, input [3:0] b, input [79:0] c); endmodule
+        module top; localparam signed [69:0] P = -3; leaf u (.a(P), .b(4'b1x0z), .c({80{1'b1}})); endmodule
+        """
+        d = verilox.compile(texts={"t.sv": text})
+        a, b, c = (x.expr for x in d.instance("top.u").connections)
+        self.assertEqual((a.value, b.value, c.value), (-3, None, (1 << 80) - 1))
+
+    def test_an_expression_outlives_its_design(self):
+        x = verilox.compile(texts={"bus.sv": BUS}).dataflow().drivers("top.y")[0].expr
+        gc.collect()
+        self.assertEqual(str(x.operands), "[]")
+        self.assertEqual(x.signal, "top.bus[11:4]")
 
 
 class Stub(unittest.TestCase):

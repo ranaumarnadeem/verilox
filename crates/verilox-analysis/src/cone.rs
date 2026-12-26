@@ -321,6 +321,27 @@ impl Dataflow {
         self.indexes_of(signal).iter().filter_map(move |&i| bits(i))
     }
 
+    /// Drivers of some of the bits.
+    pub fn drivers_of_bits(&self, bits: SignalBits) -> impl Iterator<Item = &Driver> {
+        let (low, end) = self.inside(bits);
+        self.drivers_of(bits.signal).filter(move |d| {
+            let (first, last) = driven(d);
+            low.max(first) < end.min(last)
+        })
+    }
+
+    /// Drivers whose value depends on some of the bits.
+    pub fn readers_of_bits(&self, bits: SignalBits) -> impl Iterator<Item = &Driver> {
+        let (low, end) = self.inside(bits);
+        let mut read = Ranges::default();
+        read.add(low, end);
+        self.readers_of(bits.signal).filter(move |d| {
+            let to = affected(&d.value, bits.signal, &read);
+            let used = to.within(0, d.width.max(1)).next().is_some();
+            used
+        })
+    }
+
     /// What some bits of a signal depend on through combinational logic, bit
     /// by bit through selects, concatenations and bitwise operators. The
     /// cone also ends at every signal of `stop`.

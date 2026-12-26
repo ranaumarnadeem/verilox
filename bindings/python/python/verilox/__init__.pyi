@@ -18,6 +18,9 @@ __all__ = [
     "Connection",
     "Port",
     "Signal",
+    "Type",
+    "Member",
+    "Expr",
     "Driver",
     "Register",
     "Latch",
@@ -34,8 +37,10 @@ __version__: str
 _Path = Union[str, PathLike[str]]
 
 def compile(
-    files: Sequence[_Path],
+    files: Optional[Sequence[_Path]] = None,
     *,
+    texts: Optional[dict[str, str]] = None,
+    file_lists: Optional[Sequence[_Path]] = None,
     top: Optional[Sequence[str]] = None,
     libraries: Optional[Sequence[_Path]] = None,
     include_dirs: Optional[Sequence[_Path]] = None,
@@ -45,8 +50,15 @@ def compile(
     blackbox_unknown: bool = False,
     expand: bool = True,
 ) -> Design:
-    """Files, then libraries, are read in order, and a macro defined in one
-    is defined in those after it.
+    """Files, then texts, then libraries, are read in order, and a macro
+    defined in one is defined in those after it. `texts` has source text that
+    is not in a file, by the name that diagnostics give it.
+
+    `file_lists` are lists as other tools read them with `-f`. What they name
+    comes before the other arguments, and paths in a list are relative to its
+    folder. They may hold `+incdir+DIR`, `+define+NAME=VALUE`, `-I DIR`,
+    `-D NAME=VALUE`, `-v LIBRARY`, `--top NAME`, `-f LIST` and environment
+    variables; other options are ignored.
 
     With `expand=False` the design holds each module once for each set of
     parameter values, however many instances it has. `instances()` gives
@@ -96,7 +108,78 @@ class Port:
     name: str
     direction: Literal["input", "output", "inout", "ref", "interface"]
     width: Optional[int]
+    data_type: Optional[Type]
     location: Location
+
+@final
+class Type:
+    """A data type with its dimensions as numbers. `packed` and `unpacked`
+    are pairs of the left and right bound, the outermost dimension first.
+    `width` counts the bits of all elements, and `str()` gives the text of
+    `Signal.type`."""
+
+    kind: str
+    name: Optional[str]
+    signed: bool
+    four_state: bool
+    width: int
+    packed: list[tuple[int, int]]
+    unpacked: list[tuple[int, int]]
+    members: list[Member]
+    @property
+    def enum_values(self) -> dict[str, str]: ...
+
+@final
+class Member:
+    """A member of a structure or union, whose lowest bit is `lsb`."""
+
+    name: str
+    lsb: int
+    data_type: Type
+
+@final
+class Expr:
+    """A value as a tree; `str()` gives its text.
+
+    | `kind` | `operands` | Other attributes |
+    |---|---|---|
+    | `constant` | | `value`, `None` when it has x or z |
+    | `signal` | | `signal`, `path`, `lsb` |
+    | `element` of the signal `path` | the position | `signal`, `path` |
+    | `select` | the value, the position | |
+    | `slice` | the value | `lsb` |
+    | `operator` | one or two values | `operator` |
+    | `call` | the arguments | `operator`, the name of the function |
+    | `concat` | the parts, highest first | |
+    | `conditional` | condition, value if true, value if false | |
+    | `hold`, the previous value | | |
+    | `unknown`, not modeled | what it depends on | |
+
+    `width` is `None` when the value alone does not say it. Operands of an
+    `operator`, and the two values of a `conditional`, may be narrower than
+    the result, which extends them; the tree does not say whether with zeros
+    or with the sign."""
+
+    kind: Literal[
+        "constant",
+        "signal",
+        "element",
+        "select",
+        "slice",
+        "operator",
+        "call",
+        "concat",
+        "conditional",
+        "hold",
+        "unknown",
+    ]
+    operator: Optional[str]
+    operands: list[Expr]
+    signal: Optional[str]
+    path: Optional[str]
+    lsb: Optional[int]
+    width: Optional[int]
+    value: Optional[int]
 
 @final
 class Signal:
@@ -104,6 +187,7 @@ class Signal:
     path: str
     kind: Literal["net", "var"]
     type: str
+    data_type: Type
     width: int
     signed: bool
     location: Location
@@ -116,6 +200,7 @@ class Connection:
 
     port: str
     value: Optional[str]
+    expr: Optional[Expr]
 
 @final
 class Instance:
@@ -166,7 +251,7 @@ class Design:
 class Driver:
     """Drives the `width` bits from `lsb` up of the signal at `path`;
     `signal` is that bit range as text. `reads` has the paths of the signals
-    in `value`."""
+    in `value`, and `expr` is `value` as a tree."""
 
     signal: str
     path: str
@@ -175,11 +260,15 @@ class Driver:
     kind: Literal["comb", "register", "latch", "memory", "initial"]
     origin: Literal["process", "connection", "cell", "memory", "input"]
     value: str
+    expr: Expr
     reads: list[str]
     location: Location
 
 @final
 class Register:
+    """`clock_expr`, `enable_exprs` and `next_expr` are `clock`, `enables` and
+    `next` as trees."""
+
     signal: str
     clock: Optional[str]
     edge: Optional[Literal["posedge", "negedge", "edge", "any"]]
@@ -187,6 +276,9 @@ class Register:
     sync_reset: Optional[tuple[str, str]]
     enables: list[str]
     next: str
+    clock_expr: Optional[Expr]
+    enable_exprs: list[Expr]
+    next_expr: Expr
     location: Location
 
 @final
@@ -236,12 +328,32 @@ class StateMachine:
 
 @final
 class Dataflow:
+    """The queries take the path of a signal, or bits of it as `signal`
+    attributes name them, such as `top.q[3:0]`, `top.table[2]` or
+    `top.r.state`. What is unknown raises `KeyError`.
+
+    `fan_in` and `fan_out` follow combinational logic bit by bit and end at
+    registers, memories and the ports of a top. They also end at the signals
+    in `stop`. They return paths of signals, and with `bits=True` the bits.
+
+    `path` returns the drivers by which a value gets from `source` to
+    `target`, the one that reads `source` first: a path with the fewest
+    drivers, or `None`. It crosses registers and memories only with
+    `registers=True`."""
+
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
     def drivers(self, signal: str) -> list[Driver]: ...
     def readers(self, signal: str) -> list[Driver]: ...
-    def fan_in(self, signal: str) -> list[str]: ...
-    def fan_out(self, signal: str) -> list[str]: ...
+    def fan_in(
+        self, signal: str, *, bits: bool = False, stop: Optional[Sequence[str]] = None
+    ) -> list[str]: ...
+    def fan_out(
+        self, signal: str, *, bits: bool = False, stop: Optional[Sequence[str]] = None
+    ) -> list[str]: ...
+    def path(
+        self, source: str, target: str, *, registers: bool = False
+    ) -> Optional[list[Driver]]: ...
     def registers(self) -> list[Register]: ...
     def latches(self) -> list[Latch]: ...
     def memories(self) -> list[Memory]: ...

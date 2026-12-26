@@ -291,7 +291,8 @@ pub fn node_text(design: &Design, node: &Node) -> String {
     out
 }
 
-fn is_operator(op: &str) -> bool {
+/// Whether `op` is an operator symbol, not the name of a function.
+pub fn is_operator(op: &str) -> bool {
     op.chars().all(|c| "+-*/%&|^~!<>=?".contains(c))
 }
 

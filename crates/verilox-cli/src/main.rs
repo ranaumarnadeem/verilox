@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `verilox` command-line interface.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -9,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 use verilox::diag::{Diagnostic, Severity};
 use verilox::span::Span;
 use verilox::span::{FileId, SourceDb};
-use verilox::syntax::{self, Define, KeywordVersion, Options, ParseOptions};
-use verilox::{analysis, codegen, elab};
+use verilox::syntax::{self, KeywordVersion, Options, ParseOptions};
+use verilox::{analysis, codegen, elab, internal, Sources};
 
 #[derive(Parser)]
 #[command(
@@ -141,83 +140,18 @@ struct SourceArgs {
     strict: bool,
 }
 
-struct Sources {
-    files: Vec<PathBuf>,
-    options: Options,
-    strict: bool,
-}
-
-fn define(text: &str) -> Define {
-    match text.split_once('=') {
-        Some((name, value)) => Define {
-            name: name.to_string(),
-            value: Some(value.to_string()),
-        },
-        None => Define {
-            name: text.to_string(),
-            value: None,
-        },
-    }
-}
-
-/// Applies one Verilog-style argument; returns false if it is a plain file.
-fn plus_arg(arg: &str, sources: &mut Sources) -> bool {
-    if let Some(rest) = arg.strip_prefix("+incdir+") {
-        sources
-            .options
-            .include_dirs
-            .extend(rest.split('+').filter(|s| !s.is_empty()).map(PathBuf::from));
-        true
-    } else if let Some(rest) = arg.strip_prefix("+define+") {
-        sources
-            .options
-            .defines
-            .extend(rest.split('+').filter(|s| !s.is_empty()).map(define));
-        true
-    } else {
-        arg.starts_with('+')
-    }
-}
-
-fn read_file_list(path: &Path, sources: &mut Sources) -> Result<(), String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let base = path.parent().unwrap_or(Path::new("."));
-    for line in text.lines() {
-        let line = line.split("//").next().unwrap_or("").trim();
-        for word in line.split_whitespace() {
-            if plus_arg(word, sources) {
-                continue;
-            }
-            if let Some(dir) = word.strip_prefix("-I") {
-                sources.options.include_dirs.push(base.join(dir));
-            } else if let Some(d) = word.strip_prefix("-D") {
-                sources.options.defines.push(define(d));
-            } else if !word.starts_with('-') {
-                sources.files.push(base.join(word));
-            }
-        }
-    }
-    Ok(())
-}
-
 fn collect(args: &SourceArgs) -> Result<Sources, String> {
-    let version = KeywordVersion::from_spec(&args.std)
+    let mut sources = Sources::default();
+    sources.keywords = KeywordVersion::from_spec(&args.std)
         .ok_or_else(|| format!("unknown --std '{}'", args.std))?;
-    let mut options = Options::default();
-    options.defines = args.define.iter().map(|d| define(d)).collect();
-    options.include_dirs.clone_from(&args.include);
-    options.keyword_version = version;
-    let mut sources = Sources {
-        files: Vec::new(),
-        options,
-        strict: args.strict,
-    };
+    sources.defines = args.define.iter().map(|d| internal::define(d)).collect();
+    sources.include_dirs.clone_from(&args.include);
+    sources.strict = args.strict;
     for list in &args.file_list {
-        read_file_list(list, &mut sources)?;
+        sources.read_file_list(list).map_err(|e| e.to_string())?;
     }
     for file in &args.files {
-        let text = file.to_string_lossy();
-        if !plus_arg(&text, &mut sources) {
+        if !internal::plus_argument(&mut sources, &file.to_string_lossy()) {
             sources.files.push(file.clone());
         }
     }
@@ -254,15 +188,11 @@ fn finish(errors: usize, warnings: usize) -> bool {
 }
 
 fn build(args: &DesignArgs) -> Result<verilox::Compiled, String> {
-    let s = collect(&args.sources)?;
-    let mut sources = verilox::Sources::default();
-    sources.files = s.files;
-    sources.libraries.clone_from(&args.library);
-    sources.include_dirs = s.options.include_dirs;
-    sources.defines = s.options.defines;
-    sources.keywords = s.options.keyword_version;
-    sources.strict = s.strict;
-    sources.tops.clone_from(&args.top);
+    let mut sources = collect(&args.sources)?;
+    sources.libraries.extend(args.library.iter().cloned());
+    if !args.top.is_empty() {
+        sources.tops.clone_from(&args.top);
+    }
     sources.blackbox_unknown = args.blackbox_unknown;
     verilox::compile(&sources).map_err(|e| e.to_string())
 }
@@ -387,7 +317,11 @@ fn run(command: &Command) -> Result<bool, String> {
     for path in &sources.files {
         files.push(load(&mut db, path)?);
     }
-    for pp in syntax::preprocess_all(&mut db, &files, &sources.options) {
+    let mut options = Options::default();
+    options.defines = sources.defines;
+    options.include_dirs = sources.include_dirs;
+    options.keyword_version = sources.keywords;
+    for pp in syntax::preprocess_all(&mut db, &files, &options) {
         let mut diags = pp.diagnostics.clone();
         if mode == 2 {
             print!("{}", pp.expanded_text(&db));

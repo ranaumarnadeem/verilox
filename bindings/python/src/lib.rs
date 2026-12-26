@@ -2,14 +2,17 @@
 //! Python bindings: compiled designs stay in Rust behind handles, queries
 //! return small value objects
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+mod expr;
+mod ty;
 
 use pyo3::exceptions::{PyKeyError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use verilox::analysis::{self, Node, Origin};
+use verilox::analysis::{self, Node, Origin, SignalBits};
 use verilox::diag::Severity;
 use verilox::elab::ir::Edge;
 use verilox::elab::{self, Direction, InstanceId, SignalId};
@@ -18,6 +21,9 @@ use verilox::span::{SourceDb, Span};
 use verilox::syntax::{Define, KeywordVersion};
 use verilox::value::LogicVec;
 use verilox::Compiled;
+
+use expr::Expr;
+use ty::{Member, Type};
 
 /// A diagnostic with its location.
 #[pyclass(module = "verilox", frozen)]
@@ -103,11 +109,11 @@ fn diagnostic(db: &SourceDb, d: &verilox::diag::Diagnostic) -> Diagnostic {
 
 /// A port of an instance.
 #[pyclass(module = "verilox", frozen, get_all)]
-#[derive(Clone)]
 struct Port {
     name: String,
     direction: &'static str,
     width: Option<u32>,
+    data_type: Option<Py<Type>>,
     location: Location,
 }
 
@@ -120,12 +126,12 @@ impl Port {
 
 /// A net or variable of an instance.
 #[pyclass(module = "verilox", frozen, get_all)]
-#[derive(Clone)]
 struct Signal {
     name: String,
     path: String,
     kind: &'static str,
     r#type: String,
+    data_type: Py<Type>,
     width: u32,
     signed: bool,
     location: Location,
@@ -140,10 +146,10 @@ impl Signal {
 
 /// What a port of an instance is connected to.
 #[pyclass(module = "verilox", frozen, get_all)]
-#[derive(Clone)]
 struct Connection {
     port: String,
     value: Option<String>,
+    expr: Option<Py<Expr>>,
 }
 
 #[pymethods]
@@ -215,26 +221,35 @@ impl Instance {
     }
 
     #[getter]
-    fn ports(&self) -> Vec<Port> {
-        self.read(|c, inst| inst.ports.iter().map(|p| port(&c.db, p)).collect())
+    fn ports(&self, py: Python<'_>) -> PyResult<Vec<Port>> {
+        self.read(|c, inst| {
+            let all = inst.ports.iter();
+            all.map(|p| port(py, &c.db, p)).collect()
+        })
     }
 
     #[getter]
-    fn signals(&self) -> Vec<Signal> {
+    fn signals(&self, py: Python<'_>) -> PyResult<Vec<Signal>> {
         self.read(|c, inst| {
             let all = inst.signals.iter();
-            all.map(|s| signal(&c.db, inst, s)).collect()
+            all.map(|s| signal(py, &c.db, inst, s)).collect()
         })
     }
 
     /// Port connections in port order, as values in the parent.
     #[getter]
-    fn connections(&self) -> Vec<Connection> {
+    fn connections(&self, py: Python<'_>) -> PyResult<Vec<Connection>> {
         self.read(|c, inst| {
             let all = inst.connections.iter();
-            all.map(|x| Connection {
-                port: x.port.to_string(),
-                value: x.expr.as_ref().map(|e| text(&c.design, &Node::from(e))),
+            all.map(|x| {
+                let node = x.expr.as_ref().map(|e| Arc::new(Node::from(e)));
+                let value = node.as_ref().map(|n| text(&c.design, n));
+                let expr = node.map(|n| Py::new(py, Expr::new(self.design.clone_ref(py), n)));
+                Ok(Connection {
+                    port: x.port.to_string(),
+                    value,
+                    expr: expr.transpose()?,
+                })
             })
             .collect()
         })
@@ -242,10 +257,11 @@ impl Instance {
 
     /// What the assignments and procedural blocks of this instance drive.
     #[getter]
-    fn drivers(&self) -> Vec<Driver> {
+    fn drivers(&self, py: Python<'_>) -> Vec<Driver> {
         self.read(|c, _| {
             let drivers = analysis::process_drivers(&c.design, self.id);
-            drivers.iter().map(|d| driver(c, d)).collect()
+            let drivers = drivers.iter();
+            drivers.map(|d| driver(py, &self.design, d)).collect()
         })
     }
 
@@ -285,25 +301,33 @@ fn total_width(t: &elab::Ty) -> u32 {
         .fold(t.width(), |w, &n| w.saturating_mul(n))
 }
 
-fn signal(db: &SourceDb, inst: &elab::Instance, s: &elab::Signal) -> Signal {
-    Signal {
+fn signal(
+    py: Python<'_>,
+    db: &SourceDb,
+    inst: &elab::Instance,
+    s: &elab::Signal,
+) -> PyResult<Signal> {
+    Ok(Signal {
         name: s.name.clone(),
         path: format!("{}.{}", inst.path, s.name),
         kind: s.kind.as_str(),
         r#type: s.ty.display(),
+        data_type: Py::new(py, Type::from(&s.ty))?,
         width: total_width(&s.ty),
         signed: s.ty.signed,
         location: location(db, s.span),
-    }
+    })
 }
 
-fn port(db: &SourceDb, p: &elab::Port) -> Port {
-    Port {
+fn port(py: Python<'_>, db: &SourceDb, p: &elab::Port) -> PyResult<Port> {
+    let ty = p.ty.as_ref();
+    Ok(Port {
         name: p.name.clone(),
         direction: p.direction.as_str(),
-        width: p.ty.as_ref().map(total_width),
+        width: ty.map(total_width),
+        data_type: ty.map(|t| Py::new(py, Type::from(t))).transpose()?,
         location: location(db, p.span),
-    }
+    })
 }
 
 /// A preprocessed, parsed and elaborated design.
@@ -333,24 +357,42 @@ impl Design {
         by_path.get(at).copied().filter(|id| d[*id].path == path)
     }
 
-    fn signal_id(&self, path: &str) -> PyResult<SignalId> {
+    fn find_signal(&self, path: &str) -> Option<SignalId> {
         let mut signals = lock(&self.signals);
-        path.rmatch_indices('.')
-            .find_map(|(dot, _)| {
-                let id = self.instance_id(&path[..dot])?;
-                let all = &self.c.design[id].signals;
-                let by_name = signals.entry(id).or_insert_with(|| {
-                    let mut order: Vec<usize> = (0..all.len()).collect();
-                    order.sort_by(|a, b| all[*a].name.cmp(&all[*b].name));
-                    order
-                });
-                // Of signals with the same name, the last one.
-                let name = &path[dot + 1..];
-                let after = by_name.partition_point(|i| all[*i].name.as_str() <= name);
-                let index = *by_name.get(after.checked_sub(1)?)?;
-                (all[index].name == name).then(|| SignalId::new(id, index))
-            })
+        path.rmatch_indices('.').find_map(|(dot, _)| {
+            let id = self.instance_id(&path[..dot])?;
+            let all = &self.c.design[id].signals;
+            let by_name = signals.entry(id).or_insert_with(|| {
+                let mut order: Vec<usize> = (0..all.len()).collect();
+                order.sort_by(|a, b| all[*a].name.cmp(&all[*b].name));
+                order
+            });
+            // Of signals with the same name, the last one.
+            let name = &path[dot + 1..];
+            let after = by_name.partition_point(|i| all[*i].name.as_str() <= name);
+            let index = *by_name.get(after.checked_sub(1)?)?;
+            (all[index].name == name).then(|| SignalId::new(id, index))
+        })
+    }
+
+    fn signal_id(&self, path: &str) -> PyResult<SignalId> {
+        self.find_signal(path)
             .ok_or_else(|| PyKeyError::new_err(format!("no signal '{path}' in the design")))
+    }
+
+    fn bits(&self, text: &str) -> PyResult<SignalBits> {
+        analysis::internal::find_bits(&self.c.design, text, &|path| self.find_signal(path))
+            .ok_or_else(|| PyKeyError::new_err(format!("no signal or bits '{text}' in the design")))
+    }
+
+    /// The names of bits, or of their signals.
+    fn names(&self, all: &[SignalBits], bits: bool) -> Vec<String> {
+        let design = &self.c.design;
+        if bits {
+            return all.iter().map(|b| b.name(design)).collect();
+        }
+        let signals: BTreeSet<SignalId> = all.iter().map(|b| b.signal).collect();
+        signals.into_iter().map(|s| path(design, s)).collect()
     }
 
     fn loc(&self) -> impl Fn(Span) -> String + '_ {
@@ -412,13 +454,13 @@ impl Design {
     }
 
     /// The signal at a hierarchical path, such as `top.u0.y`.
-    fn signal(&self, path: &str) -> PyResult<Signal> {
+    fn signal(&self, py: Python<'_>, path: &str) -> PyResult<Signal> {
         let id = self.signal_id(path)?;
         let inst = &self.c.design[id.instance()];
         inst.signals
             .get(id.index())
-            .map(|s| signal(&self.c.db, inst, s))
-            .ok_or_else(|| PyKeyError::new_err(path.to_string()))
+            .map(|s| signal(py, &self.c.db, inst, s))
+            .ok_or_else(|| PyKeyError::new_err(path.to_string()))?
     }
 
     /// The elaborated design as JSON.
@@ -510,21 +552,32 @@ impl Verilog {
 }
 
 /// A driver of a bit range of a signal.
-#[pyclass(module = "verilox", frozen, get_all)]
-#[derive(Clone)]
+#[pyclass(module = "verilox", frozen)]
 struct Driver {
+    #[pyo3(get)]
     signal: String,
+    #[pyo3(get)]
     path: String,
+    #[pyo3(get)]
     lsb: u32,
+    #[pyo3(get)]
     width: u32,
+    #[pyo3(get)]
     kind: &'static str,
+    #[pyo3(get)]
     origin: &'static str,
+    #[pyo3(get)]
     value: String,
+    #[pyo3(get)]
     reads: Vec<String>,
+    #[pyo3(get)]
     location: Location,
+    design: Py<Design>,
+    node: Arc<Node>,
 }
 
-fn driver(c: &Compiled, d: &analysis::Driver) -> Driver {
+fn driver(py: Python<'_>, owner: &Py<Design>, d: &analysis::Driver) -> Driver {
+    let c = &owner.get().c;
     let design = &c.design;
     let reads = d.value.signals().into_iter();
     Driver {
@@ -544,32 +597,79 @@ fn driver(c: &Compiled, d: &analysis::Driver) -> Driver {
         value: text(design, &d.value),
         reads: reads.map(|s| path(design, s)).collect(),
         location: location(&c.db, d.span),
+        design: owner.clone_ref(py),
+        node: Arc::new(d.value.clone()),
     }
 }
 
 #[pymethods]
 impl Driver {
+    /// `value` as an expression.
+    #[getter]
+    fn expr(&self, py: Python<'_>) -> Expr {
+        Expr::new(self.design.clone_ref(py), Arc::clone(&self.node))
+    }
+
     fn __repr__(&self) -> String {
         format!("<Driver {} <- {}>", self.signal, self.value)
     }
 }
 
 /// An inferred register.
-#[pyclass(module = "verilox", frozen, get_all)]
-#[derive(Clone)]
+#[pyclass(module = "verilox", frozen)]
 struct Register {
+    #[pyo3(get)]
     signal: String,
+    #[pyo3(get)]
     clock: Option<String>,
+    #[pyo3(get)]
     edge: Option<&'static str>,
+    #[pyo3(get)]
     async_reset: Option<(String, String)>,
+    #[pyo3(get)]
     sync_reset: Option<(String, String)>,
+    #[pyo3(get)]
     enables: Vec<String>,
+    #[pyo3(get)]
     next: String,
+    #[pyo3(get)]
     location: Location,
+    df: Py<Dataflow>,
+    index: usize,
+}
+
+impl Register {
+    fn expr(&self, py: Python<'_>, node: &Node) -> Expr {
+        Expr::new(self.df.get().design.clone_ref(py), Arc::new(node.clone()))
+    }
+
+    fn inferred(&self) -> &analysis::Register {
+        &self.df.get().df.registers[self.index]
+    }
 }
 
 #[pymethods]
 impl Register {
+    /// `clock` as an expression.
+    #[getter]
+    fn clock_expr(&self, py: Python<'_>) -> Option<Expr> {
+        let clock = self.inferred().clock.as_ref();
+        clock.map(|c| self.expr(py, &c.value))
+    }
+
+    /// `enables` as expressions.
+    #[getter]
+    fn enable_exprs(&self, py: Python<'_>) -> Vec<Expr> {
+        let enables = self.inferred().enables.iter();
+        enables.map(|e| self.expr(py, e)).collect()
+    }
+
+    /// `next` as an expression.
+    #[getter]
+    fn next_expr(&self, py: Python<'_>) -> Expr {
+        self.expr(py, &self.inferred().next)
+    }
+
     fn __repr__(&self) -> String {
         format!("<Register {}>", self.signal)
     }
@@ -695,6 +795,11 @@ fn path(design: &elab::Design, s: SignalId) -> String {
     analysis::signal_name(design, s, 0, u32::MAX)
 }
 
+fn signals(design: &Design, paths: Option<Vec<String>>) -> PyResult<BTreeSet<SignalId>> {
+    let paths = paths.unwrap_or_default();
+    paths.iter().map(|p| design.signal_id(p)).collect()
+}
+
 fn texts(design: &elab::Design, nodes: &[Node]) -> Vec<String> {
     nodes.iter().map(|n| text(design, n)).collect()
 }
@@ -721,52 +826,72 @@ impl Dataflow {
             .collect()
     }
 
-    /// Drivers of the signal at a hierarchical path.
-    fn drivers(&self, signal: &str) -> PyResult<Vec<Driver>> {
-        let d = self.design.get();
-        let sig = d.signal_id(signal)?;
-        Ok(self.df.drivers_of(sig).map(|x| driver(&d.c, x)).collect())
+    /// Drivers of a signal or of some of its bits.
+    fn drivers(&self, py: Python<'_>, signal: &str) -> PyResult<Vec<Driver>> {
+        let bits = self.design.get().bits(signal)?;
+        let drivers = self.df.drivers_of_bits(bits);
+        Ok(drivers.map(|x| driver(py, &self.design, x)).collect())
     }
 
-    /// Drivers whose value reads the signal at a hierarchical path.
-    fn readers(&self, signal: &str) -> PyResult<Vec<Driver>> {
-        let d = self.design.get();
-        let sig = d.signal_id(signal)?;
-        Ok(self.df.readers_of(sig).map(|x| driver(&d.c, x)).collect())
+    /// Drivers whose value reads a signal or some of its bits.
+    fn readers(&self, py: Python<'_>, signal: &str) -> PyResult<Vec<Driver>> {
+        let bits = self.design.get().bits(signal)?;
+        let readers = self.df.readers_of_bits(bits);
+        Ok(readers.map(|x| driver(py, &self.design, x)).collect())
     }
 
-    /// Inputs, register outputs and undriven signals the signal depends on
-    /// through combinational logic.
-    fn fan_in(&self, signal: &str) -> PyResult<Vec<String>> {
+    /// Inputs, register outputs and undriven signals that a signal or some
+    /// of its bits depend on through combinational logic.
+    #[pyo3(signature = (signal, *, bits = false, stop = None))]
+    fn fan_in(&self, signal: &str, bits: bool, stop: Option<Vec<String>>) -> PyResult<Vec<String>> {
         let d = self.design.get();
-        let sig = d.signal_id(signal)?;
-        let sources = self.df.fan_in(sig).signals;
-        let design = &d.c.design;
-        Ok(sources.into_iter().map(|s| path(design, s)).collect())
+        let cone = self.df.fan_in_bits(d.bits(signal)?, &signals(d, stop)?);
+        Ok(d.names(&cone.bits, bits))
     }
 
-    /// Top-level outputs and registers the signal reaches.
-    fn fan_out(&self, signal: &str) -> PyResult<Vec<String>> {
+    /// Top-level outputs and registers that a signal or some of its bits
+    /// reach.
+    #[pyo3(signature = (signal, *, bits = false, stop = None))]
+    fn fan_out(
+        &self,
+        signal: &str,
+        bits: bool,
+        stop: Option<Vec<String>>,
+    ) -> PyResult<Vec<String>> {
         let d = self.design.get();
-        let sig = d.signal_id(signal)?;
-        let design = &d.c.design;
-        let sinks = self.df.fan_out(design, sig).into_iter();
-        Ok(sinks.map(|s| path(design, s)).collect())
+        let (from, stop) = (d.bits(signal)?, signals(d, stop)?);
+        let reached = self.df.fan_out_bits(&d.c.design, from, &stop);
+        Ok(d.names(&reached, bits))
+    }
+
+    /// The drivers by which a value gets from one signal to another.
+    #[pyo3(signature = (source, target, *, registers = false))]
+    fn path(
+        &self,
+        py: Python<'_>,
+        source: &str,
+        target: &str,
+        registers: bool,
+    ) -> PyResult<Option<Vec<Driver>>> {
+        let d = self.design.get();
+        let steps = self.df.path(d.bits(source)?, d.bits(target)?, registers);
+        let step = |s: &analysis::PathStep| driver(py, &self.design, &self.df.drivers[s.driver]);
+        Ok(steps.map(|s| s.iter().map(step).collect()))
     }
 
     /// Inferred registers.
-    fn registers(&self) -> Vec<Register> {
-        let d = self.design.get();
+    fn registers(slf: &Bound<'_, Self>) -> Vec<Register> {
+        let this = slf.get();
+        let d = this.design.get();
         let design = &d.c.design;
         let reset = |r: &Option<analysis::Reset>| {
             r.as_ref()
                 .map(|r| (text(design, &r.when), text(design, &r.value)))
         };
-        self.df
-            .registers
-            .iter()
-            .map(|r| {
-                let drv = &self.df.drivers[r.driver];
+        let registers = this.df.registers.iter().enumerate();
+        registers
+            .map(|(index, r)| {
+                let drv = &this.df.drivers[r.driver];
                 Register {
                     signal: analysis::signal_name(design, drv.signal, drv.lsb, drv.width),
                     clock: r.clock.as_ref().map(|c| text(design, &c.value)),
@@ -776,6 +901,8 @@ impl Dataflow {
                     enables: texts(design, &r.enables),
                     next: text(design, &r.next),
                     location: location(&d.c.db, drv.span),
+                    df: slf.clone().unbind(),
+                    index,
                 }
             })
             .collect()
@@ -954,8 +1081,10 @@ impl Rewriter {
 /// diagnostics on the result; an unreadable file raises `OSError`.
 #[pyfunction]
 #[pyo3(signature = (
-    files,
+    files = None,
     *,
+    texts = None,
+    file_lists = None,
     top = None,
     libraries = None,
     include_dirs = None,
@@ -968,7 +1097,9 @@ impl Rewriter {
 #[allow(clippy::too_many_arguments)] // keyword arguments of the Python function
 fn compile(
     py: Python<'_>,
-    files: Vec<PathBuf>,
+    files: Option<Vec<PathBuf>>,
+    texts: Option<Bound<'_, PyDict>>,
+    file_lists: Option<Vec<PathBuf>>,
     top: Option<Vec<String>>,
     libraries: Option<Vec<PathBuf>>,
     include_dirs: Option<Vec<PathBuf>>,
@@ -980,23 +1111,31 @@ fn compile(
 ) -> PyResult<Design> {
     let keywords = KeywordVersion::from_spec(keywords)
         .ok_or_else(|| PyValueError::new_err(format!("unknown keyword set '{keywords}'")))?;
+    let unreadable = |e: verilox::CompileError| PyOSError::new_err(e.to_string());
     let mut sources = verilox::Sources::default();
-    sources.files = files;
-    sources.libraries = libraries.unwrap_or_default();
-    sources.include_dirs = include_dirs.unwrap_or_default();
+    let defines = defines.unwrap_or_default().into_iter();
     sources.defines = defines
-        .unwrap_or_default()
-        .into_iter()
         .map(|(name, value)| Define { name, value })
         .collect();
+    sources.include_dirs = include_dirs.unwrap_or_default();
+    for list in file_lists.unwrap_or_default() {
+        sources.read_file_list(&list).map_err(unreadable)?;
+    }
+    sources.files.extend(files.unwrap_or_default());
+    if let Some(texts) = texts {
+        sources.texts = texts.items().extract()?;
+    }
+    sources.libraries.extend(libraries.unwrap_or_default());
     sources.keywords = keywords;
     sources.strict = strict;
-    sources.tops = top.unwrap_or_default();
+    if let Some(top) = top {
+        sources.tops = top;
+    }
     sources.blackbox_unknown = blackbox_unknown;
     sources.expand = expand;
     let c = py
         .detach(|| verilox::compile(&sources))
-        .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        .map_err(unreadable)?;
     Ok(Design {
         c,
         instances: OnceLock::new(),
@@ -1019,6 +1158,9 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Connection>()?;
     m.add_class::<Port>()?;
     m.add_class::<Signal>()?;
+    m.add_class::<Type>()?;
+    m.add_class::<Member>()?;
+    m.add_class::<Expr>()?;
     m.add_class::<Driver>()?;
     m.add_class::<Register>()?;
     m.add_class::<Latch>()?;

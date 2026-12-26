@@ -16,6 +16,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 pub mod rewrite;
+mod sources;
 
 pub use verilox_analysis as analysis;
 pub use verilox_codegen as codegen;
@@ -26,51 +27,11 @@ pub use verilox_hir as hir;
 pub use verilox_span as span;
 pub use verilox_syntax as syntax;
 
+pub use sources::Sources;
+
 use verilox_diag::Diagnostic;
 use verilox_span::{FileId, SourceDb};
-use verilox_syntax::{KeywordVersion, Options, ParseOptions};
-
-/// What to compile. Start from `Sources::default()` and set fields.
-#[derive(Clone, Debug)]
-#[non_exhaustive]
-pub struct Sources {
-    /// Source files, in order.
-    pub files: Vec<PathBuf>,
-    /// Library files (`-v`): their modules resolve instances but are never
-    /// tops.
-    pub libraries: Vec<PathBuf>,
-    /// Directories searched by `` `include``.
-    pub include_dirs: Vec<PathBuf>,
-    /// Predefined macros.
-    pub defines: Vec<syntax::Define>,
-    /// Keyword set; the default is IEEE 1800-2023.
-    pub keywords: KeywordVersion,
-    /// Report verification constructs as errors.
-    pub strict: bool,
-    /// Top modules; empty to pick every module that is never instantiated.
-    pub tops: Vec<String>,
-    /// Treat undefined modules as black-box cells.
-    pub blackbox_unknown: bool,
-    /// Elaborate what is inside every instance, the default; see
-    /// [`elab::Options::expand`].
-    pub expand: bool,
-}
-
-impl Default for Sources {
-    fn default() -> Sources {
-        Sources {
-            files: Vec::new(),
-            libraries: Vec::new(),
-            include_dirs: Vec::new(),
-            defines: Vec::new(),
-            keywords: KeywordVersion::default(),
-            strict: false,
-            tops: Vec::new(),
-            blackbox_unknown: false,
-            expand: true,
-        }
-    }
-}
+use verilox_syntax::{Options, ParseOptions};
 
 /// A compiled design with everything needed to inspect and report on it.
 #[non_exhaustive]
@@ -103,12 +64,12 @@ impl Compiled {
     }
 }
 
-/// Why [`compile`] could not run. Errors in the design are diagnostics
-/// instead.
+/// Why [`compile`] could not run or a file list could not be read. Errors
+/// in the design are diagnostics instead.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum CompileError {
-    /// A source or library file could not be read.
+    /// A source file, library file or file list could not be read.
     #[non_exhaustive]
     Read {
         /// The file.
@@ -137,17 +98,20 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
 fn front_end(sources: &Sources) -> Result<Compiled, CompileError> {
     let mut db = SourceDb::new();
     let mut files = Vec::new();
-    for (path, library) in sources
-        .files
-        .iter()
-        .map(|p| (p, false))
-        .chain(sources.libraries.iter().map(|p| (p, true)))
-    {
-        let id = db.load(path).map_err(|source| CompileError::Read {
+    let load = |db: &mut SourceDb, path: &PathBuf| {
+        db.load(path).map_err(|source| CompileError::Read {
             path: path.clone(),
             source,
-        })?;
-        files.push((id, library));
+        })
+    };
+    for path in &sources.files {
+        files.push((load(&mut db, path)?, false));
+    }
+    for (name, text) in &sources.texts {
+        files.push((db.add(name, text), false));
+    }
+    for path in &sources.libraries {
+        files.push((load(&mut db, path)?, true));
     }
     let mut options = Options::default();
     options.defines.clone_from(&sources.defines);
@@ -199,6 +163,26 @@ fn inputs<'a>(
             library,
         })
         .collect()
+}
+
+#[doc(hidden)]
+pub mod internal {
+    use std::path::Path;
+
+    use verilox_syntax::Define;
+
+    use crate::Sources;
+
+    /// A macro from `NAME` or `NAME=VALUE`.
+    pub fn define(text: &str) -> Define {
+        crate::sources::define(text)
+    }
+
+    /// Applies `+incdir+DIR` or `+define+NAME=VALUE`; whether `argument`
+    /// starts with `+`.
+    pub fn plus_argument(sources: &mut Sources, argument: &str) -> bool {
+        sources.plus_argument(argument, Path::new(""))
+    }
 }
 
 /// Stack reserved for the front end, which recurses through syntax trees
