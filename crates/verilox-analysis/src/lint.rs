@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::{Code, Diagnostic};
@@ -8,6 +8,7 @@ use verilox_elab::ir::{CaseItem, CaseKind, Edge, ExprKind, Process, ProcessKind,
 use verilox_elab::{Base, Design, SignalId};
 use verilox_span::Span;
 
+use crate::clock::Clock;
 use crate::node::Node;
 use crate::ranges::Ranges;
 use crate::select::{write_select, SignalBits};
@@ -18,6 +19,68 @@ use crate::select::{write_select, SignalBits};
 pub(crate) struct Lint {
     cases: BTreeMap<Span, Diagnostic>,
     lists: BTreeMap<Span, Vec<SignalBits>>,
+    races: BTreeMap<Span, Diagnostic>,
+}
+
+/// An edge-triggered process.
+pub(crate) struct Clocked {
+    pub clock: Clock,
+    /// Where it assigns with `=`.
+    blocking: BTreeMap<SignalId, Span>,
+    assigned: Vec<SignalId>,
+    read: BTreeSet<SignalId>,
+}
+
+impl Clocked {
+    pub fn new<'a>(
+        clock: Clock,
+        body: &Stmt,
+        assigned: Vec<SignalId>,
+        values: impl Iterator<Item = &'a Node>,
+    ) -> Clocked {
+        let mut blocking = BTreeMap::new();
+        blocking_targets(body, &mut blocking);
+        Clocked {
+            clock,
+            blocking,
+            assigned,
+            read: values.flat_map(Node::signals).collect(),
+        }
+    }
+}
+
+fn blocking_targets(s: &Stmt, out: &mut BTreeMap<SignalId, Span>) {
+    match s {
+        Stmt::Assign {
+            lhs,
+            blocking: true,
+            span,
+            ..
+        } => {
+            for e in lhs {
+                let target = match &e.kind {
+                    ExprKind::Signal { signal, .. } | ExprKind::Dynamic { signal, .. } => *signal,
+                    _ => continue,
+                };
+                out.entry(target).or_insert(*span);
+            }
+        }
+        Stmt::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            blocking_targets(then_branch, out);
+            else_branch.iter().for_each(|s| blocking_targets(s, out));
+        }
+        Stmt::Case { items, default, .. } => {
+            items.iter().for_each(|i| blocking_targets(&i.body, out));
+            default.iter().for_each(|s| blocking_targets(s, out));
+        }
+        Stmt::Block(v) => v.iter().for_each(|s| blocking_targets(s, out)),
+        Stmt::Loop { body, .. } => blocking_targets(body, out),
+        _ => {}
+    }
 }
 
 impl Lint {
@@ -131,13 +194,44 @@ impl Lint {
         }
     }
 
+    /// LRM 4.7: which of the processes of an instance that wait for the same
+    /// edge runs first is not defined, so a value that one assigns at once
+    /// may or may not be what another one reads.
+    pub fn races(&mut self, design: &Design, processes: &[Clocked]) {
+        let mut writers: HashMap<SignalId, Vec<&Clocked>> = HashMap::new();
+        for p in processes {
+            for s in p.blocking.keys() {
+                writers.entry(*s).or_default().push(p);
+            }
+        }
+        for reader in processes {
+            for s in reader.read.iter().filter(|s| !reader.assigned.contains(s)) {
+                let writers = writers.get(s).into_iter().flatten();
+                for w in writers.filter(|w| w.clock == reader.clock) {
+                    let Some(signal) = design[s.instance()].signals.get(s.index()) else {
+                        continue;
+                    };
+                    let span = w.blocking[s];
+                    self.races.entry(span).or_insert_with(|| {
+                        let message = format!(
+                            "another block reads '{}' on the clock edge that assigns it with '='",
+                            signal.name
+                        );
+                        Diagnostic::new(Code::Race, span, message)
+                    });
+                }
+            }
+        }
+    }
+
     /// The findings; `changes` says whether a signal ever does.
     pub fn finish(
         self,
         design: &Design,
         changes: impl Fn(SignalId) -> bool,
     ) -> impl Iterator<Item = Diagnostic> {
-        let mut out: Vec<Diagnostic> = self.cases.into_values().collect();
+        let found = self.cases.into_values().chain(self.races.into_values());
+        let mut out: Vec<Diagnostic> = found.collect();
         for (span, missing) in self.lists {
             let missing = missing.into_iter().filter(|b| changes(b.signal));
             let names: Vec<String> = missing

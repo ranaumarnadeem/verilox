@@ -116,6 +116,7 @@ codes! {
     CombLoop => "W-COMB-LOOP", "Combinational loop";
     CaseCovered => "W-CASE-COVERED", "Case item that is never chosen, as an earlier one covers it";
     Sensitivity => "W-SENSITIVITY", "Sensitivity list without a signal that the block reads";
+    Race => "W-RACE", "Blocking assignment that another block reads on the same clock edge";
     LoopUnroll => "W-LOOP-UNROLL", "Loop whose iterations are not known";
     Unfollowed => "W-UNFOLLOWED", "Construct whose effect the dataflow does not have, or has only in part";
     ReadMem => "W-READMEM", "Memory contents file that cannot be read, or text in it that is not an address or a word";

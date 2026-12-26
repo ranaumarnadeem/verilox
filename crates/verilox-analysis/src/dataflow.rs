@@ -11,7 +11,7 @@ use crate::clock::{Clock, Timing};
 use crate::cone::sources;
 use crate::exec::{self, slice, Outcome};
 use crate::index::{Lists, Numbers};
-use crate::lint::Lint;
+use crate::lint::{Clocked, Lint};
 use crate::node::{signal_name, Node};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
@@ -404,6 +404,7 @@ struct Found {
 }
 
 fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
+    let mut clocked = Vec::new();
     for (index, p) in design[id].processes.iter().enumerate() {
         let out: Outcome = exec::run(design, id, p);
         let edge = is_edge_triggered(p);
@@ -447,6 +448,10 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
         let values = out.values.iter().map(|(_, seg)| &seg.node);
         let values = values.chain(written);
         let lint = &mut found.lint;
+        if let Some(clock) = timing.clock.clone().filter(|_| edge) {
+            let assigned = assigned.clone();
+            clocked.push(Clocked::new(clock, &p.body, assigned, values.clone()));
+        }
         lint.sensitivity(design, p, &listed, &assigned, values);
         for (sig, seg) in out.values {
             let kind = match p.kind {
@@ -488,6 +493,7 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
             found.timing.insert((id, index), timing);
         }
     }
+    found.lint.races(design, &clocked);
 }
 
 fn memory_drivers<'a>(

@@ -35,6 +35,53 @@ fn ambiguous(design: &Design, text: &str) -> bool {
     paths.filter(|p| text.starts_with(p.as_str())).count() > 1
 }
 
+/// The registers of another clock in the fan-in of a register are what its
+/// crossings come from.
+#[test]
+fn crossings_are_what_cones_say() {
+    type Names = BTreeSet<String>;
+    let clocks = |design: &Design, bits: &[SignalBits]| -> Names {
+        bits.iter().map(|b| b.name(design)).collect()
+    };
+    check(|design, df| {
+        let domains = df.clock_domains();
+        let mut registers = Vec::new();
+        for domain in &domains {
+            for r in &domain.registers {
+                let d = &df.drivers[df.registers[*r].driver];
+                let bits = SignalBits::new(d.signal, d.lsb, d.width);
+                registers.push((bits, clocks(design, &domain.clocks)));
+            }
+        }
+        let overlap = |a: &SignalBits, b: &SignalBits| {
+            a.signal == b.signal && a.lsb < b.lsb + b.width && b.lsb < a.lsb + a.width
+        };
+        let mut expected: BTreeSet<(SignalBits, Names, SignalBits)> = BTreeSet::new();
+        for (to, clock) in &registers {
+            for end in df.fan_in_bits(*to, &BTreeSet::new()).bits {
+                let from = registers.iter().filter(|(r, _)| overlap(r, &end));
+                let other = from.filter(|(_, c)| c != clock);
+                expected.extend(other.map(|(r, c)| (*r, c.clone(), *to)));
+            }
+        }
+        let mut found = BTreeSet::new();
+        for c in df.clock_crossings(design) {
+            let from_clocks = clocks(design, &c.from_clocks);
+            for (from, _) in registers.iter().filter(|r| r.1 == from_clocks) {
+                if c.from.iter().any(|b| overlap(b, from)) {
+                    let to = registers.iter().map(|r| r.0);
+                    let to = to.filter(|r| c.to.iter().any(|b| overlap(b, r)));
+                    found.extend(to.map(|to| (*from, from_clocks.clone(), to)));
+                }
+            }
+        }
+        match found == expected {
+            true => Ok(()),
+            false => Err(format!("crossings {found:?}, cones {expected:?}")),
+        }
+    });
+}
+
 #[test]
 fn names_of_bits_lead_back() {
     check(|design, df| {

@@ -635,6 +635,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-120 | `dataflow/crossing_memory` | VLX-DATAFLOW, 7.4 | 3 | a memory written in one clock domain and read in another |
 | DF-121 | `dataflow/scan_functional` | VLX-DATAFLOW, 9.4.2.2 | 3 | without test mode a scan test cannot control a gated and a divided clock and a reset made by a register, and there is no chain |
 | DF-122 | `dataflow/scan_test_mode` | VLX-DATAFLOW, 9.4.2.2 | 3 | with test mode and scan enable held at 1 every clock and reset comes from an input and the chain is whole |
+| DF-123 | `dataflow/blocking_race` | VLX-DATAFLOW, 10.4 | 3 | a blocking assignment that another block reads on the same clock edge; uses in the same block, on the other edge and of loop variables that both blocks assign are not reported; W-RACE |
 
 ### 8.6 Codegen
 

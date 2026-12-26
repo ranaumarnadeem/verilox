@@ -1414,6 +1414,42 @@ W-SENSITIVITY 21:3 sensitivity list lacks 'a'
 W-SENSITIVITY 23:3 sensitivity list lacks 'mem'
 ```
 
+## `W-RACE`
+
+Blocking assignment that another block reads on the same clock edge, warning.
+
+Example, `tests/fixtures/dataflow/blocking_race.sv`:
+
+```systemverilog
+module top (input logic clk, input logic [3:0] d, output logic [3:0] q, r, s, t, u);
+  logic [3:0] a, b, c, own, mem [2];
+  integer i;
+  always @(posedge clk) begin
+    a = d;
+    b <= d;
+    c = d;
+    own = d;
+    s <= own;
+    mem[d[0]] = d;
+    for (i = 0; i < 4; i = i + 1) t[i] <= d[3 - i];
+  end
+  always @(posedge clk) begin
+    q <= a & b;
+    if (mem[0][0]) u <= d;
+    for (i = 0; i < 4; i = i + 1) r[i] <= d[i];
+  end
+  logic [3:0] late;
+  always @(negedge clk) late <= c;
+endmodule
+```
+
+Reports:
+
+```text
+W-RACE 11:5 another block reads 'a' on the clock edge that assigns it with '='
+W-RACE 16:5 another block reads 'mem' on the clock edge that assigns it with '='
+```
+
 ## `W-LOOP-UNROLL`
 
 Loop whose iterations are not known, warning.
