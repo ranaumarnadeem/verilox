@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use verilox_const::{Bit, LogicVec};
 use verilox_elab::ir::Edge;
 use verilox_elab::SignalId;
 
 use crate::clock::Clock;
-use crate::dataflow::{Dataflow, DriverKind, Reset};
+use crate::dataflow::{Dataflow, DriverKind, Register, Reset};
 use crate::index::Lists;
 use crate::node::{is_replication, Node};
 use crate::ranges::Ranges;
@@ -25,15 +25,13 @@ fn is_01(b: Bit) -> bool {
 }
 
 /// `v` without what is not known, or nothing when no bit is.
-fn known_part(mut v: LogicVec) -> Option<LogicVec> {
-    let mut any = false;
-    for i in 0..v.width() {
-        match is_01(v.get(i)) {
-            true => any = true,
-            false => v.set(i, Bit::X),
-        }
+fn known_part(v: LogicVec) -> Option<LogicVec> {
+    if v.is_known() {
+        return Some(v.with_signed(false));
     }
-    any.then(|| v.with_signed(false))
+    // LRM 11.4.8: a z operand counts as x.
+    let v = v.or(&LogicVec::zeros(v.width())).with_signed(false);
+    (v != LogicVec::xs(v.width())).then_some(v)
 }
 
 /// The result of an operator on operands of their own widths (LRM 11.6.1).
@@ -293,6 +291,24 @@ impl Known {
         }
     }
 
+    /// Whether a value reads something that is known.
+    fn touches(&self, n: &Node) -> bool {
+        let mut found = false;
+        n.visit(&mut |n| {
+            if let Node::Signal { signal, .. } | Node::Dynamic { signal, .. } = n {
+                found = found || self.values.contains_key(signal);
+            }
+        });
+        found
+    }
+
+    fn touches_register(&self, r: &Register) -> bool {
+        let clock = r.clock.iter().map(|c| &c.value);
+        let resets = r.async_reset.iter().chain(&r.sync_reset).map(|r| &r.when);
+        let mut read = clock.chain(resets).chain(&r.enables).chain([&r.next]);
+        read.any(|n| self.touches(n))
+    }
+
     fn condition(&self, n: &Node) -> (Node, Option<bool>) {
         let (node, value) = self.reduce(n);
         (node, value.and_then(|v| v.to_bool()))
@@ -402,20 +418,16 @@ fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
         latch: false,
     };
     let mut fixed: BTreeMap<SignalId, Ranges> = BTreeMap::new();
-    let mut waiting: Vec<usize> = Vec::new();
     for (bits, value) in given {
         let (low, end) = df.inside(*bits);
         fixed.entry(bits.signal).or_default().add(low, end);
-        let value = value.resize(end - low);
-        if learn(df, &mut known, bits.signal, low, &value) {
-            waiting.extend(df.reader_indexes(bits.signal));
-        }
+        learn(df, &mut known, bits.signal, low, &value.resize(end - low));
     }
-    waiting.extend(0..df.drivers.len());
-    // The last one is taken first: what `given` changes comes before the rest.
-    waiting.reverse();
+    // First in, first out: a value that reads many bits is not looked at
+    // again for each of them.
+    let mut waiting: VecDeque<usize> = (0..df.drivers.len()).collect();
     let mut listed = vec![true; df.drivers.len()];
-    while let Some(i) = waiting.pop() {
+    while let Some(i) = waiting.pop_front() {
         let Some(d) = df.drivers.get(i) else { continue };
         listed[i] = false;
         if !matches!(d.kind, DriverKind::Comb | DriverKind::Latch) || d.width == 0 {
@@ -438,7 +450,7 @@ fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
         if learn(df, &mut known, d.signal, d.lsb, &value) {
             for r in df.reader_indexes(d.signal) {
                 if !std::mem::replace(&mut listed[*r], true) {
-                    waiting.push(*r);
+                    waiting.push_back(*r);
                 }
             }
         }
@@ -449,6 +461,12 @@ fn propagate(df: &Dataflow, given: &[(SignalBits, LogicVec)]) -> Known {
 /// Adds what `value` says about the bits from `lsb` up; whether that is new.
 fn learn(df: &Dataflow, known: &mut Known, signal: SignalId, lsb: u32, value: &LogicVec) -> bool {
     let size = df.numbers.width(signal);
+    if lsb == 0 && value.width() == size && !known.values.contains_key(&signal) {
+        let value = known_part(value.clone());
+        let new = value.is_some();
+        known.values.extend(value.map(|v| (signal, v)));
+        return new;
+    }
     let mut new = false;
     for i in (0..value.width()).filter(|i| is_01(value.get(*i))) {
         let all = known.values.entry(signal);
@@ -485,7 +503,8 @@ impl Dataflow {
                         _ => DriverKind::Comb,
                     };
                 }
-                None => d.value = known.reduce(&d.value).0,
+                None if known.touches(&d.value) => d.value = known.reduce(&d.value).0,
+                None => {}
             }
             if d.kind == DriverKind::Latch && !d.value.holds() {
                 d.kind = DriverKind::Comb;
@@ -497,6 +516,9 @@ impl Dataflow {
         df.latches.retain(|l| is(l.driver, DriverKind::Latch));
         df.registers.retain(|r| is(r.driver, DriverKind::Register));
         for r in &mut df.registers {
+            if !known.touches_register(r) {
+                continue;
+            }
             r.clock = r.clock.as_ref().map(|c| known.clock(c));
             known.reset(&mut r.async_reset);
             known.reset(&mut r.sync_reset);

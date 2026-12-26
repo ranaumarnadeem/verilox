@@ -342,7 +342,7 @@ pub(crate) fn write_signal(out: &mut String, design: &Design, sig: SignalId, lsb
 }
 
 /// Number of bits of a value of type `ty`, unpacked dimensions included.
-pub(crate) fn total_width(ty: &Ty) -> u32 {
+pub fn total_width(ty: &Ty) -> u32 {
     ty.unpacked_sizes()
         .iter()
         .fold(ty.width(), |w, &n| w.saturating_mul(n))

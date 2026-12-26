@@ -473,6 +473,18 @@ class Expressions(unittest.TestCase):
         self.assertEqual([str(e) for e in q.enable_exprs], q.enables)
         self.assertEqual([p.signal for p in q.next_expr.operands], ["top.a[3:0]", "top.b[7:4]"])
 
+    def test_operators_say_how_they_extend(self):
+        text = """
+        module top (input signed [3:0] a, b, input [3:0] c, output [7:0] x, y, z);
+          assign x = a + b, y = a + c, z = {2{c}};
+        endmodule
+        """
+        df = verilox.compile(texts={"t.sv": text}).dataflow()
+        x, y, z = (df.drivers(f"top.{n}")[0].expr for n in "xyz")
+        self.assertEqual((x.width, x.signed, x.operands[0].width), (8, True, 4))
+        self.assertEqual((y.width, y.signed), (8, False))
+        self.assertEqual((z.kind, z.operator, z.width, str(z)), ("replicate", "{2{}}", 8, "{2{top.c}}"))
+
     def test_constants(self):
         text = """
         module leaf (input signed [69:0] a, input [3:0] b, input [79:0] c); endmodule
@@ -487,6 +499,49 @@ class Expressions(unittest.TestCase):
         gc.collect()
         self.assertEqual(str(x.operands), "[]")
         self.assertEqual(x.signal, "top.bus[11:4]")
+
+
+class Clocks(unittest.TestCase):
+    def test_crossings(self):
+        df = verilox.compile([fixture("dataflow/crossing_data.sv")]).dataflow()
+        a, b = df.clock_domains()
+        self.assertEqual((a.clocks, b.clocks), (["top.ca"], ["top.cb"]))
+        self.assertIn("top.slow", a.registers)
+        self.assertIn("top.held", b.registers)
+        found = {c.target[0]: (c.kind, c.source, c.protection) for c in df.clock_crossings()}
+        self.assertEqual(found["top.u_sync.s[0]"], ("data", ["top.req"], "synchronizer"))
+        self.assertEqual(found["top.held"], ("data", ["top.a"], "enable"))
+        self.assertEqual(found["top.sum"], ("data", ["top.a"], "none"))
+
+    def test_scan(self):
+        df = verilox.compile([fixture("dataflow/scan_functional.sv")], top=["top"]).dataflow()
+        issues = {(i.kind, i.source): i.registers for i in df.test_issues()}
+        self.assertEqual(issues[("gated clock", "top.slow")], ["top.u_c.q"])
+        self.assertFalse(df.scan_chain("top.so").complete)
+        shift = df.with_constants({"top.tm": 1, "top.se": 1})
+        self.assertEqual(shift.test_issues(), [])
+        chain = shift.scan_chain("top.so")
+        self.assertEqual((chain.start, chain.complete), ("top.si", True))
+        self.assertEqual(chain.bits, ["top.u_a.q", "top.u_b.q", "top.lock", "top.u_c.q"])
+
+    def test_constant_values(self):
+        text = """
+        module top (input [69:0] a, input signed [3:0] s, input e, output [69:0] y, output [7:0] z);
+          assign y = e ? a : '0, z = s;
+        endmodule
+        """
+        df = verilox.compile(texts={"t.sv": text}).dataflow()
+        value = lambda given, name: df.with_constants(given).drivers(name)[0].expr
+        self.assertEqual(value({"top.e": 1, "top.a": 1 << 69}, "top.y").value, 1 << 69)
+        self.assertEqual(value({"top.e": 0}, "top.y").value, 0)
+        self.assertEqual(value({"top.e": 1}, "top.y").signal, "top.a")
+        self.assertEqual(value({"top.s": -2}, "top.z").value, 0xFE)
+        self.assertEqual(value({"top.s[3]": 0, "top.s[2:0]": 5}, "top.z").value, 5)
+        for bad in (16, -9, 1 << 80):
+            with self.assertRaises(ValueError):
+                df.with_constants({"top.s": bad})
+        with self.assertRaises(KeyError):
+            df.with_constants({"top.nope": 1})
 
 
 class Stub(unittest.TestCase):

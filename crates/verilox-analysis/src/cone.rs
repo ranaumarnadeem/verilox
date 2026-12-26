@@ -410,7 +410,7 @@ impl Dataflow {
             }
             self.read_by(&d.value, (low - d.lsb, end - d.lsb), &mut front);
         }
-        let (ends, mut cells) = self.ends(front, stop);
+        let (ends, mut cells) = self.ends(&mut front, stop);
         cells.append(&mut own);
         BitCone {
             bits: listed(ends),
@@ -429,7 +429,7 @@ impl Dataflow {
     /// it.
     pub(crate) fn ends(
         &self,
-        mut front: Front,
+        front: &mut Front,
         stop: &BTreeSet<SignalId>,
     ) -> (BTreeMap<SignalId, Ranges>, BTreeSet<InstanceId>) {
         let mut cells = BTreeSet::new();
@@ -449,7 +449,7 @@ impl Dataflow {
                         if let Origin::Cell { instance, .. } = d.origin {
                             cells.insert(instance);
                         }
-                        self.read_by(&d.value, (low - d.lsb, end - d.lsb), &mut front);
+                        self.read_by(&d.value, (low - d.lsb, end - d.lsb), front);
                     }
                 }
                 for (low, end) in driven.missing(low, end) {

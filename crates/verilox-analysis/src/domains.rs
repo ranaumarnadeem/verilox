@@ -150,7 +150,7 @@ impl<'a> Clocks<'a> {
             }
             Term::Logic => self.df.read_by(&clock.value, (0, 1), &mut front),
         }
-        let (ends, _) = self.df.ends(front, &BTreeSet::new());
+        let (ends, _) = self.df.ends(&mut front, &BTreeSet::new());
         let bits = ends.iter().flat_map(|(s, r)| {
             let each = r.iter().flat_map(|(a, b)| a..b);
             each.map(|b| (*s, b))
@@ -281,8 +281,8 @@ struct Reach {
 }
 
 impl Reach {
-    fn new(df: &Dataflow, front: Front) -> Reach {
-        let mut front = front;
+    /// What the bits of `front` reach, inside `cone` when there is one.
+    fn new(df: &Dataflow, mut front: Front, cone: Option<&HashMap<SignalId, Ranges>>) -> Reach {
         let mut loaded = BTreeSet::new();
         while let Some((s, bits)) = front.next() {
             for &i in df.reader_indexes(s) {
@@ -293,7 +293,14 @@ impl Reach {
                 }
                 for (a, b) in affected(&d.value, s, &bits).within(0, d.width.max(1)) {
                     let (low, end) = (d.lsb.saturating_add(a), d.lsb.saturating_add(b));
-                    front.add(d.signal, low, end);
+                    match cone {
+                        None => front.add(d.signal, low, end),
+                        Some(cone) => {
+                            let inside = cone.get(&d.signal).into_iter();
+                            let inside = inside.flat_map(|c| c.within(low, end));
+                            inside.for_each(|(low, end)| front.add(d.signal, low, end));
+                        }
+                    }
                 }
             }
         }
@@ -467,13 +474,41 @@ impl Finder<'_> {
         })
     }
 
+    /// Everything that registers and memories outside a domain read.
+    fn read_outside(&self, domain: usize) -> HashMap<SignalId, Ranges> {
+        let mut front = Front::default();
+        let mut read = |n: &Node| self.df.read_by(n, (0, u32::MAX), &mut front);
+        for (r, other) in self.df.registers.iter().zip(&self.domains.registers) {
+            if other.is_some_and(|d| d != domain) {
+                controls(r).for_each(&mut read);
+                r.async_reset.iter().for_each(|a| read(&a.when));
+                read(&r.next);
+            }
+        }
+        for (m, ports) in self.df.memories.iter().zip(&self.domains.ports) {
+            for (w, other) in m.writes.iter().zip(ports) {
+                if other.is_some_and(|d| d != domain) {
+                    w.enables.iter().for_each(&mut read);
+                    read(&w.address);
+                    read(&w.data);
+                }
+            }
+        }
+        self.df.ends(&mut front, &BTreeSet::new());
+        front.seen
+    }
+
     fn crossings_from(&self, from: usize, out: &mut Vec<Crossing>) {
         let mut front = Front::default();
+        let (mut inside, mut outside) = (0, 0);
         for (r, domain) in self.df.registers.iter().zip(&self.domains.registers) {
             if *domain == Some(from) {
                 let d = &self.df.drivers[r.driver];
                 let (low, end) = driven(d);
                 front.add(d.signal, low, end);
+                inside += 1;
+            } else {
+                outside += usize::from(domain.is_some());
             }
         }
         for (m, ports) in self.df.memories.iter().zip(&self.domains.ports) {
@@ -481,7 +516,9 @@ impl Finder<'_> {
                 front.add(m.signal, 0, self.df.numbers.width(m.signal));
             }
         }
-        let reach = Reach::new(self.df, front);
+        // Most of the design is not worth walking for a few registers.
+        let cone = (inside > outside).then(|| self.read_outside(from));
+        let reach = Reach::new(self.df, front, cone.as_ref());
         let mut add = |kind, from_bits, to_bits, to: usize, protection| {
             out.push(Crossing {
                 kind,

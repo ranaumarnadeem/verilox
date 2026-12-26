@@ -38,6 +38,6 @@ pub use testing::{ScanChain, TestIssue, TestIssueKind};
 #[doc(hidden)]
 pub mod internal {
     pub use crate::dump::write_text;
-    pub use crate::node::{is_operator, is_replication, node_text};
+    pub use crate::node::{is_operator, is_replication, node_text, total_width};
     pub use crate::select::find_bits;
 }

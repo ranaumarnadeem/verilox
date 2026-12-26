@@ -27,6 +27,10 @@ __all__ = [
     "Memory",
     "WritePort",
     "ReadPort",
+    "ClockDomain",
+    "Crossing",
+    "TestIssue",
+    "ScanChain",
     "StateMachine",
     "Transition",
     "Rewriter",
@@ -330,6 +334,59 @@ class StateMachine:
     transitions: list[Transition]
 
 @final
+class ClockDomain:
+    """The registers and memories that one clock loads. A divided clock is in
+    the domain of the register that makes it, a gated clock in that of the
+    clock it gates. `clocks` has several bits when logic such as a multiplexer
+    joins them."""
+
+    clocks: list[str]
+    registers: list[str]
+    memories: list[str]
+
+@final
+class Crossing:
+    """Registers and memories `source` of one clock domain that `target` of
+    another reads, as data or as asynchronous reset.
+
+    | `protection` | |
+    |---|---|
+    | `synchronizer` | each bit goes straight into a register that only loads the next one; for a reset, a chain that shifts a constant in |
+    | `enable` | loaded only under conditions of the receiving domain, which have to hold it off while it changes |
+    | `none` | anything else |
+
+    Bits that are synchronized side by side can still arrive one cycle
+    apart."""
+
+    kind: Literal["data", "reset"]
+    source: list[str]
+    target: list[str]
+    source_clocks: list[str]
+    target_clocks: list[str]
+    protection: Literal["none", "synchronizer", "enable"]
+
+@final
+class TestIssue:
+    """Registers whose clock or asynchronous reset no top-level input controls
+    directly. `source` is where the clock or reset is made."""
+
+    kind: Literal[
+        "gated clock", "derived clock", "constant clock", "derived reset", "active reset"
+    ]
+    source: str
+    registers: list[str]
+
+@final
+class ScanChain:
+    """The bits of registers and latches from `start` to a scan output, in shift
+    order. `start` is a top-level input when the chain is `complete`, and
+    otherwise the bit where it breaks."""
+
+    start: str
+    complete: bool
+    bits: list[str]
+
+@final
 class Dataflow:
     """The queries take the path of a signal, or bits of it as `signal`
     attributes name them, such as `top.q[3:0]`, `top.table[2]` or
@@ -342,7 +399,16 @@ class Dataflow:
     `path` returns the drivers by which a value gets from `source` to
     `target`, the one that reads `source` first: a path with the fewest
     drivers, or `None`. It crosses registers and memories only with
-    `registers=True`."""
+    `registers=True`.
+
+    `with_constants` returns the dataflow while signals or bits have fixed
+    values, such as `{"top.test_mode": 1}`: what follows from them is constant
+    too, and branches that cannot be taken are gone. Its `diagnostics` stay
+    those of the design.
+
+    `clock_crossings` leaves out what comes from top-level inputs, latches and
+    black boxes, whose clock is not known. Look at `test_issues` and
+    `scan_chain` with the test mode and scan enable inputs held active."""
 
     @property
     def diagnostics(self) -> list[Diagnostic]: ...
@@ -357,6 +423,11 @@ class Dataflow:
     def path(
         self, source: str, target: str, *, registers: bool = False
     ) -> Optional[list[Driver]]: ...
+    def with_constants(self, constants: dict[str, int]) -> Dataflow: ...
+    def clock_domains(self) -> list[ClockDomain]: ...
+    def clock_crossings(self) -> list[Crossing]: ...
+    def test_issues(self) -> list[TestIssue]: ...
+    def scan_chain(self, output: str) -> ScanChain: ...
     def registers(self) -> list[Register]: ...
     def latches(self) -> list[Latch]: ...
     def memories(self) -> list[Memory]: ...

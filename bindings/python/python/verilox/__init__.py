@@ -2,7 +2,9 @@
 """Verilog and SystemVerilog parser, elaborator and dataflow analyzer"""
 
 from ._verilox import (
+    ClockDomain,
     Connection,
+    Crossing,
     Dataflow,
     Design,
     Diagnostic,
@@ -18,8 +20,10 @@ from ._verilox import (
     Register,
     Rewriter,
     Rtlil,
+    ScanChain,
     Signal,
     StateMachine,
+    TestIssue,
     Transition,
     Type,
     Verilog,
@@ -50,6 +54,10 @@ __all__ = [
     "Memory",
     "WritePort",
     "ReadPort",
+    "ClockDomain",
+    "Crossing",
+    "TestIssue",
+    "ScanChain",
     "StateMachine",
     "Transition",
     "Rewriter",

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+mod clocks;
 mod expr;
 mod ty;
 
@@ -22,6 +23,7 @@ use verilox::syntax::{Define, KeywordVersion};
 use verilox::value::LogicVec;
 use verilox::Compiled;
 
+use clocks::{ClockDomain, Crossing, ScanChain, TestIssue};
 use expr::Expr;
 use ty::{Member, Type};
 
@@ -383,6 +385,13 @@ impl Design {
     fn bits(&self, text: &str) -> PyResult<SignalBits> {
         analysis::internal::find_bits(&self.c.design, text, &|path| self.find_signal(path))
             .ok_or_else(|| PyKeyError::new_err(format!("no signal or bits '{text}' in the design")))
+    }
+
+    fn width(&self, bits: SignalBits) -> u32 {
+        let signals = &self.c.design[bits.signal.instance()].signals;
+        let ty = signals.get(bits.signal.index()).map(|s| &s.ty);
+        let all = ty.map_or(0, analysis::internal::total_width);
+        bits.width.min(all.saturating_sub(bits.lsb))
     }
 
     /// The names of bits, or of their signals.
@@ -879,6 +888,39 @@ impl Dataflow {
         Ok(steps.map(|s| s.iter().map(step).collect()))
     }
 
+    /// The dataflow while some signals or bits have fixed values.
+    fn with_constants(&self, py: Python<'_>, constants: &Bound<'_, PyDict>) -> PyResult<Dataflow> {
+        let given = clocks::constants(self.design.get(), constants)?;
+        Ok(Dataflow {
+            design: self.design.clone_ref(py),
+            df: py.detach(|| self.df.with_constants(&given)),
+        })
+    }
+
+    /// The registers and memories that each clock loads.
+    fn clock_domains(&self, py: Python<'_>) -> Vec<ClockDomain> {
+        let design = &self.design.get().c.design;
+        py.detach(|| clocks::domains(design, &self.df))
+    }
+
+    /// What gets from one clock domain to another.
+    fn clock_crossings(&self, py: Python<'_>) -> Vec<Crossing> {
+        let design = &self.design.get().c.design;
+        py.detach(|| clocks::crossings(design, &self.df))
+    }
+
+    /// Registers whose clock or reset a scan test cannot control.
+    fn test_issues(&self, py: Python<'_>) -> Vec<TestIssue> {
+        let design = &self.design.get().c.design;
+        py.detach(|| clocks::test_issues(design, &self.df))
+    }
+
+    /// The registers through which a bit gets to a scan output.
+    fn scan_chain(&self, output: &str) -> PyResult<ScanChain> {
+        let d = self.design.get();
+        Ok(clocks::scan_chain(&d.c.design, &self.df, d.bits(output)?))
+    }
+
     /// Inferred registers.
     fn registers(slf: &Bound<'_, Self>) -> Vec<Register> {
         let this = slf.get();
@@ -1167,6 +1209,10 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Memory>()?;
     m.add_class::<WritePort>()?;
     m.add_class::<ReadPort>()?;
+    m.add_class::<ClockDomain>()?;
+    m.add_class::<Crossing>()?;
+    m.add_class::<TestIssue>()?;
+    m.add_class::<ScanChain>()?;
     m.add_class::<StateMachine>()?;
     m.add_class::<Transition>()?;
     m.add_class::<Rewriter>()?;

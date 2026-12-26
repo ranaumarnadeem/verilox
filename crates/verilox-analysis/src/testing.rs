@@ -165,7 +165,7 @@ impl Dataflow {
         };
         let mut front = Front::default();
         self.read_by(when, (0, 1), &mut front);
-        let (ends, _) = self.ends(front, &BTreeSet::new());
+        let (ends, _) = self.ends(&mut front, &BTreeSet::new());
         let held = ends.iter().any(|(s, bits)| {
             bits.iter().any(|(low, end)| {
                 self.drivers_in(*s, low, end)

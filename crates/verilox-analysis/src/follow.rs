@@ -65,6 +65,23 @@ fn operand(n: &Node, at: u32, signed: bool) -> Term {
     }
 }
 
+/// Values with more bits are not looked at bit by bit.
+const BITS: u32 = 64;
+
+/// Whether bits `0..width` all hold what `bit` asks for.
+fn all(width: u32, bit: impl Fn(u32) -> Term) -> Term {
+    if width > BITS {
+        return Term::Logic;
+    }
+    (0..width).map(bit).fold(Term::Const(true), Term::and)
+}
+
+/// Whether any bit of a condition is 1.
+fn truth(n: &Node) -> Term {
+    let width = n.width().unwrap_or(u32::MAX);
+    all(width, |i| bit_of(n, i).not()).not()
+}
+
 /// Bit `at` of a value.
 pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
     let copy = |signal: SignalId, bit: u32| Term::Copy {
@@ -93,15 +110,18 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
             ..
         } => match (bit_of(then_value, at), bit_of(else_value, at)) {
             (a, b) if a == b => a,
-            (Term::Const(a), Term::Const(_)) if cond.width() == Some(1) => {
-                bit_of(cond, 0).xor(Term::Const(!a))
-            }
+            (Term::Const(a), Term::Const(_)) => truth(cond).xor(Term::Const(!a)),
             _ => Term::Logic,
         },
         Node::Op {
             op, args, signed, ..
         } => {
-            let one = |n: &Node| n.width() == Some(1);
+            let equal = |a: &Node, b: &Node| {
+                let width = a.width().max(b.width()).unwrap_or(u32::MAX);
+                all(width, |i| {
+                    operand(a, i, *signed).xor(operand(b, i, *signed)).not()
+                })
+            };
             match (op.as_str(), args.as_slice()) {
                 ("{}", _) => {
                     let mut low = 0u32;
@@ -117,10 +137,12 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
                     Term::Const(false)
                 }
                 ("~", [a]) => operand(a, at, *signed).not(),
-                ("!", [a]) if one(a) => bit_of(a, 0).not(),
+                ("!", [a]) => truth(a).not(),
                 ("+", [a]) => operand(a, at, *signed),
                 ("$signed" | "$unsigned", [a]) => bit_of(a, at),
-                ("&" | "|" | "^", [a]) if one(a) => bit_of(a, 0),
+                ("|", [a]) => truth(a),
+                ("&", [a]) => all(a.width().unwrap_or(u32::MAX), |i| bit_of(a, i)),
+                ("^", [a]) if a.width() == Some(1) => bit_of(a, 0),
                 (_, [a]) if is_replication(op) => match a.width() {
                     Some(w) if w > 0 => bit_of(a, at % w),
                     _ => Term::Logic,
@@ -132,12 +154,10 @@ pub(crate) fn bit_of(n: &Node, at: u32) -> Term {
                 }
                 ("^", [a, b]) => operand(a, at, *signed).xor(operand(b, at, *signed)),
                 ("~^", [a, b]) => operand(a, at, *signed).xor(operand(b, at, *signed)).not(),
-                ("&&", [a, b]) if one(a) && one(b) => bit_of(a, 0).and(bit_of(b, 0)),
-                ("||", [a, b]) if one(a) && one(b) => {
-                    bit_of(a, 0).not().and(bit_of(b, 0).not()).not()
-                }
-                ("==", [a, b]) if one(a) && one(b) => bit_of(a, 0).xor(bit_of(b, 0)).not(),
-                ("!=", [a, b]) if one(a) && one(b) => bit_of(a, 0).xor(bit_of(b, 0)),
+                ("&&", [a, b]) => truth(a).and(truth(b)),
+                ("||", [a, b]) => truth(a).not().and(truth(b).not()).not(),
+                ("==", [a, b]) => equal(a, b),
+                ("!=", [a, b]) => equal(a, b).not(),
                 _ => Term::Logic,
             }
         }
