@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use verilox_elab::Direction;
 use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Definition, Library};
+use verilox_span::internal::on_large_stack;
 use verilox_span::{FileId, SourceDb, Span};
 use verilox_syntax::{KeywordVersion, Options, ParseOptions, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -182,37 +183,8 @@ impl Rewriter {
         old: &str,
         new: &str,
     ) -> Result<(), RewriteError> {
-        let c = &Opened::new(c);
-        let def = find_module(c, module)?;
-        check_name(new)?;
-        let names = declared(&def.node);
-        if !names.iter().any(|n| n == old) {
-            return Err(RewriteError::UnknownName {
-                module: module.into(),
-                name: old.into(),
-            });
-        }
-        if names.iter().any(|n| n == new) {
-            return Err(RewriteError::AlreadyDeclared {
-                module: module.into(),
-                name: new.into(),
-            });
-        }
-        let mut r = Renamer {
-            c,
-            module,
-            old,
-            new,
-            edits: Vec::new(),
-        };
-        r.walk(&def.node, false)?;
-        let port = is_port(&def.node, old);
-        let param = is_param(&def.node, old);
-        if port || param {
-            r.instances(module, port, param)?;
-        }
-        r.hierarchical()?;
-        self.edits.extend(r.edits);
+        let edits = on_large_stack(|| renamed(&Opened::new(c), module, old, new))?;
+        self.edits.extend(edits);
         Ok(())
     }
 
@@ -612,6 +584,40 @@ impl Rewriter {
         }
         Ok(())
     }
+}
+
+/// The edits that rename `old` of `module` to `new`.
+fn renamed(c: &Opened, module: &str, old: &str, new: &str) -> Result<Vec<Edit>, RewriteError> {
+    let def = find_module(c, module)?;
+    check_name(new)?;
+    let names = declared(&def.node);
+    if !names.iter().any(|n| n == old) {
+        return Err(RewriteError::UnknownName {
+            module: module.into(),
+            name: old.into(),
+        });
+    }
+    if names.iter().any(|n| n == new) {
+        return Err(RewriteError::AlreadyDeclared {
+            module: module.into(),
+            name: new.into(),
+        });
+    }
+    let mut r = Renamer {
+        c,
+        module,
+        old,
+        new,
+        edits: Vec::new(),
+    };
+    r.walk(&def.node, false)?;
+    let port = is_port(&def.node, old);
+    let param = is_param(&def.node, old);
+    if port || param {
+        r.instances(module, port, param)?;
+    }
+    r.hierarchical()?;
+    Ok(r.edits)
 }
 
 struct Renamer<'a> {
@@ -1014,27 +1020,27 @@ fn is_definition(kind: SyntaxKind) -> bool {
 /// Names declared directly in `scope`; a nested scope adds only its label.
 /// The block of a loop generate is labelled in the scope around the loop.
 fn declared(scope: &SyntaxNode) -> Vec<String> {
-    fn collect(node: &SyntaxNode, scope: &SyntaxNode, out: &mut Vec<String>) {
+    let mut out = Vec::new();
+    let mut open = vec![scope.clone()];
+    while let Some(node) = open.pop() {
         for ch in node.children() {
             if is_scope(ch.kind()) {
                 if ch.kind() == SyntaxKind::LoopGenerate {
                     out.extend(
                         ast::child(&ch, SyntaxKind::GenerateBlock).and_then(|b| ast::name_of(&b)),
                     );
-                } else if !(node == scope && scope.kind() == SyntaxKind::LoopGenerate) {
+                } else if !(node == *scope && scope.kind() == SyntaxKind::LoopGenerate) {
                     out.extend(ast::name_of(&ch));
                 }
             } else if ch.kind() == SyntaxKind::Name {
-                if node != scope && declares(node) {
+                if node != *scope && declares(&node) {
                     out.extend(ast::name_text(&ch));
                 }
             } else if ch.kind() != SyntaxKind::StructType {
-                collect(&ch, scope, out);
+                open.push(ch);
             }
         }
     }
-    let mut out = Vec::new();
-    collect(scope, scope, &mut out);
     out
 }
 

@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 
 use verilox_hir::internal as ast;
+use verilox_span::internal::on_large_stack;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::printer::{layout, Printer, Tok};
@@ -10,6 +11,11 @@ use crate::printer::{layout, Printer, Tok};
 /// parentheses, literals and names as written, non-ANSI module headers
 /// rewritten as ANSI headers.
 pub fn emit(root: &SyntaxNode) -> String {
+    let green = root.green().to_owned();
+    on_large_stack(|| file(&SyntaxNode::new_root(green.clone())))
+}
+
+fn file(root: &SyntaxNode) -> String {
     let mut p = Printer::new(None);
     for item in root.children() {
         match item.kind() {

@@ -11,7 +11,7 @@ pub mod internal {
     use verilox_syntax::{Parse, Preprocessed};
 
     pub use crate::ast::*;
-    pub use crate::index::Index;
+    pub use crate::index::{with_stack, Index};
     use crate::Library;
 
     /// A parsed file handed to [`library`].
@@ -38,7 +38,7 @@ use std::sync::Arc;
 use verilox_span::{FileId, Span};
 use verilox_syntax::{Expansion, SyntaxKind, SyntaxNode, SyntaxToken};
 
-use index::Tokens;
+use index::{Index, Tokens};
 
 /// Kind of a design unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -94,6 +94,8 @@ pub struct Library {
     /// Definitions in source order.
     pub definitions: Vec<Definition>,
     by_name: HashMap<String, usize>,
+    // Last, so that it is dropped after the nodes.
+    index: Index,
 }
 
 impl Library {

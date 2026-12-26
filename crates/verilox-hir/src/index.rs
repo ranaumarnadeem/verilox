@@ -2,8 +2,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use verilox_span::internal::on_large_stack;
 use verilox_span::{FileId, Span};
-use verilox_syntax::internal::{green, GreenNode};
+use verilox_syntax::internal::{deep, green, DeepTree, GreenNode};
 use verilox_syntax::{EventKind, Expansion, Preprocessed, SyntaxKind, SyntaxNode};
 
 use crate::internal::{name_of, Input};
@@ -71,13 +72,15 @@ struct File {
     green: GreenNode,
     tokens: Arc<Tokens>,
     states: HashMap<u32, (String, bool)>,
+    // Last, so that it is dropped after `green`.
+    deep: DeepTree,
 }
 
 /// What a [`Library`] is made from. Unlike the library it holds no syntax
 /// nodes, so threads can share it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Index {
-    files: Vec<File>,
+    files: Arc<[File]>,
 }
 
 impl Index {
@@ -92,6 +95,7 @@ impl Index {
                 green: green.clone(),
                 states: directive_states(green, &tokens, input.pp),
                 tokens: Arc::new(tokens),
+                deep: deep(input.parse).clone(),
             }
         });
         Index {
@@ -103,8 +107,11 @@ impl Index {
     /// definition of the same name replaces an earlier one, except that
     /// source files win over library files.
     pub fn library(&self) -> Library {
-        let mut lib = Library::default();
-        for f in &self.files {
+        let mut lib = Library {
+            index: self.clone(),
+            ..Library::default()
+        };
+        for f in self.files.iter() {
             let root = SyntaxNode::new_root(f.green.clone());
             for node in root.children() {
                 let kind = match node.kind() {
@@ -149,6 +156,17 @@ impl Index {
             });
         }
         lib
+    }
+}
+
+/// Runs `f` on `lib`, or when a tree nests deeply, on a large stack with the
+/// library opened again, because syntax nodes cannot cross threads.
+pub fn with_stack<T: Send>(lib: &Library, f: impl Fn(&Library) -> T + Sync) -> T {
+    let index = &lib.index;
+    if index.files.iter().any(|f| f.deep.is_deep()) {
+        on_large_stack(|| f(&index.library()))
+    } else {
+        f(lib)
     }
 }
 

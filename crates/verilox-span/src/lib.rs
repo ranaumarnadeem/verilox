@@ -401,6 +401,15 @@ pub mod internal {
             Err(_) => f(),
         })
     }
+
+    /// Drops `value` with the stack of [`on_large_stack`].
+    pub fn drop_on_large_stack<T: Send>(value: T) {
+        let worker = std::thread::Builder::new().stack_size(STACK);
+        std::thread::scope(|scope| {
+            // Without a thread the closure, and with it `value`, is dropped here.
+            let _ = worker.spawn_scoped(scope, move || drop(value));
+        });
+    }
 }
 
 #[cfg(test)]

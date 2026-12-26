@@ -21,6 +21,7 @@ pub use preprocess::{
 /// Items that sibling crates and tests use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::cst::DeepTree;
     pub use crate::lexer::{lex, Lexed, Lexer, Token};
     pub use crate::preprocess::{PpToken, Role};
     pub use rowan::{GreenNode, GreenNodeData, TextRange};
@@ -29,6 +30,11 @@ pub mod internal {
     /// threads.
     pub fn green(parse: &crate::Parse) -> &GreenNode {
         parse.green()
+    }
+
+    /// What frees the tree when it nests deeply.
+    pub fn deep(parse: &crate::Parse) -> &DeepTree {
+        parse.deep()
     }
 
     /// A node found again by kind and range in the tree it came from, which

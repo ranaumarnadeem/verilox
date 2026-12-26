@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use verilox::analysis::{state_machines, to_text, Dataflow, SignalBits};
-use verilox::elab::Design;
+use verilox::elab::{self, Design, Direction};
+use verilox::rewrite::Rewriter;
 use verilox::value::LogicVec;
-use verilox::Sources;
+use verilox::{codegen, Compiled, Sources};
 
 const LENGTH: usize = 6000;
 
@@ -27,6 +28,10 @@ fn repeated(f: impl Fn(&mut String, usize) -> std::fmt::Result) -> Result<String
     Ok(out)
 }
 
+fn expect(what: &str, ok: bool) -> Result<(), String> {
+    ok.then_some(()).ok_or(format!("wrong {what}"))
+}
+
 fn query(design: &Design, df: &Dataflow) -> Result<(), String> {
     let bits = |name: &str| SignalBits::find(design, name).ok_or(format!("no {name}"));
     let (a, s, y, q) = (
@@ -37,7 +42,6 @@ fn query(design: &Design, df: &Dataflow) -> Result<(), String> {
     );
     let none = BTreeSet::new();
     let read = df.fan_in_bits(y, &none).bits;
-    let expect = |what: &str, ok: bool| ok.then_some(()).ok_or(format!("wrong {what}"));
     expect("fan-in", read == [s, a])?;
     expect("fan-out", df.fan_out_bits(design, a, &none).contains(&q))?;
     expect("path", df.path(s, q, false).is_some_and(|p| p.len() == 2))?;
@@ -58,6 +62,25 @@ fn query(design: &Design, df: &Dataflow) -> Result<(), String> {
     expect("constant", fixed.fan_in_bits(y, &none).bits.is_empty())
 }
 
+fn write(c: &Compiled) -> Result<(), String> {
+    let long = |what: &str, text: &str| expect(what, text.len() > LENGTH);
+    let design = c.design.clone();
+    expect("hierarchy", elab::to_text(&design).contains("top"))?;
+    expect("hierarchy as JSON", elab::to_json(&design).contains("top"))?;
+    long("RTLIL", &codegen::emit_rtlil(&design).text)?;
+    let library = c.library();
+    long("Verilog", &codegen::emit_elaborated(&design, &library).text)?;
+    long("source", &codegen::emit(&library.units[0].root))?;
+    let mut edits = Rewriter::new();
+    let edited = edits
+        .rename(c, "top", "a", "renamed")
+        .and_then(|()| edits.add_port(c, "top", Direction::In, "", "added"))
+        .and_then(|()| edits.finish(c))
+        .map_err(|e| e.to_string())?;
+    let renamed = edited.first().map(|(_, text)| text.matches("renamed"));
+    expect("rename", renamed.is_some_and(|m| m.count() > LENGTH))
+}
+
 fn check(body: String) -> Result<(), String> {
     let source = module(&body);
     let run = move || {
@@ -67,7 +90,11 @@ fn check(body: String) -> Result<(), String> {
         if compiled.has_errors() {
             return Err(format!("{:?}", compiled.diagnostics.first()));
         }
-        query(&compiled.design, &compiled.dataflow())
+        query(&compiled.design, &compiled.dataflow())?;
+        write(&compiled)?;
+        let library = compiled.library();
+        drop(compiled);
+        expect("library", library.definitions.len() == 1)
     };
     let worker = std::thread::Builder::new().stack_size(1 << 20).spawn(run);
     let result = worker.map_err(|e| e.to_string())?.join();

@@ -5,6 +5,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use rowan::{GreenNode, GreenToken, NodeOrToken};
 use verilox_diag::{Code, Diagnostic};
+use verilox_span::internal::drop_on_large_stack;
 use verilox_span::{FileId, SourceDb, Span};
 
 use crate::kind::SyntaxKind;
@@ -51,6 +52,31 @@ pub struct Parse {
     /// Syntax errors, notes on kept non-synthesizable constructs and
     /// warnings on skipped verification constructs.
     pub diagnostics: Vec<Diagnostic>,
+    // Last, so that it is dropped after `green`.
+    deep: DeepTree,
+}
+
+/// How deep a tree may nest and still be freed on the caller's stack.
+const SHALLOW: usize = 256;
+
+/// Frees a tree that nests deeply without needing the caller's stack. Holds
+/// it for that, so whoever has one drops it after the nodes.
+#[derive(Clone, Debug)]
+pub struct DeepTree(Option<GreenNode>);
+
+impl DeepTree {
+    /// Whether the tree nests too deeply to walk it on the caller's stack.
+    pub fn is_deep(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+impl Drop for DeepTree {
+    fn drop(&mut self) {
+        if let Some(green) = self.0.take() {
+            drop_on_large_stack(green);
+        }
+    }
 }
 
 fn cst_kind(kind: SyntaxKind, role: Role) -> SyntaxKind {
@@ -86,10 +112,15 @@ pub fn parse(db: &SourceDb, pp: &Preprocessed, options: &ParseOptions) -> Parse 
     };
     let mut p = Parser::new(&input, options.strict);
     parser::source_file(&mut p);
-    let green = build(db, pp, &significant, p.events);
+    let (green, depth) = build(db, pp, &significant, p.events);
     let mut diagnostics = p.diags;
     resetall_inside(&green, pp, &mut diagnostics);
-    Parse { green, diagnostics }
+    let deep = DeepTree((depth > SHALLOW).then(|| green.clone()));
+    Parse {
+        green,
+        diagnostics,
+        deep,
+    }
 }
 
 /// LRM 22.3: `` `resetall`` is not allowed inside a design element.
@@ -268,11 +299,12 @@ fn build(
     pp: &Preprocessed,
     significant: &[usize],
     mut events: Vec<Event>,
-) -> GreenNode {
+) -> (GreenNode, usize) {
     let mut b = Builder::default();
     let mut next_pp = 0usize;
     let mut next_sig = 0usize;
     let mut depth = 0usize;
+    let mut deepest = 0usize;
     let mut chain = Vec::new();
 
     let emit = |b: &mut Builder, i: usize| {
@@ -323,6 +355,7 @@ fn build(
                     b.start_node(kind);
                     depth += 1;
                 }
+                deepest = deepest.max(depth);
             }
             Event::Finish => {
                 if depth == 1 {
@@ -355,12 +388,16 @@ fn build(
         b.finish_node();
         depth -= 1;
     }
-    b.finish()
+    (b.finish(), deepest)
 }
 
 impl Parse {
     pub(crate) fn green(&self) -> &GreenNode {
         &self.green
+    }
+
+    pub(crate) fn deep(&self) -> &DeepTree {
+        &self.deep
     }
 
     /// Root of the tree.

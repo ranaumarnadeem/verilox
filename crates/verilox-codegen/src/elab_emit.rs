@@ -820,6 +820,10 @@ pub struct Verilog {
 ///
 /// What this cannot represent is written as close as it can be and reported.
 pub fn emit_elaborated(design: &Design, lib: &Library) -> Verilog {
+    ast::with_stack(lib, |lib| elaborated(design, lib))
+}
+
+fn elaborated(design: &Design, lib: &Library) -> Verilog {
     let mut p = Printer::new(None);
     for item in lib.unit_items() {
         p.node(&item);

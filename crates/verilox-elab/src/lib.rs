@@ -27,7 +27,9 @@ use std::path::PathBuf;
 use la_arena::{Idx, RawIdx};
 use verilox_const::LogicVec;
 use verilox_diag::Diagnostic;
+use verilox_hir::internal::with_stack;
 use verilox_hir::Library;
+use verilox_span::internal::{drop_on_large_stack, on_large_stack};
 use verilox_span::{FileId, Span};
 use verilox_syntax::internal::SyntaxNodePtr;
 use verilox_syntax::SyntaxNode;
@@ -65,10 +67,28 @@ impl InstanceId {
 
 /// The instances of a design, indexed by [`InstanceId`]. Stored in chunks
 /// so that a large design never moves its instances to grow.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Instances {
     chunks: Vec<Vec<Instance>>,
     len: usize,
+}
+
+// Statements and expressions nest as deep as the chains in the source.
+impl Clone for Instances {
+    fn clone(&self) -> Instances {
+        on_large_stack(|| Instances {
+            chunks: self.chunks.clone(),
+            len: self.len,
+        })
+    }
+}
+
+impl Drop for Instances {
+    fn drop(&mut self) {
+        if self.len > 0 {
+            drop_on_large_stack(std::mem::take(&mut self.chunks));
+        }
+    }
 }
 
 const CHUNK: usize = 1024;
@@ -511,13 +531,14 @@ impl Design {
 
 /// Elaborates the definitions of `lib`.
 pub fn elaborate(lib: &Library, options: &Options) -> Design {
-    elab::Elab::new(lib, options, true).run()
+    with_stack(lib, |lib| elab::Elab::new(lib, options, true).run())
 }
 
 /// Items that sibling crates use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
     use verilox_const::LogicVec;
+    use verilox_hir::internal::with_stack;
     use verilox_hir::Library;
 
     use crate::{Design, InstanceId, Options};
@@ -529,7 +550,7 @@ pub mod internal {
 
     /// [`elaborate`](crate::elaborate) without copying equal instances.
     pub fn elaborate_each(lib: &Library, options: &Options) -> Design {
-        crate::elab::Elab::new(lib, options, false).run()
+        with_stack(lib, |lib| crate::elab::Elab::new(lib, options, false).run())
     }
 
     /// Typedef name of the element of a packed array, and the number of
