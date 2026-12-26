@@ -76,6 +76,7 @@ impl Expr {
             Node::Slice { .. } => "slice",
             Node::Op { op, .. } if op == "{}" => "concat",
             Node::Op { op, .. } if internal::is_operator(op) => "operator",
+            Node::Op { op, .. } if internal::is_replication(op) => "replicate",
             Node::Op { .. } => "call",
             Node::Mux { .. } => "conditional",
             Node::Hold => "hold",
@@ -141,7 +142,13 @@ impl Expr {
     /// The number of bits, when it is known.
     #[getter]
     fn width(&self) -> Option<u32> {
-        internal::width(self.node())
+        self.node().width()
+    }
+
+    /// Whether an operator works on signed numbers.
+    #[getter]
+    fn signed(&self) -> bool {
+        matches!(self.node(), Node::Op { signed: true, .. })
     }
 
     /// The number a constant without x and z is.

@@ -25,3 +25,4 @@ serde_json.workspace = true
 
 [dev-dependencies]
 verilox.workspace = true
+verilox-const.workspace = true

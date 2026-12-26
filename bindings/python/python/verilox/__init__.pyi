@@ -151,14 +151,15 @@ class Expr:
     | `operator` | one or two values | `operator` |
     | `call` | the arguments | `operator`, the name of the function |
     | `concat` | the parts, highest first | |
+    | `replicate` | the value | `operator`, such as `{4{}}` |
     | `conditional` | condition, value if true, value if false | |
     | `hold`, the previous value | | |
     | `unknown`, not modeled | what it depends on | |
 
-    `width` is `None` when the value alone does not say it. Operands of an
-    `operator`, and the two values of a `conditional`, may be narrower than
-    the result, which extends them; the tree does not say whether with zeros
-    or with the sign."""
+    `width` is `None` when the value alone does not say it. An operator
+    extends operands with fewer bits, with their sign when it is `signed` and
+    with zeros otherwise. A comparison extends the narrower side. Everywhere
+    else, missing bits are zeros."""
 
     kind: Literal[
         "constant",
@@ -169,6 +170,7 @@ class Expr:
         "operator",
         "call",
         "concat",
+        "replicate",
         "conditional",
         "hold",
         "unknown",
@@ -179,6 +181,7 @@ class Expr:
     path: Optional[str]
     lsb: Optional[int]
     width: Optional[int]
+    signed: bool
     value: Optional[int]
 
 @final

@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a short part select on the right side reads zeros above its bits when other bits are assigned later
+input_file: tests/fixtures/dataflow/part_zero_extended.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y
+top.s
+  comb input
+  read by top.y
+top.y
+  [0] comb always_comb @7:3 <- top.a[1]
+  [2:1] comb always_comb @7:3 <- (top.s ? top.a[1:0] : 2'b0)
+  [3] comb always_comb @7:3 <- 1'b0
+-- constants --
+top.y[3] = 1'b0
+-- cones --
+fan-out of top.a: top.y
+fan-out of top.s: top.y
+fan-in of top.y: top.a, top.s

@@ -625,6 +625,11 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-110 | `dataflow/udp_unnamed` | VLX-DATAFLOW, 29.8 | 3 | a primitive instance without a name drives its output like a named one |
 | DF-111 | `dataflow/fsm_struct_member` | VLX-DATAFLOW, 6.19, 7.2 | 3 | state machines in members of structures: an enum member loaded with the whole structure, and a member of a nested structure assigned on its own |
 | DF-112 | `dataflow/fsm_array_element` | VLX-DATAFLOW, 6.19, 7.4 | 3 | one state machine per element of an array of states; a counter and a tested bit of a vector are not state machines |
+| DF-113 | `dataflow/sensitivity_incomplete` | VLX-DATAFLOW, 9.4.2.1, 9.4.2.2 | 3 | signals and bits a block reads that its sensitivity list lacks; complete lists, constants and what the block itself assigns are not reported; W-SENSITIVITY |
+| DF-114 | `dataflow/case_item_covered` | VLX-DATAFLOW, 12.5, 12.5.1 | 3 | case items an earlier item covers, equal or through wildcards; overlapping patterns are not reported; W-CASE-COVERED |
+| DF-115 | `dataflow/loop_between_bits` | VLX-DATAFLOW, 11.4.8, 11.4.10 | 3 | a chain through the bits of one vector is not a loop; a path from a bit back to itself is; W-COMB-LOOP |
+| DF-116 | `dataflow/part_zero_extended` | VLX-DATAFLOW, 11.5.1, 11.6 | 3 | a short part select on the right side reads zeros above its bits when other bits are assigned later |
+| DF-117 | `dataflow/latch_bits` | VLX-DATAFLOW, 9.2.2.3 | 3 | a latch warning names the bits; those next to each other are one warning; W-LATCH-INFERRED |
 
 ### 8.6 Codegen
 

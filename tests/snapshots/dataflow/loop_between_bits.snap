@@ -1,0 +1,34 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a chain through the bits of one vector is not a loop; a path from a bit back to itself is, W-COMB-LOOP"
+input_file: tests/fixtures/dataflow/loop_between_bits.sv
+---
+== diagnostics ==
+W-COMB-LOOP 13:10 combinational loop through 'top.ring'
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.carry, top.seen, top.ring
+top.b
+  comb input
+  read by top.carry
+top.cin
+  comb input
+  read by top.carry
+top.carry
+  comb assign @11:10 <- {((top.a & top.b) | (top.carry[3:0] & (top.a | top.b))), top.cin}
+  read by top.carry
+top.seen
+  comb assign @12:10 <- (top.a | (top.seen >> 1))
+  read by top.seen
+top.ring
+  comb assign @13:10 <- (top.a ^ {top.ring[2:0], top.ring[3]})
+  read by top.ring
+-- cones --
+fan-out of top.a: top.carry, top.seen, top.ring
+fan-out of top.b: top.carry
+fan-out of top.cin: top.carry
+fan-in of top.carry: top.a, top.b, top.cin
+fan-in of top.seen: top.a
+fan-in of top.ring: top.a

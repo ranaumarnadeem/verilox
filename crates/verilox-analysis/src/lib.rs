@@ -11,6 +11,7 @@ mod exec;
 mod fsm;
 mod graph;
 mod index;
+mod lint;
 mod node;
 mod ranges;
 mod select;
@@ -31,11 +32,6 @@ pub use select::SignalBits;
 #[doc(hidden)]
 pub mod internal {
     pub use crate::dump::write_text;
-    pub use crate::node::{is_operator, node_text};
+    pub use crate::node::{is_operator, is_replication, node_text};
     pub use crate::select::find_bits;
-
-    /// Number of bits of a value, when the value alone says so.
-    pub fn width(node: &crate::Node) -> Option<u32> {
-        node.width()
-    }
 }

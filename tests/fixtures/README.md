@@ -165,6 +165,8 @@ becomes the source of truth and this table is generated from it.
 | `W-MULTI-DRIVER` | dataflow | Same bits driven by more than one driver |
 | `W-LATCH-INFERRED` | dataflow | Latch inferred from incomplete assignment |
 | `W-COMB-LOOP` | dataflow | Combinational loop |
+| `W-CASE-COVERED` | dataflow | Case item that is never chosen, as an earlier one covers it |
+| `W-SENSITIVITY` | dataflow | Sensitivity list without a signal that the block reads |
 | `W-LOOP-UNROLL` | dataflow | Loop whose iterations are not known |
 | `W-UNFOLLOWED` | dataflow | Construct whose effect the dataflow does not have, or has only in part |
 | `W-READMEM` | elab | Memory contents file that cannot be read, or text in it that is not an address or a word |

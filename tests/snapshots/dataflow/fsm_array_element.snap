@@ -17,7 +17,7 @@ top.req
   comb input
   read by top.lock
 top.ack
-  comb assign @22:10 <- ({(top.lock[1] == 1'b1), (top.lock[0] == 1'b1)} & replicate2({(top.count[0] & top.flags[2])}))
+  comb assign @22:10 <- ({(top.lock[1] == 1'b1), (top.lock[0] == 1'b1)} & {2{(top.count[0] & top.flags[2])}})
 top.lock
   [1] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[1] == 1'b0) ? (top.req[1] ? 1'b1 : hold) : (!top.req[1] ? 1'b0 : hold)))
   [0] register always_ff @10:3 <- (top.rst ? 1'b0 : ((top.lock[0] == 1'b0) ? (top.req[0] ? 1'b1 : hold) : (!top.req[0] ? 1'b0 : hold)))

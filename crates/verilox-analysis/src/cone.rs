@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use verilox_elab::{Design, InstanceId, SignalId};
 
 use crate::dataflow::{is_output, Dataflow, Driver, DriverKind, FanIn, Origin};
-use crate::node::Node;
+use crate::node::{is_replication, Node};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
 
@@ -31,17 +31,6 @@ pub struct PathStep {
 
 const ALL: (u32, u32) = (0, u32::MAX);
 
-/// The bits of a value of `width` bits that bits `low..end` of its extension
-/// come from. The highest bit stands for the bits above it, which repeat it
-/// when the extension is signed.
-fn clip(low: u32, end: u32, width: u32) -> (u32, u32) {
-    match width.checked_sub(1) {
-        Some(top) if end > width => (low.min(top), width),
-        Some(_) => (low, end),
-        None => (0, 0),
-    }
-}
-
 /// How the bits of an operator's result depend on the bits of its operands.
 enum Mapping {
     /// Each bit on the bits at the same position.
@@ -55,6 +44,8 @@ enum Mapping {
         up: bool,
     },
     Concat,
+    /// Copies of the operand side by side.
+    Repeat,
     /// Each bit on every bit.
     Mixed,
 }
@@ -62,7 +53,8 @@ enum Mapping {
 fn mapping(op: &str, args: &[Node]) -> Mapping {
     match (op, args) {
         ("{}", _) => Mapping::Concat,
-        ("~", [_]) | ("&" | "|" | "^" | "~^", [_, _]) => Mapping::Same,
+        (_, [_]) if is_replication(op) => Mapping::Repeat,
+        ("~" | "$signed" | "$unsigned", [_]) | ("&" | "|" | "^" | "~^", [_, _]) => Mapping::Same,
         ("+" | "-", [_] | [_, _]) | ("*", [_, _]) => Mapping::Below,
         ("<<" | "<<<" | ">>" | ">>>", [_, by]) => {
             let up = op.starts_with('<');
@@ -86,19 +78,27 @@ fn moved(at: u32, by: i64) -> u32 {
     }
 }
 
+/// `low..end` in an operand of `width` bits: the highest bit stands for the
+/// bits above it when the operator extends its sign, which are 0 otherwise.
+fn in_operand((low, end): (u32, u32), width: Option<u32>, signed: bool) -> (u32, u32) {
+    match width {
+        Some(w) if signed && end > w && w > 0 => (low.min(w - 1), w),
+        _ => (low, end),
+    }
+}
+
 /// Calls `f` with the bits of signals that bits `low..end` of `n` depend on.
-fn sources(n: &Node, (low, end): (u32, u32), f: &mut impl FnMut(SignalId, u32, u32)) {
+pub(crate) fn sources(n: &Node, range: (u32, u32), f: &mut impl FnMut(SignalId, u32, u32)) {
+    let (low, end) = (range.0, range.1.min(n.width().unwrap_or(u32::MAX)));
     if low >= end {
         return;
     }
     match n {
         Node::Const(_) | Node::Hold => {}
-        Node::Signal { signal, lsb, width } => {
-            let (low, end) = clip(low, end, *width);
+        Node::Signal { signal, lsb, .. } => {
             f(*signal, lsb.saturating_add(low), lsb.saturating_add(end));
         }
-        Node::Slice { base, lsb, width } => {
-            let (low, end) = clip(low, end, *width);
+        Node::Slice { base, lsb, .. } => {
             sources(base, (lsb.saturating_add(low), lsb.saturating_add(end)), f);
         }
         Node::Dynamic { signal, index, .. } => {
@@ -120,48 +120,77 @@ fn sources(n: &Node, (low, end): (u32, u32), f: &mut impl FnMut(SignalId, u32, u
             sources(else_value, (low, end), f);
         }
         Node::Unknown(args) => args.iter().for_each(|a| sources(a, ALL, f)),
-        Node::Op { op, args } => match mapping(op, args) {
-            Mapping::Same => args.iter().for_each(|a| sources(a, (low, end), f)),
-            Mapping::Below => args.iter().for_each(|a| sources(a, (0, end), f)),
-            Mapping::Mixed => args.iter().for_each(|a| sources(a, ALL, f)),
-            Mapping::Shift(by) => {
-                let from = (moved(low, -by), moved(end, -by));
-                args.iter().take(1).for_each(|a| sources(a, from, f));
-            }
-            Mapping::Move { up } => {
-                let from = if up { (0, end) } else { (low, u32::MAX) };
-                args.iter().take(1).for_each(|a| sources(a, from, f));
-                args.iter().skip(1).for_each(|a| sources(a, ALL, f));
-            }
-            Mapping::Concat => {
-                let mut at = 0u32;
-                for (i, a) in args.iter().enumerate().rev() {
-                    let Some(w) = a.width() else {
-                        if at < end {
-                            args[..=i].iter().for_each(|a| sources(a, ALL, f));
-                        }
-                        break;
-                    };
-                    let next = at.saturating_add(w);
-                    let part = (low.max(at) - at, end.min(next).saturating_sub(at));
-                    sources(a, part, f);
-                    at = next;
+        Node::Op {
+            op,
+            args,
+            width,
+            signed,
+        } => {
+            let mut take = |args: &[Node], range: (u32, u32)| {
+                for a in args {
+                    sources(a, in_operand(range, a.width(), *signed), f);
+                }
+            };
+            match mapping(op, args) {
+                Mapping::Same => take(args, (low, end)),
+                Mapping::Below => take(args, (0, end)),
+                Mapping::Mixed => take(args, ALL),
+                Mapping::Shift(by) => {
+                    let (low, end) = (moved(low, -by), moved(end, -by));
+                    let sign = op == ">>>" && *signed;
+                    let end = if sign { end } else { end.min(*width) };
+                    if low < end {
+                        take(&args[..1], (low, end));
+                    }
+                }
+                Mapping::Move { up } => {
+                    take(&args[..1], if up { (0, end) } else { (low, u32::MAX) });
+                    take(&args[1..], ALL);
+                }
+                Mapping::Repeat => {
+                    let w = args[0].width().unwrap_or(u32::MAX).max(1);
+                    let one = low / w == (end - 1) / w;
+                    let part = (low % w, (end - 1) % w + 1);
+                    take(args, if one { part } else { ALL });
+                }
+                Mapping::Concat => {
+                    let mut at = 0u32;
+                    for (i, a) in args.iter().enumerate().rev() {
+                        let Some(w) = a.width() else {
+                            if at < end {
+                                take(&args[..=i], ALL);
+                            }
+                            break;
+                        };
+                        let next = at.saturating_add(w);
+                        let part = (low.max(at) - at, end.min(next).saturating_sub(at));
+                        take(std::slice::from_ref(a), part);
+                        at = next;
+                    }
                 }
             }
-        },
+        }
     }
 }
 
 /// The bits of `n` that depend on `bits` of `signal`.
 fn affected(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
     let mut out = Ranges::default();
+    let all = reached(n, signal, bits);
+    for (low, end) in all.within(0, n.width().unwrap_or(u32::MAX)) {
+        out.add(low, end);
+    }
+    out
+}
+
+/// [`affected`], with bits above the highest one of `n`.
+fn reached(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
+    let mut out = Ranges::default();
     let of = |n: &Node| affected(n, signal, bits);
     let any = |args: &[Node]| args.iter().any(|a| !of(a).is_empty());
     let cut = |out: &mut Ranges, from: &Ranges, lsb: u32, width: u32| {
-        let end = lsb.saturating_add(width);
-        for (a, b) in from.within(lsb, end) {
-            out.add(a - lsb, if b == end { u32::MAX } else { b - lsb });
-        }
+        let parts = from.within(lsb, lsb.saturating_add(width));
+        parts.for_each(|(a, b)| out.add(a - lsb, b - lsb));
     };
     match n {
         Node::Const(_) | Node::Hold => {}
@@ -206,54 +235,80 @@ fn affected(n: &Node, signal: SignalId, bits: &Ranges) -> Ranges {
                 out.add(ALL.0, ALL.1);
             }
         }
-        Node::Op { op, args } => match mapping(op, args) {
-            Mapping::Same => {
-                for a in args {
-                    of(a).iter().for_each(|(a, b)| out.add(a, b));
-                }
-            }
-            Mapping::Below => {
-                for a in args {
-                    let low = of(a).iter().next();
-                    low.into_iter().for_each(|(a, _)| out.add(a, u32::MAX));
-                }
-            }
-            Mapping::Mixed => {
-                if any(args) {
-                    out.add(ALL.0, ALL.1);
-                }
-            }
-            Mapping::Shift(by) => {
-                for a in args.iter().take(1) {
-                    let moves = |(a, b): (u32, u32)| (moved(a, by), moved(b, by));
-                    of(a).iter().map(moves).for_each(|(a, b)| out.add(a, b));
-                }
-            }
-            Mapping::Move { up } => {
-                if any(&args[1..]) {
-                    out.add(ALL.0, ALL.1);
-                }
-                for (a, b) in of(&args[0]).iter() {
-                    let (low, end) = if up { (a, u32::MAX) } else { (0, b) };
-                    out.add(low, end);
-                }
-            }
-            Mapping::Concat => {
-                let mut at = 0u32;
-                for (i, a) in args.iter().enumerate().rev() {
-                    let Some(w) = a.width() else {
-                        if any(&args[..=i]) {
-                            out.add(at, u32::MAX);
-                        }
-                        break;
-                    };
-                    for (a, b) in of(a).within(0, w) {
-                        out.add(at.saturating_add(a), at.saturating_add(b));
+        Node::Op {
+            op,
+            args,
+            width,
+            signed,
+        } => {
+            let extended = |a: &Node| {
+                let mut bits = of(a);
+                if let Some(top) = a.width().and_then(|w| w.checked_sub(1)) {
+                    if *signed && bits.within(top, top + 1).next().is_some() {
+                        bits.add(top, u32::MAX);
                     }
-                    at = at.saturating_add(w);
+                }
+                bits
+            };
+            match mapping(op, args) {
+                Mapping::Same => {
+                    for a in args {
+                        extended(a).iter().for_each(|(a, b)| out.add(a, b));
+                    }
+                }
+                Mapping::Below => {
+                    for a in args {
+                        let low = of(a).iter().next();
+                        low.into_iter().for_each(|(a, _)| out.add(a, u32::MAX));
+                    }
+                }
+                Mapping::Mixed => {
+                    if any(args) {
+                        out.add(ALL.0, ALL.1);
+                    }
+                }
+                Mapping::Shift(by) => {
+                    let sign = op == ">>>" && *signed;
+                    let above = if sign { u32::MAX } else { *width };
+                    for (a, b) in extended(&args[0]).within(0, above) {
+                        out.add(moved(a, by), moved(b, by));
+                    }
+                }
+                Mapping::Move { up } => {
+                    if any(&args[1..]) {
+                        out.add(ALL.0, ALL.1);
+                    }
+                    for (a, b) in extended(&args[0]).iter() {
+                        let (low, end) = if up { (a, u32::MAX) } else { (0, b) };
+                        out.add(low, end);
+                    }
+                }
+                Mapping::Repeat => {
+                    let step = args[0].width().unwrap_or(u32::MAX).max(1);
+                    for (a, b) in of(&args[0]).iter() {
+                        let copies = (0..*width).step_by(step as usize);
+                        copies.for_each(|at| {
+                            out.add(at.saturating_add(a), at.saturating_add(b));
+                        });
+                    }
+                }
+                Mapping::Concat => {
+                    let mut at = 0u32;
+                    for (i, a) in args.iter().enumerate().rev() {
+                        let Some(w) = a.width() else {
+                            if any(&args[..=i]) {
+                                out.add(at, u32::MAX);
+                            }
+                            break;
+                        };
+                        for (a, b) in of(a).within(0, w) {
+                            out.add(at.saturating_add(a), at.saturating_add(b));
+                        }
+                        at = at.saturating_add(w);
+                    }
                 }
             }
-        },
+        }
     }
     out
 }
@@ -531,9 +586,10 @@ mod tests {
             let mut sub = || Box::new(build(next, depth - 1, sig));
             let (a, b, c) = (sub(), sub(), sub());
             let ops = [
-                "&", "|", "~^", "+", "-", "*", "==", "<<", ">>", "{}", "{}", "f",
+                "&", "|", "~^", "+", "-", "*", "==", "<<", ">>", ">>>", "{}", "f",
             ];
             let constant = |n| Node::Const(LogicVec::from_u64(3, u64::from(n), false));
+            let (width, signed) = (1 + next(10), next(2) == 0);
             match next(6) {
                 0 => Node::Mux {
                     cond: a,
@@ -549,14 +605,20 @@ mod tests {
                 2 => Node::Op {
                     op: ["<<", ">>", "~", "&"][next(4) as usize].into(),
                     args: vec![*a, constant(next(5))],
+                    width,
+                    signed,
                 },
                 3 => Node::Op {
-                    op: ["~", "&", "-", "!"][next(4) as usize].into(),
+                    op: ["~", "&", "-", "!", "{3{}}"][next(5) as usize].into(),
                     args: vec![*a],
+                    width,
+                    signed,
                 },
                 _ => Node::Op {
                     op: ops[next(ops.len() as u32) as usize].into(),
                     args: vec![*a, *b],
+                    width,
+                    signed,
                 },
             }
         }

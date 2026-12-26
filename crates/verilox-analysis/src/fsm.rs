@@ -6,7 +6,7 @@ use verilox_const::LogicVec;
 use verilox_elab::{Base, Design, SignalId, Ty, Value};
 
 use crate::dataflow::{Dataflow, DriverKind, Register};
-use crate::node::{node_text, signal_name, total_width, Node};
+use crate::node::{is_operator, node_text, signal_name, total_width, Node};
 
 /// One transition of a state machine.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,7 +48,7 @@ struct Leaf {
 /// What a condition says about the state: it is one of the values
 /// (`true`) or none of them (`false`).
 fn state_test(n: &Node, st: &Reg) -> Option<(bool, Vec<LogicVec>)> {
-    let Node::Op { op, args } = n else {
+    let Node::Op { op, args, .. } = n else {
         let one = || LogicVec::from_u64(1, 1, false);
         return (st.is_enum && st.is(n) && st.width == 1).then(|| (true, vec![one()]));
     };
@@ -108,7 +108,7 @@ fn norm(v: &LogicVec, width: u32) -> Option<LogicVec> {
 
 fn conjuncts(n: Node, out: &mut Vec<Node>) {
     match n {
-        Node::Op { op, args } if op == "&&" && args.len() == 2 => {
+        Node::Op { op, args, .. } if op == "&&" && args.len() == 2 => {
             for a in args {
                 conjuncts(a, out);
             }
@@ -136,38 +136,7 @@ fn is_bool(n: &Node) -> bool {
         | Node::Dynamic { width, .. }
         | Node::Select { width, .. } => *width == 1,
         Node::Const(v) => v.width() == 1,
-        Node::Op { op, args } => {
-            matches!(
-                op.as_str(),
-                "!" | "&&"
-                    | "||"
-                    | "=="
-                    | "!="
-                    | "==="
-                    | "!=="
-                    | "==?"
-                    | "!=?"
-                    | "<"
-                    | "<="
-                    | ">"
-                    | ">="
-            ) || (args.len() == 1 && matches!(op.as_str(), "&" | "|" | "^" | "~&" | "~|" | "~^"))
-        }
-        _ => false,
-    }
-}
-
-/// Whether the value is unsigned whatever the declarations say, so it
-/// zero-extends in a comparison.
-fn surely_unsigned(n: &Node) -> bool {
-    match n {
-        Node::Slice { .. } => true,
-        Node::Const(v) => !v.is_signed(),
-        Node::Op { args, .. } if args.len() == 1 => is_bool(n),
-        Node::Op { op, .. } => matches!(
-            op.as_str(),
-            "&&" | "||" | "==" | "!=" | "===" | "!==" | "==?" | "!=?" | "<" | "<=" | ">" | ">="
-        ),
+        Node::Op { op, width, .. } => *width == 1 && is_operator(op),
         _ => false,
     }
 }
@@ -182,55 +151,48 @@ fn operand(n: &Node) -> Node {
     }
 }
 
-fn op2(op: &str, a: Node, b: Node) -> Node {
-    Node::Op {
-        op: op.into(),
-        args: vec![a, b],
-    }
-}
-
 /// `!n`, with double negation removed and `||` distributed so that the
 /// result splits into conjuncts.
 fn negate(n: Node) -> Node {
     match n {
         Node::Const(ref v) => match v.to_bool() {
             Some(b) => bool_const(!b),
-            None => Node::Op {
-                op: "!".into(),
-                args: vec![n],
-            },
+            None => Node::logic("!", vec![n]),
         },
-        Node::Op { op, mut args } if op == "!" && args.len() == 1 => match args.pop() {
+        Node::Op { op, mut args, .. } if op == "!" && args.len() == 1 => match args.pop() {
             Some(a) if is_bool(&a) => a,
-            Some(a) => Node::Op {
-                op: "!".into(),
-                args: vec![Node::Op {
-                    op: "!".into(),
-                    args: vec![a],
-                }],
-            },
+            Some(a) => Node::logic("!", vec![Node::logic("!", vec![a])]),
             None => bool_const(false),
         },
-        Node::Op { op, mut args } if op == "||" && args.len() == 2 => {
+        Node::Op { op, mut args, .. } if op == "||" && args.len() == 2 => {
             let b = args.pop().map(negate);
             let a = args.pop().map(negate);
             match (a, b) {
-                (Some(a), Some(b)) => op2("&&", a, b),
+                (Some(a), Some(b)) => Node::logic("&&", vec![a, b]),
                 _ => bool_const(false),
             }
         }
-        other => Node::Op {
-            op: "!".into(),
-            args: vec![other],
-        },
+        other => Node::logic("!", vec![other]),
     }
 }
 
 /// Simplifies a condition without changing its truth. Also keeps the
 /// value of a one-bit expression.
 fn simplify(n: &Node) -> Node {
-    let Node::Op { op, args } = n else {
+    let Node::Op {
+        op,
+        args,
+        width,
+        signed,
+    } = n
+    else {
         return n.clone();
+    };
+    let same = |a: Node, b: Node| Node::Op {
+        op: op.clone(),
+        args: vec![a, b],
+        width: *width,
+        signed: *signed,
     };
     match (op.as_str(), args.as_slice()) {
         ("!", [a]) => negate(simplify(a)),
@@ -246,23 +208,23 @@ fn simplify(n: &Node) -> Node {
                 (Some(v), _) | (_, Some(v)) if v != and => bool_const(v),
                 (Some(_), _) if logical && is_bool(&b) => b,
                 (_, Some(_)) if logical && is_bool(&a) => a,
-                _ if logical => op2(if and { "&&" } else { "||" }, a, b),
-                _ => op2(op, a, b),
+                _ if logical => Node::logic(if and { "&&" } else { "||" }, vec![a, b]),
+                _ => same(a, b),
             }
         }
         ("==" | "!=", [a, b]) => {
             let (a, b) = (operand(a), operand(b));
             let (k, other) = match (&a, &b) {
                 (Node::Const(k), o) | (o, Node::Const(k)) if is_bool(o) => (k, o.clone()),
-                _ => return op2(op, a, b),
+                _ => return same(a, b),
             };
             // A signed one-bit value equal to a wider signed 1 would need
             // to sign-extend to 1, which it never does.
-            let one_ok = k.width() == 1 || !k.is_signed() || surely_unsigned(&other);
+            let one_ok = k.width() == 1 || !signed;
             match (k.to_u64().filter(|&v| v == 0 || one_ok), op == "==") {
                 (Some(1), true) | (Some(0), false) => other,
                 (Some(0), true) | (Some(1), false) => negate(other),
-                _ => op2(op, a, b),
+                _ => same(a, b),
             }
         }
         _ => n.clone(),
@@ -276,7 +238,7 @@ fn known(c: &Node, facts: &[(Node, bool)]) -> Option<bool> {
     if let Some((_, v)) = facts.iter().find(|(f, _)| f == c) {
         return Some(*v);
     }
-    let Node::Op { op, args } = c else {
+    let Node::Op { op, args, .. } = c else {
         return None;
     };
     match (op.as_str(), args.as_slice()) {
@@ -294,7 +256,7 @@ fn known(c: &Node, facts: &[(Node, bool)]) -> Option<bool> {
 }
 
 fn assume(c: &Node, value: bool, facts: &mut Vec<(Node, bool)>) {
-    if let Node::Op { op, args } = c {
+    if let Node::Op { op, args, .. } = c {
         match (op.as_str(), args.as_slice()) {
             ("!", [a]) if is_bool(a) => return assume(a, !value, facts),
             ("&&", [a, b]) if value => {
@@ -317,10 +279,10 @@ fn reduce(c: &Node, facts: &[(Node, bool)]) -> Node {
         return bool_const(v);
     }
     match c {
-        Node::Op { op, args } if matches!(op.as_str(), "!" | "&&" | "||") => simplify(&Node::Op {
-            op: op.clone(),
-            args: args.iter().map(|a| reduce(a, facts)).collect(),
-        }),
+        Node::Op { op, args, .. } if matches!(op.as_str(), "!" | "&&" | "||") => {
+            let args = args.iter().map(|a| reduce(a, facts));
+            simplify(&Node::logic(op, args.collect()))
+        }
         _ => c.clone(),
     }
 }
@@ -425,7 +387,7 @@ impl Walk<'_> {
             Node::Slice { base, lsb, width } if *width >= end => {
                 self.leaves(base, lsb.saturating_add(at))
             }
-            Node::Op { op, args } if op == "{}" => {
+            Node::Op { op, args, .. } if op == "{}" => {
                 let mut low = 0u32;
                 for a in args.iter().rev() {
                     let Some(w) = a.width() else {
@@ -535,7 +497,7 @@ fn tested_parts(design: &Design, df: &Dataflow) -> HashMap<SignalId, BTreeSet<(u
         return out;
     }
     let mut test = |n: &Node| {
-        let Node::Op { op, args } = n else { return };
+        let Node::Op { op, args, .. } = n else { return };
         if !matches!(op.as_str(), "==" | "===" | "!=" | "!==") {
             return;
         }
@@ -559,10 +521,10 @@ fn in_state(n: &Node, st: &Reg, f: &LogicVec) -> Node {
         return bool_const(pos == vs.contains(f));
     }
     match n {
-        Node::Op { op, args } if matches!(op.as_str(), "!" | "&&" | "||") => simplify(&Node::Op {
-            op: op.clone(),
-            args: args.iter().map(|a| in_state(a, st, f)).collect(),
-        }),
+        Node::Op { op, args, .. } if matches!(op.as_str(), "!" | "&&" | "||") => {
+            let args = args.iter().map(|a| in_state(a, st, f));
+            simplify(&Node::logic(op, args.collect()))
+        }
         _ => n.clone(),
     }
 }

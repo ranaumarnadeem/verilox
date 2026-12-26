@@ -8,8 +8,10 @@ use verilox_elab::{Design, Direction, InstanceId, InstanceKind, SignalId};
 use verilox_span::Span;
 
 use crate::clock::{Clock, Timing};
+use crate::cone::sources;
 use crate::exec::{self, slice, Outcome};
 use crate::index::{Lists, Numbers};
+use crate::lint::Lint;
 use crate::node::{signal_name, Node};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
@@ -393,12 +395,14 @@ struct Found {
     /// What the analysis leaves out, and where.
     unfollowed: BTreeSet<(Span, String)>,
     proc_reads: BTreeSet<SignalId>,
+    lint: Lint,
 }
 
 fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
     for (index, p) in design[id].processes.iter().enumerate() {
         let out: Outcome = exec::run(design, id, p);
         let edge = is_edge_triggered(p);
+        let first_event = found.events.len();
         for e in &p.events {
             let edge = e.edge != Edge::Any;
             let mut named = e.expr.signals();
@@ -427,7 +431,18 @@ fn run_processes(design: &Design, id: InstanceId, found: &mut Found) {
         if !matches!(p.kind, ProcessKind::Initial | ProcessKind::Final) {
             found.loops.extend(&out.loops);
             found.unfollowed.extend(out.unfollowed);
+            found.lint.case_items(&p.body);
         }
+        let listed: Vec<SignalBits> = found.events[first_event..].iter().map(|e| e.0).collect();
+        let assigned: Vec<SignalId> = out.values.iter().map(|v| v.0).collect();
+        let written = out.mem_writes.iter().flat_map(|w| {
+            let data = [&w.addr, &w.data];
+            data.into_iter().chain(&w.conds)
+        });
+        let values = out.values.iter().map(|(_, seg)| &seg.node);
+        let values = values.chain(written);
+        let lint = &mut found.lint;
+        lint.sensitivity(design, p, &listed, &assigned, values);
         for (sig, seg) in out.values {
             let kind = match p.kind {
                 ProcessKind::Initial | ProcessKind::Final => DriverKind::Initial,
@@ -488,6 +503,8 @@ fn memory_drivers<'a>(
             value: Node::Op {
                 op: "write".into(),
                 args: args.collect(),
+                width: total_width(design, signal),
+                signed: false,
             },
             origin: Origin::MemoryWrite,
             kind: DriverKind::Memory,
@@ -576,6 +593,9 @@ pub fn analyze(design: &Design) -> Dataflow {
     infer_registers(&mut df, &found.timing);
     infer_memories(&mut df, found.mem_writes);
     check(design, &mut df, &order, &found.task_reads);
+    let changes = |s: SignalId| df.drivers_of(s).any(|d| d.kind != DriverKind::Initial);
+    let lint: Vec<Diagnostic> = found.lint.finish(design, changes).collect();
+    df.diagnostics.extend(lint);
     df.diagnostics.extend(found.loops.into_iter().map(|span| {
         Diagnostic::new(
             Code::LoopUnroll,
@@ -736,6 +756,8 @@ fn cell_drivers(design: &Design, df: &mut Dataflow, id: InstanceId) {
                 value: Node::Op {
                     op: inst.definition.clone(),
                     args: inputs.clone(),
+                    width,
+                    signed: false,
                 },
                 origin: Origin::Cell {
                     instance: id,
@@ -829,10 +851,7 @@ fn infer_registers(df: &mut Dataflow, timing: &HashMap<(InstanceId, usize), Timi
                     else_value: els,
                     ..
                 } if *then == Node::Hold => {
-                    enables.push(Node::Op {
-                        op: "!".into(),
-                        args: vec![*cond],
-                    });
+                    enables.push(Node::logic("!", vec![*cond]));
                     node = *els;
                 }
                 other => {
@@ -980,16 +999,26 @@ fn check(
             ));
         }
     }
-    for l in &df.latches {
-        if l.intended {
-            continue;
-        }
+    let mut latched: Vec<(SignalId, Span, Ranges)> = Vec::new();
+    for l in df.latches.iter().filter(|l| !l.intended) {
         let d = &df.drivers[l.driver];
-        diags.push(Diagnostic::new(
-            Code::LatchInferred,
-            d.span,
-            format!("latch inferred for '{}'", name(d.signal)),
-        ));
+        let same = |g: &&mut (SignalId, Span, Ranges)| (g.0, g.1) == (d.signal, d.span);
+        let end = d.lsb.saturating_add(d.width);
+        match latched.last_mut().filter(same) {
+            Some(g) => g.2.add(d.lsb, end),
+            None => {
+                let mut bits = Ranges::default();
+                bits.add(d.lsb, end);
+                latched.push((d.signal, d.span, bits));
+            }
+        }
+    }
+    for (signal, span, bits) in &latched {
+        for (low, end) in bits.iter() {
+            let bits = signal_name(design, *signal, low, end - low);
+            let message = format!("latch inferred for '{bits}'");
+            diags.push(Diagnostic::new(Code::LatchInferred, *span, message));
+        }
     }
     let tops_in = top_inputs(design);
     for &id in order {
@@ -1063,29 +1092,20 @@ fn bit_loop(design: &Design, df: &Dataflow, scc: &[SignalId]) -> bool {
             if d.kind != DriverKind::Comb || d.origin == Origin::External {
                 continue;
             }
-            let mut reads = Vec::new();
-            d.value.visit(&mut |n| match n {
-                Node::Signal {
-                    signal: sig,
-                    lsb,
-                    width,
-                } if base.contains_key(sig) => reads.push((*sig, *lsb, *width)),
-                Node::Dynamic { signal: sig, .. } if base.contains_key(sig) => {
-                    reads.push((*sig, 0, u32::MAX))
+            for bit in 0..d.width.min(tw.saturating_sub(d.lsb)) {
+                if edges > LIMIT * 16 {
+                    return true;
                 }
-                _ => {}
-            });
-            for (rs, rl, rw) in reads {
-                let (from, fw) = base[&rs];
-                for rb in rl..rl.saturating_add(rw).min(fw) {
-                    for db in d.lsb..d.lsb.saturating_add(d.width).min(tw) {
-                        succ[from + rb as usize].push(to + db as usize);
+                sources(&d.value, (bit, bit + 1), &mut |s, low, end| {
+                    edges += 1;
+                    let Some(&(from, width)) = base.get(&s) else {
+                        return;
+                    };
+                    for b in low..end.min(width) {
+                        succ[from + b as usize].push(to + (d.lsb + bit) as usize);
                         edges += 1;
-                        if edges > LIMIT * 16 {
-                            return true;
-                        }
                     }
-                }
+                });
             }
         }
     }

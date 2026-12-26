@@ -1,0 +1,41 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "case items an earlier item covers, equal or through wildcards, are W-CASE-COVERED; overlapping patterns are not"
+input_file: tests/fixtures/dataflow/case_item_covered.sv
+---
+== diagnostics ==
+W-CASE-COVERED 12:14 an earlier case item covers '2'b0'
+W-CASE-COVERED 14:7 an earlier case item covers '2'b10'
+W-CASE-COVERED 20:7 an earlier case item covers '2'b10'
+W-CASE-COVERED 33:7 an earlier case item covers '2'b11'
+== output ==
+-- signals --
+top.s
+  comb input
+  read by top.w, top.x, top.y, top.z
+top.a
+  comb input
+  read by top.w, top.x, top.y, top.z
+top.b
+  comb input
+  read by top.w, top.x, top.y, top.z
+top.c
+  comb input
+  read by top.w, top.x, top.y, top.z
+top.w
+  comb always_comb @9:3 <- ((top.s == 2'b0) ? top.a : (((top.s == 2'b1) || (top.s == 2'b0)) ? top.b : ((top.s == 2'b10) ? top.c : ((top.s == 2'b10) ? 1'b1 : 1'b0))))
+top.x
+  comb always_comb @17:3 <- ((top.s ==? 2'b1z) ? top.a : ((top.s ==? 2'b10) ? top.b : ((top.s ==? 2'bz1) ? top.c : 1'b0)))
+top.y
+  comb always_comb @24:3 <- ((top.s ==? 2'bx0) ? top.a : ((top.s ==? 2'b1z) ? top.b : top.c))
+top.z
+  comb always_comb @30:3 <- ((top.s ==? 2'bz1) ? top.a : ((top.s ==? 2'b11) ? top.b : top.c))
+-- cones --
+fan-out of top.s: top.w, top.x, top.y, top.z
+fan-out of top.a: top.w, top.x, top.y, top.z
+fan-out of top.b: top.w, top.x, top.y, top.z
+fan-out of top.c: top.w, top.x, top.y, top.z
+fan-in of top.w: top.s, top.a, top.b, top.c
+fan-in of top.x: top.s, top.a, top.b, top.c
+fan-in of top.y: top.s, top.a, top.b, top.c
+fan-in of top.z: top.s, top.a, top.b, top.c

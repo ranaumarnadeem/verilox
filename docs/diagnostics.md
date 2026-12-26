@@ -1331,6 +1331,89 @@ Reports:
 W-COMB-LOOP 9:10 combinational loop through 'top.loop_p', 'top.loop_q'
 ```
 
+## `W-CASE-COVERED`
+
+Case item that is never chosen, as an earlier one covers it, warning.
+
+Example, `tests/fixtures/dataflow/case_item_covered.sv`:
+
+```systemverilog
+module top (input logic [1:0] s, input logic a, b, c, output logic w, x, y, z);
+  localparam logic [1:0] LAST = 2'd2;
+  always_comb
+    case (s)
+      2'b00: w = a;
+      2'b01, 2'b00: w = b;
+      LAST: w = c;
+      2'b10: w = 1'b1;
+      default: w = 1'b0;
+    endcase
+  always_comb
+    casez (s)
+      2'b1?: x = a;
+      2'b10: x = b;
+      2'b?1: x = c;
+      default: x = 1'b0;
+    endcase
+  always_comb
+    casex (s)
+      2'bx0: y = a;
+      2'b1z: y = b;
+      default: y = c;
+    endcase
+  always_comb
+    case (s) inside
+      2'b?1: z = a;
+      2'b11: z = b;
+      default: z = c;
+    endcase
+endmodule
+```
+
+Reports:
+
+```text
+W-CASE-COVERED 12:14 an earlier case item covers '2'b0'
+W-CASE-COVERED 14:7 an earlier case item covers '2'b10'
+W-CASE-COVERED 20:7 an earlier case item covers '2'b10'
+W-CASE-COVERED 33:7 an earlier case item covers '2'b11'
+```
+
+## `W-SENSITIVITY`
+
+Sensitivity list without a signal that the block reads, warning.
+
+Example, `tests/fixtures/dataflow/sensitivity_incomplete.sv`:
+
+```systemverilog
+module top (
+  input logic a, b, en, input logic [3:0] v, input logic [1:0] i,
+  output logic x, y, z, w, q, m
+);
+  logic [3:0] mem [0:3];
+  logic limit = 1'b1;
+  always @(a) x = a & b;
+  always @(v[3:2]) y = ^v;
+  always @(a, b, en) if (en) z = a & limit; else z = b;
+  always @(a or v) begin
+    w = a;
+    w = w ^ v[0];
+  end
+  always @(en) if (en) q = a;
+  always @(v) mem[v[1:0]] = v;
+  always @(i) m = mem[i][0];
+endmodule
+```
+
+Reports:
+
+```text
+W-SENSITIVITY 14:3 sensitivity list lacks 'b'
+W-SENSITIVITY 15:3 sensitivity list lacks 'v[1:0]'
+W-SENSITIVITY 21:3 sensitivity list lacks 'a'
+W-SENSITIVITY 23:3 sensitivity list lacks 'mem'
+```
+
 ## `W-LOOP-UNROLL`
 
 Loop whose iterations are not known, warning.

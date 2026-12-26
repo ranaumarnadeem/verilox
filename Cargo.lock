@@ -759,6 +759,7 @@ dependencies = [
  "verilox",
  "verilox-analysis",
  "verilox-codegen",
+ "verilox-const",
  "verilox-diag",
  "verilox-elab",
  "verilox-hir",

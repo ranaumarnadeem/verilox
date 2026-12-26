@@ -49,11 +49,17 @@ pub enum Node {
     /// Operator, function call or concatenation applied to operands.
     #[non_exhaustive]
     Op {
-        /// Operator spelling (`&`, `==`, `{}`), or the function name.
+        /// Operator spelling (`&`, `==`, `{}`, `{4{}}`), or the function name.
         op: String,
         /// Operands; for a function, its arguments and then the signals it
         /// reads by name.
         args: Vec<Node>,
+        /// Number of bits of the result. Operands with fewer bits than the
+        /// operator works on are extended, with their sign when `signed`.
+        width: u32,
+        /// Whether it works on signed numbers; for a comparison, whether it
+        /// compares them.
+        signed: bool,
     },
     /// Bits of another value.
     #[non_exhaustive]
@@ -133,28 +139,30 @@ impl Node {
         out
     }
 
+    /// A condition: an operator with a one-bit result.
+    pub(crate) fn logic(op: &str, args: Vec<Node>) -> Node {
+        Node::Op {
+            op: op.into(),
+            args,
+            width: 1,
+            signed: false,
+        }
+    }
+
     /// Number of bits, when the value alone says so.
-    pub(crate) fn width(&self) -> Option<u32> {
-        let widest = |args: &[Node]| args.iter().try_fold(0u32, |w, a| Some(w.max(a.width()?)));
+    pub fn width(&self) -> Option<u32> {
         match self {
             Node::Const(v) => Some(v.width()),
             Node::Signal { width, .. }
             | Node::Dynamic { width, .. }
             | Node::Select { width, .. }
+            | Node::Op { width, .. }
             | Node::Slice { width, .. } => Some(*width).filter(|w| *w != u32::MAX),
             Node::Mux {
                 then_value,
                 else_value,
                 ..
             } => Some(then_value.width()?.max(else_value.width()?)),
-            Node::Op { op, args } => match (op.as_str(), args.as_slice()) {
-                ("{}", _) => args.iter().try_fold(0u32, |w, a| w.checked_add(a.width()?)),
-                ("~" | "+" | "-", [_]) => widest(args),
-                ("&" | "|" | "^" | "~^" | "+" | "-" | "*" | "/" | "%", [_, _]) => widest(args),
-                ("<<" | "<<<" | ">>" | ">>>" | "**", [a, _]) => a.width(),
-                (o, _) if is_operator(o) => Some(1),
-                _ => None,
-            },
             Node::Hold | Node::Unknown(_) => None,
         }
     }
@@ -209,7 +217,7 @@ impl Node {
                 index.write(out, name);
                 out.push(']');
             }
-            Node::Op { op, args } => match (op.as_str(), args.as_slice()) {
+            Node::Op { op, args, .. } => match (op.as_str(), args.as_slice()) {
                 ("{}", _) => {
                     out.push('{');
                     write_list(out, args, name);
@@ -218,6 +226,14 @@ impl Node {
                 (o, [a]) if is_operator(o) => {
                     out.push_str(o);
                     a.write(out, name);
+                }
+                (o, [a]) if is_replication(o) => {
+                    out.push_str(o.trim_end_matches('}'));
+                    match a {
+                        Node::Op { op, args, .. } if op == "{}" => write_list(out, args, name),
+                        _ => a.write(out, name),
+                    }
+                    out.push_str("}}");
                 }
                 (o, [a, b]) if is_operator(o) => {
                     out.push('(');
@@ -294,6 +310,11 @@ pub fn node_text(design: &Design, node: &Node) -> String {
 /// Whether `op` is an operator symbol, not the name of a function.
 pub fn is_operator(op: &str) -> bool {
     op.chars().all(|c| "+-*/%&|^~!<>=?".contains(c))
+}
+
+/// Whether `op` is a replication, spelled `{4{}}`.
+pub fn is_replication(op: &str) -> bool {
+    op.starts_with('{') && op != "{}"
 }
 
 /// Full name of a signal, with the member or the select that gives bits

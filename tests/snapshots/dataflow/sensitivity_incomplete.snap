@@ -1,0 +1,68 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "signals and bits a block reads that its sensitivity list lacks, W-SENSITIVITY; complete lists, constants and what the block itself assigns are not reported"
+input_file: tests/fixtures/dataflow/sensitivity_incomplete.sv
+---
+== diagnostics ==
+W-SENSITIVITY 14:3 sensitivity list lacks 'b'
+W-SENSITIVITY 15:3 sensitivity list lacks 'v[1:0]'
+W-LATCH-INFERRED 21:3 latch inferred for 'top.q'
+W-SENSITIVITY 21:3 sensitivity list lacks 'a'
+W-LATCH-INFERRED 22:3 latch inferred for 'top.mem'
+W-SENSITIVITY 23:3 sensitivity list lacks 'mem'
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.x, top.z, top.w, top.q, event control
+top.b
+  comb input
+  read by top.x, top.z, event control
+top.en
+  comb input
+  read by top.z, top.q, event control
+top.v
+  comb input
+  read by top.y, top.w, top.mem, event control
+top.i
+  comb input
+  read by top.m, event control
+top.x
+  comb always @14:3 <- (top.a & top.b)
+top.y
+  comb always @15:3 <- ^top.v
+top.z
+  comb always @16:3 <- (top.en ? (top.a & top.limit) : top.b)
+top.w
+  comb always @17:3 <- (top.a ^ top.v[0])
+top.q
+  latch always @21:3 <- (top.en ? top.a : hold)
+top.m
+  comb always @23:3 <- top.mem[top.i][0]
+top.mem
+  [3] latch always @22:3 <- ((top.v[1:0] == 2'b11) ? top.v : hold)
+  [2] latch always @22:3 <- ((top.v[1:0] == 2'b10) ? top.v : hold)
+  [1] latch always @22:3 <- ((top.v[1:0] == 2'b1) ? top.v : hold)
+  [0] latch always @22:3 <- ((top.v[1:0] == 2'b0) ? top.v : hold)
+  read by top.m
+top.limit
+  initial initial @13:9 <- 1'b1
+  read by top.z
+-- latches --
+top.q: (top.en ? top.a : hold), not intended
+top.mem[3]: ((top.v[1:0] == 2'b11) ? top.v : hold), not intended
+top.mem[2]: ((top.v[1:0] == 2'b10) ? top.v : hold), not intended
+top.mem[1]: ((top.v[1:0] == 2'b1) ? top.v : hold), not intended
+top.mem[0]: ((top.v[1:0] == 2'b0) ? top.v : hold), not intended
+-- cones --
+fan-out of top.a: top.x, top.z, top.w, top.q
+fan-out of top.b: top.x, top.z
+fan-out of top.en: top.z, top.q
+fan-out of top.v: top.y, top.w, top.m
+fan-out of top.i: top.m
+fan-in of top.x: top.a, top.b
+fan-in of top.y: top.v
+fan-in of top.z: top.a, top.b, top.en, top.limit
+fan-in of top.w: top.a, top.v
+fan-in of top.q: top.a, top.en
+fan-in of top.m: top.v, top.i

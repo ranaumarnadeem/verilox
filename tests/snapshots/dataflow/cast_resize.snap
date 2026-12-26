@@ -21,7 +21,7 @@ top.low_sum
 top.sum_with_carry
   comb assign @16:10 <- ({1'b0, top.a} + {1'b0, top.b})
 top.sign_extended
-  comb assign @17:10 <- {replicate4(top.s[3]), top.s}
+  comb assign @17:10 <- {{4{top.s[3]}}, top.s}
 top.zero_extended
   comb assign @18:10 <- {4'b0, top.a[3:0]}
 top.inverted

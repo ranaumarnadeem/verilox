@@ -1,0 +1,35 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a latch warning names the bits; those next to each other are one warning, W-LATCH-INFERRED"
+input_file: tests/fixtures/dataflow/latch_bits.sv
+---
+== diagnostics ==
+W-LATCH-INFERRED 8:3 latch inferred for 'top.p[1]'
+W-LATCH-INFERRED 8:3 latch inferred for 'top.q[6:4]'
+== output ==
+-- signals --
+top.en
+  comb input
+  read by top.q, top.p
+top.a
+  comb input
+  read by top.q, top.p
+top.q
+  [3:0] comb always @8:3 <- top.a
+  [5:4] latch always @8:3 <- (top.en ? top.a[1:0] : hold)
+  [6] latch always @8:3 <- (top.en ? top.a[2] : hold)
+  [7] comb always @8:3 <- 1'b0
+top.p
+  [0] comb always @8:3 <- top.a
+  [1] latch always @8:3 <- (top.en ? top.a : hold)
+-- latches --
+top.q[5:4]: (top.en ? top.a[1:0] : hold), not intended
+top.q[6]: (top.en ? top.a[2] : hold), not intended
+top.p[1]: (top.en ? top.a : hold), not intended
+-- constants --
+top.q[7] = 1'b0
+-- cones --
+fan-out of top.en: top.q, top.p
+fan-out of top.a: top.q, top.p
+fan-in of top.q: top.en, top.a
+fan-in of top.p: top.en, top.a
