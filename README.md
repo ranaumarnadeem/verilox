@@ -73,11 +73,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Check files for errors | `design.diagnostics` | `compiled.diagnostics` |
 | Walk the hierarchy with resolved parameters | `design.instances()` | `design.preorder()` |
 | Find what drives a signal and what reads it | `dataflow.drivers(path)`, `readers(path)` | `dataflow.drivers_of(signal)`, `readers_of` |
-| Trace fan-in and fan-out cones | `dataflow.fan_in(path)`, `fan_out(path)` | `dataflow.fan_in(signal)`, `fan_out` |
+| Trace fan-in and fan-out cones, also of single bits | `dataflow.fan_in(path)`, `fan_out(path)` | `dataflow.fan_in(signal)`, `fan_in_bits` |
+| Find a path between two signals | `dataflow.path(source, target)` | `dataflow.path` |
+| See the design with some inputs fixed | `dataflow.with_constants(values)` | `dataflow.with_constants` |
+| Check clock domain and reset crossings | `dataflow.clock_crossings()` | `dataflow.clock_crossings` |
+| Check clocks and resets for test, follow scan chains | `dataflow.test_issues()`, `scan_chain(output)` | `dataflow.test_issues`, `scan_chain` |
 | List registers with clocks, resets and enables | `dataflow.registers()` | `dataflow.registers` |
 | List latches and memories with their ports | `dataflow.latches()`, `memories()` | `dataflow.latches`, `memories` |
 | Extract state machines | `dataflow.state_machines()` | `analysis::state_machines` |
-| Find multiple drivers, latches, loops and undriven signals | `dataflow.diagnostics` | `dataflow.diagnostics` |
+| Find multiple drivers, latches, loops, races and undriven bits | `dataflow.diagnostics` | `dataflow.diagnostics` |
 | Read a large netlist module by module | `verilox.compile(files, expand=False)` | `Sources::expand` |
 | Rename signals, change ports, insert logic | `verilox.Rewriter` | `rewrite::Rewriter` |
 | Write Verilog, as written or elaborated | `design.emit()`, `design.emit_elaborated()` | `codegen::emit`, `codegen::emit_elaborated` |

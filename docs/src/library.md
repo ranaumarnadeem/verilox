@@ -24,6 +24,11 @@ a macro defined in one is defined in those after it, so a file of defines
 comes first. Other directives, such as `` `default_nettype``, apply to the
 file they are in.
 
+`Sources::texts` takes source text that is not in a file, with the name that
+diagnostics give it. `Sources::read_file_list` adds what a file list for `-f`
+of other tools names: sources, `+incdir+`, `+define+`, `-v` libraries, further
+lists and environment variables. Other options in it are ignored.
+
 `Compiled` holds the source database (for rendering diagnostics), the
 elaborated `Design` and every diagnostic, and can be sent to other threads.
 Its method `library` returns the definitions with their syntax trees, which
@@ -47,6 +52,15 @@ follows signals through ports.
 Enums that grow as the language coverage does, and structs the library
 fills in, are `#[non_exhaustive]`: match them with a `_` arm and read their
 fields. See [Stability](stability.md) for what the API promises.
+
+## Bits and cones
+
+`SignalBits` is a range of bits of a signal. `SignalBits::find` turns a name
+such as `top.r.state` or `top.q[7:4]` into one, with the declared members and
+indices, and `name` gives the name back. The bit queries of `Dataflow` take
+it: `drivers_of_bits`, `readers_of_bits`, `fan_in_bits`, `fan_out_bits`,
+`path`, `with_constants` and `scan_chain`. See [Dataflow](dataflow.md) for
+what each answers.
 
 ## Instance tree
 

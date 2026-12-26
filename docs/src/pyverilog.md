@@ -60,8 +60,9 @@ for d in design.diagnostics:
 
 The usual Pyverilog loop over terms and binds becomes a loop over signals
 and their drivers. A driver's value is the expression it assigns, with
-blocking temporaries substituted. Input ports have a driver of origin
-`input`, which Pyverilog's bind dictionary leaves out:
+blocking temporaries substituted, and `drv.expr` is the same as a tree with
+operators, operands and widths, like the `tree` of a bind. Input ports have a
+driver of origin `input`, which Pyverilog's bind dictionary leaves out:
 
 ```python
 dataflow = design.dataflow()

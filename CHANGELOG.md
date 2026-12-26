@@ -25,14 +25,30 @@ First release, as a Rust crate and a Python package.
   drivers, procedural assignments to nets, enum assignments without a cast,
   unknown types and undeclared names in constant expressions.
 - Dataflow: drivers, fan-in and fan-out, registers with clocks and resets,
-  latches, memories, state machines, and lint for multiple drivers,
-  latches, combinational loops, undriven and unused signals. Loops are
-  unrolled and tasks followed where they are called, with a warning for a
-  loop whose iterations are not known and a call that cannot be followed.
+  latches, memories and state machines, also of structure members and array
+  elements. Loops are unrolled and tasks followed where they are called, with
+  a warning for a loop whose iterations are not known and a call that cannot
+  be followed.
+- Queries for single bits: fan-in and fan-out with signals to stop at, and
+  the path between two signals. Values as trees of operators with their
+  widths.
+- The dataflow with some inputs fixed, such as a test mode.
+- Lint for multiple drivers, latches, combinational loops, undriven bits,
+  unused signals, incomplete sensitivity lists, `case` items that are never
+  chosen, and blocking assignments that race with another clocked block.
+- Clock domains, the data and resets that cross between them and how each
+  crossing is protected.
+- Checks for test: clocks and resets that no input controls, and scan chains
+  in shift order.
 - User-defined primitives as logic, latches and flip-flops, so that cell
-  libraries show their registers and clocks.
+  libraries show their registers and clocks. Instances of primitives need no
+  name.
 - A warning for what the dataflow does not follow, such as `force`, `tran`
   gates and waits inside an `always` block. RTLIL reports it as an error.
+- Sources from files, from text in memory and from the file lists of other
+  tools.
+- Chains of any length in `else if`, `?:`, `case` and operators, on a thread
+  with any stack size.
 - Elaboration without expanding instances (`expand` off), which holds each
   module once per set of parameter values and keeps large netlists small.
 - Output as normalized Verilog, elaborated Verilog, RTLIL for Yosys, with

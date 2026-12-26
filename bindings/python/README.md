@@ -54,6 +54,30 @@ for fsm in dataflow.state_machines():
         print(fsm.signal, t.source, "->", t.target, t.when)
 ```
 
+Follow single bits, look at a value as a tree, and fix inputs to see one mode
+of the design:
+
+```python
+print(dataflow.fan_in("top.next[0]", bits=True))
+for step in dataflow.path("top.start", "top.busy") or []:
+    print(step.signal, "=", step.value)
+
+expr = dataflow.drivers("top.busy")[0].expr
+print(expr.kind, expr.operator, [str(e) for e in expr.operands])
+
+test = dataflow.with_constants({"top.rst_n": 1})
+```
+
+Check clock domains and scan:
+
+```python
+for c in dataflow.clock_crossings():
+    print(c.source_clocks, "->", c.target_clocks, c.target, c.protection)
+for issue in test.test_issues():
+    print(issue.kind, issue.source, issue.registers)
+print(test.scan_chain("top.busy").bits)
+```
+
 Read a large netlist module by module, without a copy for each instance:
 
 ```python
@@ -90,7 +114,8 @@ with open("top.il", "w") as f:
     f.write(rtlil.text)
 ```
 
-`compile` also takes `libraries`, `include_dirs`, `defines` and
+`compile` also takes `texts` for source that is not in a file, `file_lists` as
+other tools read them with `-f`, `libraries`, `include_dirs`, `defines` and
 `blackbox_unknown`, for netlists whose cells are not defined.
 
 ## Documentation
