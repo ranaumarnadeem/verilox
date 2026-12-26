@@ -80,3 +80,21 @@ SourceFile
             NameExpr `a`
           OrderedArg `b`
             NameExpr `b`
+  PrimitiveDecl
+    Name `mux2`
+    UdpPortList `(y, s, a, b)`
+    PortDecl `output y;`
+      Declarator `y`
+        Name `y`
+    PortDecl `input s, a, b;`
+      Declarator `s`
+        Name `s`
+      Declarator `a`
+        Name `a`
+      Declarator `b`
+        Name `b`
+    UdpTable `table 0 0 ? : 0; 0 1 ? : 1; 1 ? 0 : 0; 1 ? 1 : 1; endtable`
+      UdpEntry `0 0 ? : 0;`
+      UdpEntry `0 1 ? : 1;`
+      UdpEntry `1 ? 0 : 0;`
+      UdpEntry `1 ? 1 : 1;`

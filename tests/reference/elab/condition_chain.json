@@ -1,0 +1,131 @@
+{
+  "fixture": "elab/condition_chain",
+  "instances": [
+    {
+      "definition": "top",
+      "kind": "module",
+      "params": {},
+      "path": "top",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "a"
+        },
+        {
+          "direction": "output",
+          "name": "b"
+        },
+        {
+          "direction": "output",
+          "name": "c"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "a",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "b",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        },
+        {
+          "kind": "var",
+          "name": "c",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "At": "3",
+        "Picked": "9",
+        "Tested": "15"
+      },
+      "path": "top.first",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "At": "639",
+        "Picked": "1917",
+        "Tested": "3195"
+      },
+      "path": "top.last",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    },
+    {
+      "definition": "leaf",
+      "kind": "module",
+      "params": {
+        "At": "640",
+        "Picked": "-1",
+        "Tested": "-1"
+      },
+      "path": "top.none",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[15:0]",
+          "width": 16
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "top"
+  ]
+}

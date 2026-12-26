@@ -120,7 +120,7 @@ codes! {
     LoopUnroll => "W-LOOP-UNROLL", "Loop whose iterations are not known";
     Unfollowed => "W-UNFOLLOWED", "Construct whose effect the dataflow does not have, or has only in part";
     ReadMem => "W-READMEM", "Memory contents file that cannot be read, or text in it that is not an address or a word";
-    Undriven => "W-UNDRIVEN", "Signal read but never driven";
+    Undriven => "W-UNDRIVEN", "Signal, or bits of one, read but never driven";
     Unused => "N-UNUSED", "Signal driven but never read";
     EmitUnsupported => "E-EMIT-UNSUPPORTED", "Construct the elaborated Verilog output cannot represent";
     RtlilUnsupported => "E-RTLIL-UNSUPPORTED", "Construct the RTLIL output cannot represent";

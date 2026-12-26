@@ -1061,6 +1061,14 @@ fn check(
                     format!("'{}' is read but never driven", name(sig)),
                 ));
             }
+            for (low, end) in undriven_part(df, sig).iter() {
+                let bits = signal_name(design, sig, low, end - low);
+                diags.push(Diagnostic::new(
+                    Code::Undriven,
+                    s.span,
+                    format!("'{bits}' is read but never driven"),
+                ));
+            }
             if driven && !read && !is_port {
                 diags.push(Diagnostic::new(
                     Code::Unused,
@@ -1088,6 +1096,32 @@ fn check(
         }
     }
     df.diagnostics = diags;
+}
+
+/// The bits of a signal that some process reads although only others have a
+/// driver.
+fn undriven_part(df: &Dataflow, sig: SignalId) -> Ranges {
+    let mut out = Ranges::default();
+    let mut driven = Ranges::default();
+    for d in df.drivers_of(sig) {
+        driven.add(d.lsb, d.lsb.saturating_add(d.width));
+    }
+    let open: Vec<(u32, u32)> = driven.missing(0, df.numbers.width(sig));
+    if driven.is_empty() || open.is_empty() {
+        return out;
+    }
+    let readers = df.readers_of(sig);
+    for d in readers.filter(|d| matches!(d.origin, Origin::Process { .. })) {
+        sources(&d.value, (0, d.width), &mut |s, low, end| {
+            for (a, b) in open.iter().filter(|_| s == sig) {
+                let (low, end) = (low.max(*a), end.min(*b));
+                if low < end {
+                    out.add(low, end);
+                }
+            }
+        });
+    }
+    out
 }
 
 /// Whether a signal-level loop is also a loop between bits: assignments

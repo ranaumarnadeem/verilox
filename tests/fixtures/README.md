@@ -174,7 +174,7 @@ becomes the source of truth and this table is generated from it.
 | `W-LOOP-UNROLL` | dataflow | Loop whose iterations are not known |
 | `W-UNFOLLOWED` | dataflow | Construct whose effect the dataflow does not have, or has only in part |
 | `W-READMEM` | elab | Memory contents file that cannot be read, or text in it that is not an address or a word |
-| `W-UNDRIVEN` | dataflow | Signal read but never driven |
+| `W-UNDRIVEN` | dataflow | Signal, or bits of one, read but never driven |
 | `N-UNUSED` | dataflow | Signal driven but never read |
 | `E-EMIT-UNSUPPORTED` | codegen | Construct the elaborated Verilog output cannot represent |
 | `E-RTLIL-UNSUPPORTED` | codegen | Construct the RTLIL output cannot represent |

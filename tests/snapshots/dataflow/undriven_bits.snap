@@ -1,0 +1,46 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "bits that are read although only other bits of the signal have a driver; bits that nobody reads and bits with an initial value are not reported, W-UNDRIVEN"
+input_file: tests/fixtures/dataflow/undriven_bits.sv
+---
+== diagnostics ==
+W-UNDRIVEN 8:15 'top.part[5]' is read but never driven
+W-UNDRIVEN 9:20 'top.lanes[1]' is read but never driven
+W-UNDRIVEN 10:51 'top.entry.valid' is read but never driven
+N-NONSYNTH 14:3 initial block is kept but ignored by analysis
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.part, top.set, top.lanes, top.entry
+top.i
+  comb input
+  read by top.y
+top.x
+  comb assign @16:10 <- (top.part[2] & top.part[5])
+top.y
+  comb assign @17:10 <- top.lanes[top.i][0]
+top.z
+  comb assign @18:10 <- top.entry.valid
+top.w
+  comb assign @19:10 <- ^top.set
+top.part
+  [3:0] comb assign @11:10 <- top.a
+  read by top.x
+top.set
+  [7:4] initial initial @14:3 <- 4'b1001
+  [3:0] comb assign @15:10 <- top.a
+  read by top.w
+top.lanes
+  [0] comb assign @12:10 <- top.a
+  read by top.y
+top.entry
+  .tag comb assign @13:10 <- top.a[2:0]
+  read by top.z
+-- cones --
+fan-out of top.a: top.x, top.y, top.w
+fan-out of top.i: top.y
+fan-in of top.x: top.a, top.part
+fan-in of top.y: top.a, top.i, top.lanes
+fan-in of top.z: top.entry
+fan-in of top.w: top.a, top.set

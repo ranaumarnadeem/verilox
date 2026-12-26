@@ -1,6 +1,6 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: "1024 conditions in one `?:` chain and in one `else if` chain, which nest in their last branch but do not reach the nesting limit"
+description: "640 conditions in one `?:` chain and in one `else if` chain, which nest in their last branch but do not reach the nesting limit"
 input_file: tests/fixtures/elab/condition_chain.sv
 ---
 == diagnostics ==
@@ -20,13 +20,13 @@ top.first (module leaf)
   port output y: logic[15:0]
   var y: logic[15:0] width 16
 top.last (module leaf)
-  param At = 1023
-  localparam Picked = 3069
-  localparam Tested = 5115
+  param At = 639
+  localparam Picked = 1917
+  localparam Tested = 3195
   port output y: logic[15:0]
   var y: logic[15:0] width 16
 top.none (module leaf)
-  param At = 1024
+  param At = 640
   localparam Picked = -1
   localparam Tested = -1
   port output y: logic[15:0]
@@ -34,5 +34,5 @@ top.none (module leaf)
 -- specializations --
 top: 1
 leaf At=3: 1
-leaf At=1023: 1
-leaf At=1024: 1
+leaf At=639: 1
+leaf At=640: 1

@@ -1543,21 +1543,33 @@ W-READMEM 9:11 cannot read memory file 'data/no_such_file.hex'
 
 ## `W-UNDRIVEN`
 
-Signal read but never driven, warning.
+Signal, or bits of one, read but never driven, warning.
 
-Example, `tests/fixtures/dataflow/undriven_signal.sv`:
+Example, `tests/fixtures/dataflow/undriven_bits.sv`:
 
 ```systemverilog
-module top (input logic a, output logic y);
-  logic never_driven;
-  assign y = a & never_driven;
+module top (input logic [3:0] a, input logic i, output logic x, y, z, w);
+  logic [7:0] part, set;
+  logic [1:0][3:0] lanes;
+  struct packed { logic valid; logic [2:0] tag; } entry;
+  assign part[3:0] = a;
+  assign lanes[0] = a;
+  assign entry.tag = a[2:0];
+  initial set[7:4] = 4'd9;
+  assign set[3:0] = a;
+  assign x = part[2] & part[5];
+  assign y = lanes[i][0];
+  assign z = entry.valid;
+  assign w = ^set;
 endmodule
 ```
 
 Reports:
 
 ```text
-W-UNDRIVEN 8:9 'top.never_driven' is read but never driven
+W-UNDRIVEN 8:15 'top.part[5]' is read but never driven
+W-UNDRIVEN 9:20 'top.lanes[1]' is read but never driven
+W-UNDRIVEN 10:51 'top.entry.valid' is read but never driven
 ```
 
 ## `N-UNUSED`
