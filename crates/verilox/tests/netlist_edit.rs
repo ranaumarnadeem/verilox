@@ -168,6 +168,25 @@ fn built_in_gates_are_instances() {
 }
 
 #[test]
+fn gates_keep_their_attributes() {
+    let n = read(
+        "module top(input a, output y, z, w);
+  (* keep, src = \"a.v:1\", keep = 8'h0f *) not g (y, a), h (z, a);
+  leaf #(2) l (.a(a), .y(w));
+endmodule
+module leaf #(parameter P = 1) (input a, output y); (* size = P *) not (y, a); endmodule",
+    );
+    let text = n.verilog();
+    for gate in ["g(y, a)", "h(z, a)"] {
+        let line = format!("  (* src = \"a.v:1\", keep = 8'h0f *)\n  not {gate};\n");
+        assert!(text.contains(&line), "{text}");
+    }
+    assert!(n
+        .modules()
+        .any(|(_, m)| m.is_text() && m.name.starts_with("leaf")));
+}
+
+#[test]
 fn gates_with_a_strength_or_a_delay_stay_text() {
     for gate in [
         "and #2 (y, a, b)",

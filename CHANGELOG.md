@@ -11,7 +11,8 @@ lists its deprecations, removals, breaking changes and behavior changes.
 
 - `Compiled::netlist` gives the design as modules of nets and instances, to look
   around in and to write as Verilog. A module that does more than connect
-  instances and nets is held as text. In Rust.
+  instances and nets is held as text. `Design.netlist()` in Python, with the
+  edits below as methods of modules, nets and instances.
 - `Netlist` can be edited: modules, ports, nets and instances added, removed and
   renamed, pins connected and disconnected, cells swapped, parameters and
   assignments set. An edit that breaks a rule is refused with an `EditError`.

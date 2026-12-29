@@ -9,6 +9,7 @@ to:
   where a value crosses between clocks,
 - check code for latches, loops and similar mistakes,
 - rename signals, change ports or insert logic without losing comments,
+- swap cells, insert buffers or flatten a netlist,
 - write a design out with its parameters applied, for a tool that reads less.
 
 Other tools fit better for other work:

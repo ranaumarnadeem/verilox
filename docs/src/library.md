@@ -92,6 +92,8 @@ what each answers.
 
 ## Netlists
 
+In Python see [Change a gate-level netlist](recipes/edit-netlist.md).
+
 `Compiled::netlist` gives the design as a `Netlist`: its modules, each held
 once for all its instances, with their nets, instances and assignments between
 nets.

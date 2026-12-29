@@ -124,6 +124,27 @@ fn root(e: &SyntaxNode) -> Option<String> {
     ast::path_segments(&e).into_iter().next()
 }
 
+/// The attributes before `node`, or `None` when a value is an expression. Of
+/// several with one name the last counts (LRM 5.12).
+fn literal_attributes(node: &SyntaxNode) -> Option<Vec<Attribute>> {
+    let mut found: Vec<Attribute> = Vec::new();
+    for list in ast::attributes(node) {
+        for spec in ast::children(&list, SyntaxKind::AttrSpec) {
+            let name = ast::ident_text(&ast::first_token(&spec)?);
+            let value = match ast::first_expr(&spec) {
+                Some(e) if e.kind() == SyntaxKind::LiteralExpr => {
+                    Some(ast::tokens(&e).map(|t| t.text().to_string()).collect())
+                }
+                Some(_) => return None,
+                None => None,
+            };
+            found.retain(|a| a.name != name);
+            found.push(Attribute { name, value });
+        }
+    }
+    Some(found)
+}
+
 fn attributes(list: &[elab::Attribute]) -> Vec<Attribute> {
     let one = |a: &elab::Attribute| Attribute {
         name: a.name.clone(),
@@ -389,13 +410,16 @@ impl Reader<'_> {
                 }
                 SyntaxKind::GateInstantiation if !is_timed(&node) => {
                     let kind = Gate::named(ast::first_token(&node)?.text())?;
+                    let attributes = literal_attributes(&node)?;
                     for g in ast::children(&node, SyntaxKind::GateInstance) {
                         let name = ast::name_of(&g).unwrap_or_default();
                         let name = match item.scope.as_str() {
                             scope if scope.is_empty() || name.is_empty() => name,
                             scope => format!("{scope}.{name}"),
                         };
-                        gates.push(self.gate(id, kind, &g, name, &mut processes)?);
+                        let mut gate = self.gate(id, kind, &g, name, &mut processes)?;
+                        gate.attributes.clone_from(&attributes);
+                        gates.push(gate);
                     }
                     0
                 }

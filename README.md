@@ -213,6 +213,7 @@ Recipes, with scripts to copy:
 - [Change code with a script](docs/src/recipes/edit.md)
 - [Review clocks, resets and crossings](docs/src/recipes/clocks.md)
 - [Work with a gate-level netlist](docs/src/recipes/netlist.md)
+- [Change a gate-level netlist](docs/src/recipes/edit-netlist.md)
 
 Reference:
 

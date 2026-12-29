@@ -848,7 +848,9 @@ class Stub(unittest.TestCase):
                 check(node, node.name, verilox)
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
-                    if isinstance(member, ast.FunctionDef) and not member.name.startswith("_"):
+                    if not isinstance(member, ast.FunctionDef) or member.name.startswith("_"):
+                        continue
+                    if not any(isinstance(d, ast.Attribute) for d in member.decorator_list):
                         check(member, f"{node.name}.{member.name}", getattr(verilox, node.name))
 
     def test_stub_names_exist(self):

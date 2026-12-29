@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 mod clocks;
 mod expr;
+mod netlist;
 mod syntax;
 mod ty;
 
@@ -631,6 +632,13 @@ impl Design {
             design: slf.clone().unbind(),
             df: slf.py().detach(|| c.dataflow()),
         })
+    }
+
+    /// The design as modules of nets and instances, to edit and to write as
+    /// Verilog. It is a copy: changes to it do not reach the design. Raises
+    /// `ValueError` when the design has errors.
+    fn netlist(slf: &Bound<'_, Self>) -> PyResult<netlist::Netlist> {
+        netlist::Netlist::of(slf)
     }
 
     fn __repr__(&self) -> String {
@@ -1586,5 +1594,13 @@ fn verilox_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<syntax::Node>()?;
     m.add_class::<Token>()?;
     m.add_class::<Rewriter>()?;
+    m.add_class::<netlist::Netlist>()?;
+    m.add_class::<netlist::NetlistModule>()?;
+    m.add_class::<netlist::NetlistInstance>()?;
+    m.add_class::<netlist::NetlistPin>()?;
+    m.add_class::<netlist::NetlistPort>()?;
+    m.add_class::<netlist::NetlistNet>()?;
+    m.add_class::<netlist::NetlistBit>()?;
+    m.add_class::<netlist::Endpoint>()?;
     Ok(())
 }

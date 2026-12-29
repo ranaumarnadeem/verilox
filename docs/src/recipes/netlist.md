@@ -139,6 +139,11 @@ counter.r1 ('DFF', {'CK': 'counter.clk', 'D': 'counter.n4', 'Q': 'counter.q[1]'}
 
 This needs no library. It compares names and not the function.
 
+## Change it
+
+`design.netlist()` gives modules of nets and instances that can be edited and
+written as Verilog, see [Change a gate-level netlist](edit-netlist.md).
+
 ## Large netlists
 
 A netlist with millions of cells fits in less memory with `expand=False`,

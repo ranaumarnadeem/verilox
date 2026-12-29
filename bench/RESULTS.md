@@ -45,6 +45,28 @@ input, best of five runs.
 2. The original reports `ccc.IN` as unread although an `else if` reads it,
    and misses `reg2` and `ccc.reg1`, which nothing reads.
 
+## Netlist edits against SpyDrNet
+
+`bench/compare_spydrnet.py`: the same edits with the Python API of both, on two
+instances of the PicoRV32 netlist (35,632 cells when flat). Best of three runs
+in CPU time, 2026-12-29, with other jobs running (load 24 to 30 on 10 CPUs).
+SpyDrNet is commit d5b9bd8 of its repository on Python 3.12.3.
+
+| Step | SpyDrNet | verilox | Ratio |
+|---|---|---|---|
+| read | 9.10 s | 1.14 s | 8x |
+| uniquify | 1.95 s | 0.03 s | 67x |
+| flatten | 1.42 s | 0.11 s | 13x |
+| swap 18,630 cells | 0.46 s | 0.04 s | 12x |
+| insert 1,863 buffers | 0.26 s | 0.15 s | 2x |
+| write | 2.31 s | 0.09 s | 25x |
+| all | 15.50 s | 1.56 s | 10x |
+| peak memory | 98 MiB | 166 MiB | 0.6x |
+
+Both results have the same number of cells of each kind. SpyDrNet does not read
+the netlist as Yosys writes it: its assignments were split into single bits, and
+those of unknown values left out.
+
 ## Larger designs
 
 Mean of ten runs after two warmups (hyperfine, no shell). yosys-slang is

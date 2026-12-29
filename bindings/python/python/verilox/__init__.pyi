@@ -3,7 +3,7 @@
 # declared here, and names that start with an underscore, are private.
 # String-valued kinds may gain new values in any release.
 from os import PathLike
-from typing import Iterator, Literal, Optional, Sequence, Union, final
+from typing import Iterator, Literal, Optional, Sequence, Union, final, overload
 
 __all__ = [
     "__version__",
@@ -36,6 +36,14 @@ __all__ = [
     "Node",
     "Token",
     "Rewriter",
+    "Netlist",
+    "NetlistModule",
+    "NetlistInstance",
+    "NetlistPin",
+    "NetlistPort",
+    "NetlistNet",
+    "NetlistBit",
+    "NetlistTerminal",
 ]
 
 __version__: str
@@ -371,6 +379,11 @@ class Design:
         """The elaborated design in RTLIL, which Yosys reads with `read_rtlil`.
         With `src`, every module, signal, cell and process has its place in the
         source as attribute `src`, which Yosys shows in its messages."""
+
+    def netlist(self) -> Netlist:
+        """The design as modules of nets and instances, to edit and to write as
+        Verilog. It is a copy: changes to it do not reach the design. Raises
+        `ValueError` when the design has errors."""
 
     def dataflow(self) -> Dataflow:
         """Analyzes what drives each signal. Raises `ValueError` when the design
@@ -753,3 +766,347 @@ class Rewriter:
         leaves the rewriter without edits. When a file is not UTF-8, two edits
         change the same text or a replacement breaks the syntax it raises
         `ValueError` and keeps them."""
+
+_Bit = Union[NetlistBit, Literal["0", "1", "x", "z"], None]
+_Connected = Union[
+    NetlistNet, NetlistBit, int, str, None, Sequence[Union[NetlistNet, NetlistBit, int, str, None]]
+]
+
+@final
+class Netlist:
+    """The modules of a design as nets and instances, each held once for all its
+    instances. `Design.netlist()` makes one from a design, `Netlist()` an empty
+    one. Its modules, nets and instances can be edited, and `verilog()` writes
+    the result. An edit that breaks a rule raises `ValueError` and changes
+    nothing."""
+
+    def __new__(cls) -> Netlist: ...
+
+    @property
+    def diagnostics(self) -> list[Diagnostic]:
+        """Constructs that the text of a module does not keep."""
+
+    @property
+    def modules(self) -> list[NetlistModule]:
+        """The modules. Those of a design are in an order from the top down."""
+
+    @property
+    def tops(self) -> list[NetlistModule]:
+        """The modules that no other one instantiates."""
+
+    def module(self, name: str) -> NetlistModule:
+        """The module named `name`. Raises `KeyError` when there is none."""
+
+    def add_module(self, name: str) -> NetlistModule:
+        """Adds an empty module."""
+
+    def set_direction(
+        self, cell: str, pin: str, direction: Literal["input", "output", "inout"]
+    ) -> None:
+        """Tells the direction of a pin of a cell that the netlist does not define:
+        `input`, `output` or `inout`. It holds for all instances of the cell."""
+
+    def keep_only(self, tops: Sequence[NetlistModule]) -> None:
+        """Removes every module but `tops` and those below them."""
+
+    def copy(self) -> Netlist:
+        """A copy to edit apart from this one."""
+
+    def verilog(self) -> str:
+        """The netlist as Verilog."""
+
+@final
+class NetlistModule:
+    """A module of a netlist. Two are equal when they are the same module of the
+    same netlist."""
+
+    @property
+    def name(self) -> str:
+        """Name. Setting it renames the module, in its instances too."""
+
+    @name.setter
+    def name(self, value: str, /) -> None: ...
+
+    @property
+    def is_text(self) -> bool:
+        """Whether the module is held as text, because it does more than connect
+        instances and nets. It has ports only and cannot be edited."""
+
+    @property
+    def attributes(self) -> dict[str, Optional[str]]:
+        """Attributes of the definition with their values as Verilog text, `None` for
+        one without a value."""
+
+    @property
+    def ports(self) -> list[NetlistPort]:
+        """The ports in declaration order."""
+
+    @property
+    def nets(self) -> list[NetlistNet]:
+        """The nets, those of the ports among them."""
+
+    def instances(self, cell: Optional[str] = None) -> list[NetlistInstance]:
+        """The instances, or only those of the module or cell named `cell`."""
+
+    @property
+    def assigns(self) -> list[tuple[list[_Bit], list[_Bit]]]:
+        """The assignments between nets: what is driven and what drives it, the lowest
+        bit first."""
+
+    def net(self, name: str) -> NetlistNet:
+        """The net named `name`. Raises `KeyError` when there is none."""
+
+    def instance(self, name: str) -> NetlistInstance:
+        """The instance named `name`. Raises `KeyError` when there is none."""
+
+    def add_net(self, name: str, width: int = 1) -> NetlistNet:
+        """Adds a net of `width` bits."""
+
+    def add_port(
+        self, name: str, direction: Literal["input", "output", "inout"], width: int = 1
+    ) -> NetlistNet:
+        """Adds a port, which is the net of that name. The instances of the module
+        leave it open."""
+
+    def remove_port(self, name: str) -> None:
+        """Makes a port a plain net. The instances of the module lose the pin."""
+
+    def rename_port(self, old: str, new: str) -> None:
+        """Gives a port and its net another name, in the instances of the module too."""
+
+    def add_instance(self, cell: str, name: str) -> NetlistInstance:
+        """Adds an instance of `cell`: a module of the netlist, a gate such as `nand`,
+        or else a cell that the netlist does not define. Its pins are open."""
+
+    def add_assign(self, target: _Connected, value: _Connected) -> None:
+        """Adds the assignment of `value` to `target`, each written as for
+        `NetlistInstance.connect`."""
+
+    def remove_assign(self, index: int) -> None:
+        """Removes the assignment at `index` of `assigns`."""
+
+    def flatten(self) -> None:
+        """Replaces every instance by what is in it, down to the cells and the modules
+        held as text. The net `n` in the instance `u` becomes `u.n`."""
+
+    def uniquify(self) -> None:
+        """Gives every instance below the module a module of its own. The others than
+        the first get copies named `name_1`, `name_2` and so on."""
+
+    def remove(self) -> None:
+        """Removes the module, which no instance may use."""
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+@final
+class NetlistInstance:
+    """An instance in a module of a netlist. Two are equal when they are the same
+    instance."""
+
+    @property
+    def name(self) -> str:
+        """Name. Setting it renames the instance."""
+
+    @name.setter
+    def name(self, value: str, /) -> None: ...
+
+    @property
+    def cell(self) -> str:
+        """Name of the module, gate or undefined cell that it is an instance of.
+        Setting it swaps the cell. The connections stay, so the new one needs a port
+        of the same name and width for each connected pin."""
+
+    @cell.setter
+    def cell(self, value: str, /) -> None: ...
+
+    @property
+    def module(self) -> Optional[NetlistModule]:
+        """The module of the netlist that it is an instance of, `None` for a gate and
+        for a cell that the netlist does not define."""
+
+    @property
+    def parent(self) -> NetlistModule:
+        """The module that the instance is in."""
+
+    @property
+    def parameters(self) -> dict[str, str]:
+        """Parameters with their values as Verilog text, for a cell that the netlist
+        does not define. `$1` is the first one given by position."""
+
+    @property
+    def attributes(self) -> dict[str, Optional[str]]:
+        """Attributes of the instantiation with their values as Verilog text, `None`
+        for one without a value."""
+
+    @property
+    def pins(self) -> list[NetlistPin]:
+        """The pins, in the order of the ports of a module. A gate has the pins `0`,
+        `1` and so on."""
+
+    def pin(self, name: str) -> NetlistPin:
+        """The pin named `name`. Raises `KeyError` when there is none."""
+
+    def connect(self, pin: str, value: _Connected) -> None:
+        """Connects a pin to a net, a bit, a constant (`0`, `1`, `"x"`, `"z"`), or a
+        list of these with the lowest bit first, in which `None` leaves a bit open.
+        A cell that the netlist does not define gets the pin when it has none of
+        that name."""
+
+    def disconnect(self, pin: str) -> None:
+        """Leaves a pin open."""
+
+    def set_parameter(self, name: str, value: Union[str, int, None]) -> None:
+        """Sets a parameter to a number or a value written as in Verilog, or removes it
+        with `None`. Only cells that the netlist does not define have some."""
+
+    def flatten(self) -> None:
+        """Replaces the instance by what is in its module, with the name of the
+        instance and a dot in front of each name."""
+
+    def make_unique(self) -> NetlistModule:
+        """Gives the instance a module that no other instance has, to edit it alone:
+        its own one, or a copy."""
+
+    def remove(self) -> None:
+        """Removes the instance with its connections."""
+
+    def remove_buffer(self, input: str, output: str) -> None:
+        """Removes the instance and connects the loads of `output` to what `input` is
+        connected to. The function of the cell is not checked, and pins of unknown
+        direction count as loads."""
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+@final
+class NetlistPin:
+    """A pin of an instance in a netlist. `direction` is `None` when it is not
+    known. `bits` has what each bit is connected to, the lowest first: a
+    `NetlistBit`, a constant as `0`, `1`, `x` or `z`, or `None`."""
+
+    name: str
+    direction: Optional[Literal["input", "output", "inout"]]
+    bits: list[_Bit]
+
+@final
+class NetlistPort:
+    """A port of a module in a netlist. `net` is the net inside, `None` in a module
+    held as text."""
+
+    name: str
+    direction: str
+    width: int
+    net: Optional[NetlistNet]
+
+@final
+class NetlistNet:
+    """A net of a module in a netlist. `net[0]` is its lowest bit, whatever its
+    declared range is, and `net[4:8]` a list of bits. `len()` is the width. Two
+    are equal when they are the same net."""
+
+    @property
+    def name(self) -> str:
+        """Name. Setting it renames the net; that of a port has `rename_port`."""
+
+    @name.setter
+    def name(self, value: str, /) -> None: ...
+
+    @property
+    def width(self) -> int:
+        """Number of bits."""
+
+    @property
+    def parent(self) -> NetlistModule:
+        """The module that the net is in."""
+
+    @property
+    def attributes(self) -> dict[str, Optional[str]]:
+        """Attributes of the declaration with their values as Verilog text, `None` for
+        one without a value."""
+
+    @property
+    def drivers(self) -> list[NetlistTerminal]:
+        """What drives the bits of the net."""
+
+    @property
+    def loads(self) -> list[NetlistTerminal]:
+        """What reads the bits of the net."""
+
+    @property
+    def unknown(self) -> list[NetlistTerminal]:
+        """Pins on the net whose direction is not known, see `Netlist.set_direction`."""
+
+    def insert_buffer(
+        self,
+        buffer: NetlistInstance,
+        input: str,
+        output: str,
+        *,
+        loads: Optional[Sequence[NetlistTerminal]] = None,
+    ) -> NetlistNet:
+        """As `NetlistBit.insert_buffer`, for a net of one bit."""
+
+    def remove(self) -> None:
+        """Removes the net, which nothing may be connected to."""
+
+    @overload
+    def __getitem__(self, key: int, /) -> NetlistBit: ...
+    @overload
+    def __getitem__(self, key: slice, /) -> list[NetlistBit]: ...
+    def __len__(self) -> int: ...
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+@final
+class NetlistBit:
+    """A bit of a net. `index` counts from the lowest bit. `str()` gives it with
+    the index of its declaration, as in Verilog."""
+
+    index: int
+
+    @property
+    def net(self) -> NetlistNet:
+        """The net."""
+
+    @property
+    def drivers(self) -> list[NetlistTerminal]:
+        """What drives the bit."""
+
+    @property
+    def loads(self) -> list[NetlistTerminal]:
+        """What reads the bit."""
+
+    @property
+    def unknown(self) -> list[NetlistTerminal]:
+        """Pins on the bit whose direction is not known, see `Netlist.set_direction`."""
+
+    def insert_buffer(
+        self,
+        buffer: NetlistInstance,
+        input: str,
+        output: str,
+        *,
+        loads: Optional[Sequence[NetlistTerminal]] = None,
+    ) -> NetlistNet:
+        """Puts an instance between the bit and its loads, or only those in `loads`.
+        Its pins `input` and `output` have one bit and are open. Gives the new net,
+        named after the instance and its output. A port cannot move: when one is
+        among the loads, everything else on the bit moves to the new net instead.
+        Raises `ValueError` without `loads` when the direction of a pin on the bit
+        is not known."""
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+
+@final
+class NetlistTerminal:
+    """Something that a bit of a net is connected to. `kind` is `pin`, `port` or
+    `assign`. `name` is that of the pin or port, `instance` the instance of the
+    pin. `bit` counts in the pin, port or side of the assignment, and `assign`
+    is its index in `NetlistModule.assigns`."""
+
+    kind: Literal["pin", "port", "assign"]
+    name: Optional[str]
+    instance: Optional[NetlistInstance]
+    bit: int
+    assign: Optional[int]
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
