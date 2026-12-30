@@ -5,7 +5,7 @@ on:
     branches: [main, dev]
   pull_request:
   schedule:
-    - cron: "17 2 * * *" # nightly corpus, proofs and fuzz jobs
+    - cron: "17 2 * * *" # nightly corpus, proofs and fuzz jobs, on dev
   workflow_dispatch:
 
 permissions:
@@ -192,6 +192,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Cache corpus
@@ -270,6 +272,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Cache corpus
@@ -330,6 +334,8 @@ jobs:
       RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
