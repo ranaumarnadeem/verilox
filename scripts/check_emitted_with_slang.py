@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from check_fixtures_with_slang import OUTSIDE_OK, SLANG_CANNOT, header, slang_ok
+from slang_paths import read_utf8
 
 VERILOX = os.environ.get("VERILOX", "target/release/verilox")
 
@@ -48,7 +49,7 @@ def main(files: list[str]) -> int:
         if not files:
             for stage in ("elab", "dataflow", "codegen"):
                 for path in sorted(Path("tests/fixtures", stage).glob("*.*v")):
-                    h = header(path.read_text())
+                    h = header(read_utf8(path))
                     if h.get("expect", "ok") == "error" or path.stem in RTLIL_ONLY | SLANG_CANNOT:
                         continue
                     out = Path(work, f"{stage}_{path.stem}.sv")

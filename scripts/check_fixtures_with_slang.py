@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from pyslang.driver import Driver
+from slang_paths import command_line, read_utf8, slang_path
 
 # The translate_off comment forms yosys-slang enables by default, which
 # verilox skips the same way.
@@ -77,13 +78,13 @@ def header(src: str) -> dict:
 
 
 def slang_ok(path: Path, h: dict) -> bool:
-    args = ["slang", str(path), "--std=1800-2023"]
+    args = ["slang", slang_path(path), "--std=1800-2023"]
     for f in TRANSLATE_OFF:
         args += ["--translate-off-format", f]
     for inc in h["include"]:
-        args += ["-I", str(path.parent / inc)]
+        args += ["-I", slang_path(path.parent / inc)]
     for lib in h["library"]:
-        args += ["-v", str(path.parent / lib)]
+        args += ["-v", slang_path(path.parent / lib)]
     if h["library"]:
         args += ["--single-unit", "--libraries-inherit-macros"]
     for d in h["define"]:
@@ -104,7 +105,7 @@ def slang_ok(path: Path, h: dict) -> bool:
         args.append("--ignore-unknown-modules")
     drv = Driver()
     drv.addStandardArgs()
-    if not drv.parseCommandLine(" ".join(args)):
+    if not drv.parseCommandLine(command_line(args)):
         return False
     if not drv.processOptions():
         return False
@@ -118,7 +119,7 @@ def main(root: str) -> int:
     for path in sorted(Path(root).glob("*/*.*v")):
         if path.suffix not in (".v", ".sv"):
             continue
-        h = header(path.read_text())
+        h = header(read_utf8(path))
         expect = h.get("expect", "ok")
         errors = [d for d in h["diag"] if d.startswith("E-")]
         if path.stem in SLANG_CANNOT:

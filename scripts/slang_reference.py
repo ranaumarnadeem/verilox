@@ -32,6 +32,7 @@ from pathlib import Path
 import pyslang
 import pyslang.ast as ast
 from pyslang.driver import Driver
+from slang_paths import command_line, read_utf8, slang_path, write_utf8
 
 # Selects outside a signal, legal in the LRM and errors in slang.
 OUTSIDE = (pyslang.Diags.IndexOOB, pyslang.Diags.RangeOOB)
@@ -77,13 +78,13 @@ def header(src: str) -> dict:
 
 
 def compile_fixture(path: Path, h: dict):
-    args = ["slang", str(path), "--std=1800-2023"]
+    args = ["slang", slang_path(path), "--std=1800-2023"]
     for f in TRANSLATE_OFF:
         args += ["--translate-off-format", f]
     for inc in h["include"]:
-        args += ["-I", str(path.parent / inc)]
+        args += ["-I", slang_path(path.parent / inc)]
     for lib in h["library"]:
-        args += ["-v", str(path.parent / lib)]
+        args += ["-v", slang_path(path.parent / lib)]
     if h["library"]:
         args += ["--single-unit", "--libraries-inherit-macros"]
     for d in h["define"]:
@@ -96,7 +97,7 @@ def compile_fixture(path: Path, h: dict):
         args.append("--ignore-unknown-modules")
     drv = Driver()
     drv.addStandardArgs()
-    if not (drv.parseCommandLine(" ".join(args)) and drv.processOptions() and drv.parseAllSources()):
+    if not (drv.parseCommandLine(command_line(args)) and drv.processOptions() and drv.parseAllSources()):
         raise RuntimeError(f"{path}: slang could not load the fixture")
     comp = drv.createCompilation()
     allowed = OUTSIDE if h.get("diag") == "W-SELECT-RANGE" else ()
@@ -222,7 +223,7 @@ def walk(scope, inst_path: str, rec: dict, instances: list, in_generate: bool = 
 
 
 def reference(path: Path) -> dict:
-    h = header(path.read_text())
+    h = header(read_utf8(path))
     comp = compile_fixture(path, h)
     instances: list = []
     tops = []
@@ -247,7 +248,7 @@ def wanted() -> list:
     for p in sorted(FIXTURES.glob("*.*v")):
         if p.suffix not in (".v", ".sv"):
             continue
-        h = header(p.read_text())
+        h = header(read_utf8(p))
         if h.get("expect", "ok") == "error" or h.get("unexpanded"):
             continue
         out.append(p)
@@ -269,10 +270,10 @@ def main(argv: list) -> int:
         if check:
             if not path.exists():
                 problems.append(f"missing {path.relative_to(ROOT)}")
-            elif path.read_text() != text:
+            elif read_utf8(path) != text:
                 problems.append(f"stale {path.relative_to(ROOT)}")
         else:
-            path.write_text(text)
+            write_utf8(path, text)
     for path in OUT.glob("*.json"):
         if path not in expected:
             if check:
