@@ -10,6 +10,10 @@ import sys
 
 import verilox
 
+if len(sys.argv) != 5:
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
 
 def outline(design):
     return [

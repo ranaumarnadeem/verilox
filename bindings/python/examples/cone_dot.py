@@ -9,6 +9,10 @@ import sys
 
 import verilox
 
+if len(sys.argv) < 3:
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
 target, *files = sys.argv[1:]
 design = verilox.compile(files)
 if design.has_errors:

@@ -9,6 +9,10 @@ import sys
 
 import verilox
 
+if len(sys.argv) < 2:
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
 FIRST = {"none": 0, "skewed": 1, "enable": 2}
 
 design = verilox.compile(sys.argv[1:])

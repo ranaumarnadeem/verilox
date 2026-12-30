@@ -8,6 +8,10 @@ import sys
 
 import verilox
 
+if len(sys.argv) < 2:
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
 
 def show(design, path, depth=0):
     instance = design.instance(path)

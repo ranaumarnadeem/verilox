@@ -11,6 +11,10 @@ import sys
 
 import verilox
 
+if len(sys.argv) < 2:
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
 LOGIC = {"operator", "call", "conditional", "select", "element"}
 
 
