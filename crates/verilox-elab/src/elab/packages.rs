@@ -333,15 +333,8 @@ impl Elab<'_> {
 
     /// Whether a block of statements in the module has this name (LRM 9.3.5).
     fn names_block(&self, name: &str) -> bool {
-        let named = |n: &SyntaxNode| {
-            matches!(n.kind(), SyntaxKind::SeqBlock | SyntaxKind::ParBlock)
-                && ast::name_of(n).as_deref() == Some(name)
-        };
-        let module = self.current().and_then(|id| {
-            let def = self.lib.find(&self.instances[id].definition)?;
-            Some(&def.node)
-        });
-        module.is_some_and(|m| m.descendants().any(|n| named(&n)))
+        let id = self.current();
+        id.is_some_and(|id| self.has_named_block(id, name))
     }
 
     /// Reports `name`, a `what` that nothing declares or that two packages

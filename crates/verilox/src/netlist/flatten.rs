@@ -4,41 +4,14 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use verilox_elab::internal::MAX_INSTANCES;
 use verilox_elab::Direction;
 
 use super::{
-    Assign, Cell, EditError, Instance, InstanceId, Module, ModuleId, Net, NetBit, NetId, Netlist,
-    Terminal, Use,
+    Cell, EditError, Instance, InstanceId, Module, ModuleId, Net, NetBit, NetId, Netlist, Terminal,
 };
 
-/// As many as a design can have.
-const MAX_INSTANCES: usize = 1 << 20;
-
 impl Module {
-    fn push_net(&mut self, net: Net) -> NetId {
-        let name = net.name.clone();
-        let id = NetId::new(self.nets.push(net));
-        self.uses.push(Vec::new());
-        self.others.push(0);
-        self.net_names.insert(name, id);
-        id
-    }
-
-    fn push_instance(&mut self, instance: Instance) -> InstanceId {
-        let name = instance.name.clone();
-        let bits = instance.bits.clone();
-        let id = InstanceId::new(self.instances.push(instance));
-        for (at, bit) in (0..).zip(bits) {
-            if let NetBit::Net(net, _) = bit {
-                if let Some(uses) = self.uses.get_mut(net.index()) {
-                    uses.push(Use { instance: id, at });
-                }
-            }
-        }
-        self.instance_names.insert(name, id);
-        id
-    }
-
     /// Whether a bit of a port can be replaced by `outer`, which is no net:
     /// nothing inside drives a constant, and an open bit joins nothing.
     fn can_replace(&self, net: NetId, bit: u32, outer: NetBit) -> bool {
@@ -59,9 +32,7 @@ impl Module {
         let Some(instance) = self.instances.get(id.index()).cloned() else {
             return;
         };
-        self.set_pins(id, Vec::new(), Vec::new());
-        self.instances.remove(id.index());
-        self.instance_names.remove(&instance.name);
+        self.drop_instance(id, &instance.name);
         let ports: HashMap<NetId, usize> = inner
             .ports
             .iter()
@@ -129,12 +100,6 @@ impl Module {
         }
     }
 
-    fn push_assign(&mut self, target: Vec<NetBit>, value: Vec<NetBit>) {
-        self.count_others(&target, true);
-        self.count_others(&value, true);
-        self.assigns.push(Assign { target, value });
-    }
-
     /// The modules of the instances here, without those in text.
     fn children(&self) -> impl DoubleEndedIterator<Item = (InstanceId, ModuleId)> {
         let found = self.instances().filter_map(|(id, i)| match i.cell {
@@ -147,17 +112,11 @@ impl Module {
 
 impl Netlist {
     /// `top` and the modules below it.
-    fn below(&self, top: ModuleId) -> HashSet<ModuleId> {
+    pub(super) fn below(&self, top: ModuleId) -> HashSet<ModuleId> {
         let mut seen = HashSet::from([top]);
         let mut todo = vec![top];
         while let Some(id) = todo.pop() {
-            for c in self[id].cells() {
-                if let Cell::Module(c) = c {
-                    if seen.insert(*c) {
-                        todo.push(*c);
-                    }
-                }
-            }
+            todo.extend(self[id].submodules().filter(|c| seen.insert(*c)));
         }
         seen
     }
@@ -192,25 +151,34 @@ impl Netlist {
             if sizes.contains_key(&id) {
                 continue;
             }
-            let cells = self[id].cells();
             if !ready {
                 todo.push((id, true));
-                todo.extend(cells.filter_map(|c| match c {
-                    Cell::Module(c) => Some((*c, false)),
-                    _ => None,
-                }));
+                todo.extend(self[id].submodules().map(|c| (c, false)));
                 continue;
             }
             let size = |c: &Cell| match c {
                 Cell::Module(c) => sizes.get(c).copied().unwrap_or(0).saturating_add(1),
                 _ => 1,
             };
-            let size = cells.map(size).fold(0, usize::saturating_add);
+            let size = self[id].cells().map(size).fold(0, usize::saturating_add);
             sizes.insert(id, size);
         }
         match sizes.get(&top).is_some_and(|&n| n > MAX_INSTANCES) {
             true => Err(EditError::TooLarge(self[top].name.to_string())),
             false => Ok(()),
+        }
+    }
+
+    /// The name of an instance and the module it is one of.
+    fn module_of(
+        &self,
+        module: ModuleId,
+        instance: InstanceId,
+    ) -> Result<(Arc<str>, ModuleId), EditError> {
+        let name = self.instance_name(module, instance)?;
+        match self[module][instance].cell {
+            Cell::Module(cell) => Ok((name, cell)),
+            _ => Err(EditError::Undefined(name.to_string())),
         }
     }
 
@@ -236,11 +204,7 @@ impl Netlist {
         module: ModuleId,
         instance: InstanceId,
     ) -> Result<(), EditError> {
-        let name = self.instance_name(module, instance)?;
-        let cell = match self.structure(module)?[instance].cell {
-            Cell::Module(cell) => cell,
-            _ => return Err(EditError::Undefined(name.to_string())),
-        };
+        let (name, cell) = self.module_of(module, instance)?;
         self.check_inline(&name, cell)?;
         self.inline(module, instance, cell);
         Ok(())
@@ -285,10 +249,8 @@ impl Netlist {
     /// How many instances of each module there are.
     fn counts(&self) -> HashMap<ModuleId, usize> {
         let mut counts = HashMap::new();
-        for c in self.modules().flat_map(|(_, m)| m.cells()) {
-            if let Cell::Module(id) = c {
-                *counts.entry(*id).or_insert(0) += 1;
-            }
+        for id in self.modules().flat_map(|(_, m)| m.submodules()) {
+            *counts.entry(id).or_insert(0) += 1;
         }
         counts
     }
@@ -329,11 +291,7 @@ impl Netlist {
         module: ModuleId,
         instance: InstanceId,
     ) -> Result<ModuleId, EditError> {
-        let name = self.instance_name(module, instance)?;
-        let cell = match self.structure(module)?[instance].cell {
-            Cell::Module(cell) => cell,
-            _ => return Err(EditError::Undefined(name.to_string())),
-        };
+        let (_, cell) = self.module_of(module, instance)?;
         self.structure(cell)?;
         if self.counts().get(&cell) == Some(&1) {
             return Ok(cell);

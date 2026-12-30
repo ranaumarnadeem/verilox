@@ -22,7 +22,7 @@ use crate::pattern::target_pattern;
 use crate::range::Range;
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, place, Base, Ty, Value, MAX_ELEMENTS};
-use crate::unroll::{effects, forget, guarded, join, roots, set_flag, Jumps};
+use crate::unroll::{constant, effects, forget, guarded, join, roots, set_flag, Jumps};
 use crate::{Direction, InstanceId, Joined, SignalKind};
 
 /// Most elements of an array that an `inside` compares one by one.
@@ -3918,12 +3918,6 @@ impl Elab<'_> {
         for p in &ports {
             let conn = conns.get(&p.name);
             let span = conn.and_then(|c| c.span).unwrap_or(dflt);
-            let constant = |v: LogicVec| Expr {
-                width: v.width(),
-                signed: v.is_signed(),
-                kind: ExprKind::Const(v),
-                span,
-            };
             let expr = match conn {
                 Some(Conn { expr: Some(x), .. }) => {
                     let width = p.ty.as_ref().map_or(0, total_width);
@@ -3948,14 +3942,18 @@ impl Elab<'_> {
                 None => {
                     let child = &self.instances[first];
                     let given = child.default_of(&p.name).cloned();
-                    given.or_else(|| child.open_input(p)).map(constant)
+                    let value = given.or_else(|| child.open_input(p));
+                    value.map(|v| constant(v, span))
                 }
                 Some(Conn {
                     expr: None,
                     implicit: true,
                     ..
                 }) => self.implicit_connection(env, &p.name, span),
-                _ => self.instances[first].open_input(p).map(constant),
+                _ => {
+                    let value = self.instances[first].open_input(p);
+                    value.map(|v| constant(v, span))
+                }
             };
             let width = p.ty.as_ref().map_or(0, total_width);
             list.push((

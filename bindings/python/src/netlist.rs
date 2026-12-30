@@ -2,6 +2,7 @@
 //! Netlists: handles of a netlist, a module, a net, a bit and an instance.
 //! Each reads and edits the netlist that it belongs to.
 
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, MutexGuard};
 
@@ -60,7 +61,7 @@ fn attributes(list: &[nl::Attribute]) -> Vec<(String, Option<String>)> {
 #[pyclass(module = "verilox", frozen)]
 pub struct Netlist {
     inner: Mutex<nl::Netlist>,
-    design: Option<Py<Design>>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl Netlist {
@@ -68,9 +69,10 @@ impl Netlist {
         let c = &design.get().c;
         let inner = design.py().detach(|| c.netlist());
         let inner = inner.map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let found = inner.diagnostics.iter();
         Ok(Netlist {
+            diagnostics: found.map(|d| diagnostic(&c.db, d)).collect(),
             inner: Mutex::new(inner),
-            design: Some(design.clone().unbind()),
         })
     }
 
@@ -85,19 +87,14 @@ impl Netlist {
     fn new() -> Netlist {
         Netlist {
             inner: Mutex::new(nl::Netlist::new()),
-            design: None,
+            diagnostics: Vec::new(),
         }
     }
 
     /// Constructs that the text of a module does not keep.
     #[getter]
     fn diagnostics(&self) -> Vec<Diagnostic> {
-        let Some(design) = &self.design else {
-            return Vec::new();
-        };
-        let db = &design.get().c.db;
-        let found = self.get().diagnostics.clone();
-        found.iter().map(|d| diagnostic(db, d)).collect()
+        self.diagnostics.clone()
     }
 
     /// The modules. Those of a design are in an order from the top down.
@@ -151,7 +148,7 @@ impl Netlist {
     fn copy(&self, py: Python<'_>) -> Netlist {
         Netlist {
             inner: Mutex::new(py.detach(|| self.get().clone())),
-            design: self.design.as_ref().map(|d| d.clone_ref(py)),
+            diagnostics: self.diagnostics.clone(),
         }
     }
 
@@ -183,7 +180,7 @@ macro_rules! handle {
 
         impl Hash for $name {
             fn hash<H: Hasher>(&self, state: &mut H) {
-                (self.netlist.as_ptr() as usize, $(self.$id),+).hash(state);
+                (self.netlist.as_ptr() as usize, $(&self.$id),+).hash(state);
             }
         }
 
@@ -199,6 +196,7 @@ handle!(NetlistModule, id);
 handle!(NetlistNet, module, id);
 handle!(NetlistBit, module, id, index);
 handle!(NetlistInstance, module, id);
+handle!(Endpoint, module, terminal);
 
 /// A module of a netlist. Two are equal when they are the same module of the
 /// same netlist.
@@ -291,7 +289,7 @@ impl NetlistModule {
     fn instances(&self, py: Python<'_>, cell: Option<&str>) -> Vec<NetlistInstance> {
         let ids: Vec<InstanceId> = {
             let netlist = self.get();
-            let of = |i: &nl::Instance| cell.is_none_or(|c| cell_name(&netlist, &i.cell) == c);
+            let of = |i: &nl::Instance| cell.is_none_or(|c| netlist.cell_name(&i.cell) == c);
             let found = netlist[self.id].instances().filter(|(_, i)| of(i));
             found.map(|(id, _)| id).collect()
         };
@@ -411,7 +409,10 @@ impl NetlistModule {
                     let bit = self.net_handle(py, *id).bit(py, *index);
                     Py::new(py, bit)?.into_any()
                 }
-                NetBit::Const(bit) => PyString::new(py, digit(*bit)).into_any().unbind(),
+                NetBit::Const(bit) => {
+                    let digit = bit.to_char().to_string();
+                    PyString::new(py, &digit).into_any().unbind()
+                }
                 _ => return Ok(None),
             }))
         };
@@ -469,15 +470,6 @@ fn not_bits() -> PyErr {
     )
 }
 
-fn digit(bit: Bit) -> &'static str {
-    match bit {
-        Bit::Zero => "0",
-        Bit::One => "1",
-        Bit::X => "x",
-        Bit::Z => "z",
-    }
-}
-
 /// `0` and `1` as a number or a text, `x` and `z` as a text.
 fn constant(value: &Bound<'_, PyAny>) -> PyResult<Option<Bit>> {
     if value.is_instance_of::<PyInt>() && !value.is_instance_of::<PyBool>() {
@@ -492,17 +484,8 @@ fn constant(value: &Bound<'_, PyAny>) -> PyResult<Option<Bit>> {
     };
     let text = text.to_string();
     let known = [Bit::Zero, Bit::One, Bit::X, Bit::Z];
-    let found = known.into_iter().find(|b| digit(*b) == text);
+    let found = known.into_iter().find(|b| text == b.to_char().to_string());
     Ok(found)
-}
-
-fn cell_name<'a>(netlist: &'a nl::Netlist, cell: &'a Cell) -> &'a str {
-    match cell {
-        Cell::Module(id) => &netlist[*id].name,
-        Cell::Undefined(name) => name,
-        Cell::Gate(gate) => gate.as_str(),
-        _ => "",
-    }
 }
 
 /// A port of a module in a netlist. `net` is the net inside, `None` in a
@@ -540,10 +523,6 @@ impl NetlistNet {
             id: self.id,
             index,
         }
-    }
-
-    fn owner(&self, py: Python<'_>) -> NetlistModule {
-        NetlistModule::new(self.netlist.clone_ref(py), self.module)
     }
 
     fn all(&self, py: Python<'_>, pick: impl Fn(Terminals) -> Vec<Terminal>) -> Vec<Endpoint> {
@@ -586,7 +565,7 @@ impl NetlistNet {
     /// The module that the net is in.
     #[getter]
     fn parent(&self, py: Python<'_>) -> NetlistModule {
-        self.owner(py)
+        NetlistModule::new(self.netlist.clone_ref(py), self.module)
     }
 
     /// Attributes of the declaration with their values as Verilog text, `None`
@@ -689,13 +668,16 @@ impl NetlistBit {
         py: Python<'_>,
         pick: impl Fn(Terminals) -> Vec<Terminal>,
     ) -> Vec<Endpoint> {
-        let found = pick(self.get()[self.module].terminals(self.id, self.index));
         let one = |terminal| Endpoint {
             netlist: self.netlist.clone_ref(py),
             module: self.module,
             terminal,
         };
-        found.into_iter().map(one).collect()
+        pick(self.found()).into_iter().map(one).collect()
+    }
+
+    fn found(&self) -> Terminals {
+        self.get()[self.module].terminals(self.id, self.index)
     }
 }
 
@@ -746,23 +728,23 @@ impl NetlistBit {
         loads: Option<Vec<Bound<'_, Endpoint>>>,
     ) -> PyResult<NetlistNet> {
         let buffer = buffer.get();
-        let module = NetlistModule::new(self.netlist.clone_ref(py), self.module);
         let elsewhere = || PyValueError::new_err("it belongs to another module");
         same(&self.netlist, &buffer.netlist)?;
         if buffer.module != self.module {
             return Err(elsewhere());
         }
+        let on = self.found();
         let loads = match loads {
             Some(loads) => {
-                let on = self.get()[self.module].terminals(self.id, self.index);
+                let here = on.loads.iter().chain(&on.unknown).chain(&on.drivers);
+                let here: HashSet<&Terminal> = here.collect();
                 let one = |l: &Bound<'_, Endpoint>| {
                     let l = l.get();
                     same(&self.netlist, &l.netlist)?;
                     if l.module != self.module {
                         return Err(elsewhere());
                     }
-                    let mut here = on.loads.iter().chain(&on.unknown).chain(&on.drivers);
-                    match here.any(|t| *t == l.terminal) {
+                    match here.contains(&l.terminal) {
                         true => Ok(l.terminal.clone()),
                         false => Err(refused(EditError::OtherNet(l.__str__()))),
                     }
@@ -770,16 +752,10 @@ impl NetlistBit {
                 loads.iter().map(one).collect::<PyResult<Vec<_>>>()?
             }
             None => {
-                let on = self.get()[self.module].terminals(self.id, self.index);
-                if let Some(terminal) = on.unknown.into_iter().next() {
-                    let pin = Endpoint {
-                        netlist: self.netlist.clone_ref(py),
-                        module: self.module,
-                        terminal,
-                    };
+                if let Some(pin) = on.unknown.first() {
+                    let pin = self.get()[self.module].describe(pin);
                     return Err(PyValueError::new_err(format!(
-                        "the direction of '{}' is not known: use set_direction or loads",
-                        pin.__str__()
+                        "the direction of '{pin}' is not known: use set_direction or loads"
                     )));
                 }
                 on.loads
@@ -794,18 +770,15 @@ impl NetlistBit {
         let new = self
             .get()
             .insert_buffer(self.module, &loads, buffer.id, input, output);
-        Ok(module.net_handle(py, new.map_err(refused)?))
+        Ok(NetlistNet {
+            netlist: self.netlist.clone_ref(py),
+            module: self.module,
+            id: new.map_err(refused)?,
+        })
     }
 
     fn __str__(&self) -> String {
-        let netlist = self.get();
-        let net = &netlist[self.module][self.id];
-        let index = i64::from(self.index);
-        match net.range {
-            Some((left, right)) if left >= right => format!("{}[{}]", net.name, right + index),
-            Some((_, right)) => format!("{}[{}]", net.name, right - index),
-            None => net.name.to_string(),
-        }
+        self.get()[self.module].bit_name(self.id, self.index)
     }
 
     fn __repr__(&self) -> String {
@@ -822,20 +795,6 @@ pub struct Endpoint {
     netlist: Py<Netlist>,
     module: ModuleId,
     terminal: Terminal,
-}
-
-impl PartialEq for Endpoint {
-    fn eq(&self, other: &Endpoint) -> bool {
-        self.netlist.is(&other.netlist)
-            && self.module == other.module
-            && self.terminal == other.terminal
-    }
-}
-
-impl Hash for Endpoint {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        (self.netlist.as_ptr() as usize, self.module, &self.terminal).hash(state);
-    }
 }
 
 #[pymethods]
@@ -892,17 +851,7 @@ impl Endpoint {
     }
 
     fn __str__(&self) -> String {
-        match &self.terminal {
-            Terminal::Pin { instance, pin, .. } => {
-                let netlist = self.netlist.get().get();
-                format!("{}.{pin}", netlist[self.module][*instance].name)
-            }
-            Terminal::Port { name, .. } => name.to_string(),
-            Terminal::AssignTarget { index, .. } | Terminal::AssignValue { index, .. } => {
-                format!("assign {index}")
-            }
-            _ => String::new(),
-        }
+        self.get()[self.module].describe(&self.terminal)
     }
 
     fn __repr__(&self) -> String {
@@ -979,7 +928,9 @@ impl NetlistInstance {
     #[getter]
     fn cell(&self) -> String {
         let netlist = self.get();
-        cell_name(&netlist, &netlist[self.module][self.id].cell).to_string()
+        netlist
+            .cell_name(&netlist[self.module][self.id].cell)
+            .to_string()
     }
 
     #[setter]

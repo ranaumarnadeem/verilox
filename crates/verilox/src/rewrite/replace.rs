@@ -8,33 +8,23 @@ use verilox_hir::internal::{Index, Input, Table};
 use verilox_span::internal::on_large_stack;
 use verilox_span::{FileId, SourceDb, Span};
 use verilox_syntax::internal::{lex, TextRange};
-use verilox_syntax::{KeywordVersion, Options, ParseOptions, SyntaxKind, SyntaxNode, SyntaxToken};
+use verilox_syntax::{KeywordVersion, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use super::{
-    first_significant, indent_at, last_significant, line_start, path_of, plain, starts_line,
-    unsupported, Edit, Opened, RewriteError, Rewriter,
+    first_significant, indent_at, last_significant, line_start, parsed, path_of, plain,
+    significant_after, starts_line, unsupported, Edit, Opened, RewriteError, Rewriter,
 };
 use crate::Compiled;
 
 /// What a node can be replaced by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Group {
+pub(super) enum Group {
     Expr,
     Stmt,
     Items,
     /// Declarations in a block, function or task.
     Decls,
     Type,
-}
-
-/// A new text that has to be one node, or some items, in the edited file.
-#[derive(Clone, Debug)]
-pub(super) struct Replacement {
-    pub edit: Edit,
-    group: Group,
-    /// The part of the text without comments around it.
-    lead: usize,
-    end: usize,
 }
 
 /// An edited file.
@@ -120,19 +110,44 @@ fn read(text: &str, keywords: KeywordVersion) -> (Names, usize, usize) {
     (names, lead.unwrap_or(0), end)
 }
 
+/// A table with the tokens of source text that start and that end where one
+/// of some spans does.
+struct Bounds {
+    table: Table,
+    starts: HashMap<(FileId, u32), u32>,
+    ends: HashMap<(FileId, u32), u32>,
+}
+
+impl Bounds {
+    fn new(table: Table, spans: &[Span]) -> Bounds {
+        let places = spans
+            .iter()
+            .flat_map(|s| [(s.file, s.start), (s.file, s.end)]);
+        let places: HashSet<(FileId, u32)> = places.collect();
+        let (mut starts, mut ends) = (HashMap::new(), HashMap::new());
+        for t in table.significant(0) {
+            let span = table.token_span(t);
+            for (found, at) in [(&mut starts, span.start), (&mut ends, span.end)] {
+                let place = (span.file, at);
+                if places.contains(&place) && table.token_expansion(t).is_none() {
+                    found.entry(place).or_insert(t);
+                }
+            }
+        }
+        Bounds {
+            table,
+            starts,
+            ends,
+        }
+    }
+}
+
 /// Whether the text in `span` is what `group` asks for: one node, or items
 /// that are directly in the same construct.
-fn is_whole(table: &Table, span: Span, group: Group) -> bool {
-    let own =
-        |t: &u32| table.token_span(*t).file == span.file && table.token_expansion(*t).is_none();
-    let first = table
-        .significant(0)
-        .filter(own)
-        .find(|&t| table.token_span(t).start == span.start);
-    let last = table
-        .significant(0)
-        .filter(own)
-        .find(|&t| table.token_span(t).end == span.end);
+fn is_whole(bounds: &Bounds, span: Span, group: Group) -> bool {
+    let table = &bounds.table;
+    let first = bounds.starts.get(&(span.file, span.start)).copied();
+    let last = bounds.ends.get(&(span.file, span.end)).copied();
     let (Some(first), Some(last)) = (first, last) else {
         return false;
     };
@@ -171,15 +186,9 @@ fn is_whole(table: &Table, span: Span, group: Group) -> bool {
 /// Whether `text` between two others parses as what `group` asks for.
 fn stands(before: &str, text: &str, after: &str, group: Group, keywords: KeywordVersion) -> bool {
     let (_, lead, end) = read(text, keywords);
-    let mut db = SourceDb::new();
-    let file = db.add("rewrite.sv", format!("{before}{text}{after}"));
-    let mut options = Options::default();
-    options.keyword_version = keywords;
-    let pp = verilox_syntax::preprocess(&mut db, file, &options);
-    let parse = verilox_syntax::parse(&db, &pp, &ParseOptions::default());
-    if verilox_diag::has_errors(&pp.diagnostics) || verilox_diag::has_errors(&parse.diagnostics) {
+    let Some((file, pp, parse)) = parsed(format!("{before}{text}{after}"), keywords) else {
         return false;
-    }
+    };
     let input = Input {
         file,
         pp: &pp,
@@ -187,8 +196,8 @@ fn stands(before: &str, text: &str, after: &str, group: Group, keywords: Keyword
         library: false,
     };
     let span = Span::new(file, before.len() + lead, before.len() + end);
-    let tables = Index::new(&[input]).tables();
-    tables.iter().any(|t| is_whole(t, span, group))
+    let mut tables = Index::new(&[input]).tables().into_iter();
+    tables.any(|t| is_whole(&Bounds::new(t, &[span]), span, group))
 }
 
 /// The text of `whole` before and after `node`, with macros expanded and one
@@ -217,10 +226,6 @@ fn is_bare(node: &SyntaxNode) -> bool {
     })
 }
 
-fn next_significant(tok: &SyntaxToken) -> Option<SyntaxToken> {
-    std::iter::successors(tok.next_token(), |t| t.next_token()).find(|t| !t.kind().is_trivia())
-}
-
 /// `text` as it goes in place of `node`: an expression in parentheses where
 /// the operators around it would take it apart.
 fn fitted(
@@ -239,7 +244,7 @@ fn fitted(
             keywords,
         )
     };
-    let next = next_significant(last).map(|t| t.kind());
+    let next = significant_after(last).map(|t| t.kind());
     let before_else = next == Some(SyntaxKind::KwElse);
     // A comment may end the text.
     let fits_in = |text: &str| match group {
@@ -396,29 +401,28 @@ impl Rewriter {
             .clone();
         let text = text.trim();
         let keywords = c.sources.keywords;
-        let (names, module, new) = on_large_stack(|| {
+        let (names, module, edit, group) = on_large_stack(|| {
             let c = &Opened::new(c);
             let node = find(c, place).ok_or_else(|| unsupported("a node of another design"))?;
-            let new = replacement(c, &node, text, keywords)?;
-            if twice.contains(&new.edit.file) {
+            let (edit, group) = replacement(c, &node, text, keywords)?;
+            if twice.contains(&edit.file) {
                 return Err(unsupported("an edit of a file that is included twice"));
             }
-            let edits = std::slice::from_ref(&new.edit);
-            self.check_overlap(c, edits)?;
-            if self.removals(c)?.iter().any(|o| o.overlaps(&new.edit)) {
-                return Err(RewriteError::Overlap(path_of(c.db, new.edit.file)));
+            self.check_overlap(c, std::slice::from_ref(&edit))?;
+            if self.removals(c)?.iter().any(|o| o.overlaps(&edit)) {
+                return Err(RewriteError::Overlap(path_of(c.db, edit.file)));
             }
             let holder = node.ancestors().find(|n| {
                 use SyntaxKind::*;
                 matches!(n.kind(), ModuleDecl | InterfaceDecl | PackageDecl)
             });
             let module = holder.and_then(|m| ast::name_of(&m)).unwrap_or_default();
-            Ok((read(text, keywords).0, module, new))
+            Ok((read(text, keywords).0, module, edit, group))
         })?;
         self.check_names(&module, &names)?;
         self.texts.push((module, names));
-        self.edits.push(new.edit.clone());
-        self.replaced.push(new);
+        self.replaced.push((self.edits.len(), group));
+        self.edits.push(edit);
         Ok(())
     }
 
@@ -482,9 +486,10 @@ impl Rewriter {
                 }
             }
         }
-        let tables = front.index().tables();
-        for r in self.replaced.iter().filter(|r| !r.edit.text.is_empty()) {
-            let (old, e) = (c.db.file(r.edit.file), &r.edit);
+        let replaced = self.replaced.iter().map(|&(at, g)| (&self.edits[at], g));
+        let replaced: Vec<_> = replaced.filter(|(e, _)| !e.text.is_empty()).collect();
+        let spans = |e: &Edit| -> Vec<Span> {
+            let old = c.db.file(e.file);
             let same = |f: &verilox_span::SourceFile| match old.path() {
                 Some(p) => f.path() == Some(p),
                 None => f.path().is_none() && f.name() == old.name(),
@@ -493,18 +498,21 @@ impl Rewriter {
             let start = changed.and_then(|n| n.starts.get(&(e.start, e.end)));
             let crlf = ends_with_crlf(old.text());
             let len = |t: &str| super::with_line_ends(t, crlf).len();
-            let whole = start.is_some_and(|start| {
-                let (a, b) = (
-                    start + len(&e.text[..r.lead]),
-                    start + len(&e.text[..r.end]),
-                );
-                let files = front.db.files().filter(|(_, f)| same(f));
-                files.into_iter().any(|(id, _)| {
-                    let span = Span::new(id, a, b);
-                    tables.iter().any(|t| is_whole(t, span, r.group))
-                })
-            });
-            if !whole {
+            let (_, lead, end) = read(&e.text, c.sources.keywords);
+            let Some(start) = start else {
+                return Vec::new();
+            };
+            let (a, b) = (start + len(&e.text[..lead]), start + len(&e.text[..end]));
+            let files = front.db.files().filter(|(_, f)| same(f));
+            files.map(|(id, _)| Span::new(id, a, b)).collect()
+        };
+        let spans: Vec<Vec<Span>> = replaced.iter().map(|(e, _)| spans(e)).collect();
+        let all = spans.concat();
+        let tables = front.index().tables().into_iter();
+        let tables: Vec<Bounds> = tables.map(|t| Bounds::new(t, &all)).collect();
+        for ((e, group), spans) in replaced.iter().zip(&spans) {
+            let is_whole = |s: &Span| tables.iter().any(|t| is_whole(t, *s, *group));
+            if !spans.iter().any(is_whole) {
                 return Err(RewriteError::InvalidText(e.text.clone()));
             }
         }
@@ -527,7 +535,7 @@ fn replacement(
     node: &SyntaxNode,
     text: &str,
     keywords: KeywordVersion,
-) -> Result<Replacement, RewriteError> {
+) -> Result<(Edit, Group), RewriteError> {
     let group = group_of(node)?;
     let empty = || unsupported("replacing a node without text");
     let mut first = first_significant(node).ok_or_else(empty)?;
@@ -571,16 +579,11 @@ fn replacement(
             new.push_str(line);
         }
     }
-    let (_, lead, code) = read(&new, keywords);
-    Ok(Replacement {
-        edit: Edit {
-            file: span.file,
-            start,
-            end,
-            text: new,
-        },
-        group,
-        lead,
-        end: code,
-    })
+    let edit = Edit {
+        file: span.file,
+        start,
+        end,
+        text: new,
+    };
+    Ok((edit, group))
 }

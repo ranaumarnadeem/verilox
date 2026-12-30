@@ -670,17 +670,15 @@ impl Tools {
     }
 
     /// The bits that are known in the source and the same in both outputs,
-    /// or a design with one that is not.
-    fn compare(&self, cases: &[Case]) -> Result<u32, (usize, String)> {
+    /// or what differs.
+    fn compare(&self, cases: &[Case]) -> Result<u32, String> {
         let text: String = cases.iter().map(Case::text).collect();
-        let whole = |e: String| (0, e);
-        let built = Built::new(text.clone()).map_err(whole)?;
+        let built = Built::new(text.clone())?;
         let source = self.simulate(cases, &text);
-        let source = source.map_err(|e| (0, format!("source: {e}")))?;
-        let elaborated = built.elaborated().map_err(whole)?;
-        let elaborated = self.simulate(cases, &elaborated);
-        let elaborated = elaborated.map_err(|e| (0, format!("elaborated: {e}")))?;
-        std::fs::write(self.folder.join("design.il"), built.rtlil().map_err(whole)?).unwrap();
+        let source = source.map_err(|e| format!("source: {e}"))?;
+        let elaborated = self.simulate(cases, &built.elaborated()?);
+        let elaborated = elaborated.map_err(|e| format!("elaborated: {e}"))?;
+        std::fs::write(self.folder.join("design.il"), built.rtlil()?).unwrap();
         self.run(
             &self.yosys,
             &[
@@ -688,18 +686,17 @@ impl Tools {
                 "-p",
                 "read_rtlil design.il; setattr -mod -unset top; proc -noopt; opt_clean; write_verilog -noattr rtlil.v",
             ],
-        )
-        .map_err(whole)?;
+        )?;
         let rtlil = std::fs::read_to_string(self.folder.join("rtlil.v")).unwrap();
         let rtlil = self.simulate(cases, &rtlil);
-        let rtlil = rtlil.map_err(|e| (0, format!("rtlil: {e}")))?;
+        let rtlil = rtlil.map_err(|e| format!("rtlil: {e}"))?;
         let mut known = 0;
         for i in 0..cases.len() {
             for (what, found) in [("elaborated", &elaborated[i]), ("rtlil", &rtlil[i])] {
                 for (step, (a, b)) in source[i].iter().zip(found).enumerate() {
                     let differs = |(x, y): (u8, u8)| matches!(x, b'0' | b'1') && x != y;
                     if a.bytes().zip(b.bytes()).any(differs) {
-                        return Err((i, format!("{what}: step {step} has {b} instead of {a}")));
+                        return Err(format!("{what}: step {step} has {b} instead of {a}"));
                     }
                 }
             }
@@ -757,7 +754,7 @@ impl Tools {
 
     /// The design without the items that the failure does not need.
     fn reduced(&self, case: &Case) -> String {
-        let wrong = |c: &Case| self.compare(std::slice::from_ref(c)).err().map(|e| e.1);
+        let wrong = |c: &Case| self.compare(std::slice::from_ref(c)).err();
         let kind = |what: &str| {
             let letters = what.chars().filter(|c| !c.is_ascii_digit());
             letters.take(60).collect::<String>()
@@ -809,7 +806,7 @@ fn outputs_simulate_like_the_source() {
             .collect();
         known += match tools.compare(&cases) {
             Ok(known) => u64::from(known),
-            Err((_, what)) => {
+            Err(what) => {
                 let one = |c: &&Case| tools.compare(std::slice::from_ref(c)).is_err();
                 match cases.iter().find(one) {
                     Some(c) => panic!("seed {seed}: {}", tools.reduced(c)),

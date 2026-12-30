@@ -663,6 +663,7 @@ pub mod internal {
     use crate::{Design, Instance, InstanceId, Options, Port};
 
     pub use crate::cover::{covers_all, declared_full};
+    pub use crate::elab::MAX_INSTANCES;
     pub use crate::equal::{interfaces_behind, same_contents};
     pub use crate::lower::{pull, supply};
     pub use crate::nesting::{is_deep, Tree};
@@ -772,7 +773,6 @@ pub mod internal {
         InstanceId::from_slot(position)
     }
 
-    /// The value an input port has when it is not connected.
     /// The name of a signal as the design writes it: a variable of a block in
     /// a procedure is named by the path to it.
     pub fn block_path(signal: &crate::Signal) -> Option<(&str, &str)> {

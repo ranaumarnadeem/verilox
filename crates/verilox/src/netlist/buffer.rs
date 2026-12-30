@@ -46,7 +46,9 @@ impl Module {
         }
     }
 
-    fn describe(&self, terminal: &Terminal) -> String {
+    /// A terminal as text: a port, `instance.pin` or `assign index`.
+    #[doc(hidden)]
+    pub fn describe(&self, terminal: &Terminal) -> String {
         match terminal {
             Terminal::Port { name, .. } => name.to_string(),
             Terminal::Pin { instance, pin, .. } => {
@@ -86,7 +88,10 @@ impl Module {
                     let found = i.bits.get_mut(at as usize);
                     if let Some(b) = found.filter(|b| **b == old) {
                         *b = to;
-                        moved.push((*instance, at));
+                        moved.push(Use {
+                            instance: *instance,
+                            at,
+                        });
                     }
                     continue;
                 }
@@ -105,13 +110,13 @@ impl Module {
                 self.count_others(&[to], true);
             }
         }
-        let gone: HashSet<_> = moved.iter().copied().collect();
+        let gone: HashSet<Use> = moved.iter().copied().collect();
         if let Some(uses) = self.uses.get_mut(from.0.index()) {
-            uses.retain(|u| !gone.contains(&(u.instance, u.at)));
+            uses.retain(|u| !gone.contains(u));
         }
         if let NetBit::Net(net, _) = to {
             if let Some(uses) = self.uses.get_mut(net.index()) {
-                uses.extend(moved.iter().map(|&(instance, at)| Use { instance, at }));
+                uses.extend(moved);
             }
         }
     }
@@ -264,35 +269,26 @@ impl Netlist {
         let stays = |net: NetId, on: &[Terminal]| {
             on.iter().any(is_port) || self.check_unnamed(&m[net].name).is_err()
         };
-        let mut left = None;
-        let mut moves = None;
-        let mut joined = false;
-        if from != to && from != NetBit::Open {
-            if !stays(net, &loads) {
-                moves = Some((loads, (net, bit), from));
-                left = Some(net);
-            } else if let NetBit::Net(source, source_bit) = from {
+        if from == to || from == NetBit::Open {
+            return self.remove_instance(module, buffer);
+        }
+        let moves = match from {
+            _ if !stays(net, &loads) => Some((loads, (net, bit), from)),
+            NetBit::Net(source, source_bit) => {
                 let on = m.others_on(source, source_bit, buffer);
-                joined = stays(source, &on);
-                if !joined {
-                    moves = Some((on, (source, source_bit), to));
-                    left = Some(source);
-                }
-            } else {
-                joined = true;
+                (!stays(source, &on)).then_some((on, (source, source_bit), to))
             }
-        }
+            _ => None,
+        };
         self.remove_instance(module, buffer)?;
-        if let Some((terminals, from, to)) = moves {
-            let m = self.structure_mut(module)?;
-            m.move_terminals(&terminals, from, to);
-        }
-        if joined {
-            self.add_assign(module, &[to], &[from])?;
-        }
-        match left.map(|net| self.remove_net(module, net)) {
-            Some(Err(EditError::InUse(_))) | Some(Ok(())) | None => Ok(()),
-            Some(Err(e)) => Err(e),
+        let Some((terminals, old, new)) = moves else {
+            return self.add_assign(module, &[to], &[from]);
+        };
+        self.structure_mut(module)?
+            .move_terminals(&terminals, old, new);
+        match self.remove_net(module, old.0) {
+            Err(EditError::InUse(_)) => Ok(()),
+            done => done,
         }
     }
 }

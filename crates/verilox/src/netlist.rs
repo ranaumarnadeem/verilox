@@ -417,7 +417,7 @@ impl Terminals {
 }
 
 /// A bit of an instance, by its position in [`Instance::bits`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Use {
     instance: InstanceId,
     at: u32,
@@ -476,6 +476,14 @@ impl Module {
         text.chain(self.instances.iter().map(|(_, i)| &i.cell))
     }
 
+    /// The module of each instance of one.
+    fn submodules(&self) -> impl Iterator<Item = ModuleId> + '_ {
+        self.cells().filter_map(|c| match c {
+            Cell::Module(id) => Some(*id),
+            _ => None,
+        })
+    }
+
     /// Whether the module is held as text, because it does more than connect
     /// instances and nets. It has no nets, instances and assignments here.
     pub fn is_text(&self) -> bool {
@@ -526,10 +534,7 @@ impl Module {
     /// The bits of pins that are connected to a net, in no order. Ports and
     /// assignments are not among them.
     pub fn connections(&self, net: NetId) -> impl Iterator<Item = Connection<'_>> {
-        self.pins_on(net).map(|(pin, connection)| Connection {
-            pin: &pin.name,
-            ..connection
-        })
+        self.pins_on(net).map(|(_, connection)| connection)
     }
 
     fn pins_on(&self, net: NetId) -> impl Iterator<Item = (&PinEnd, Connection<'_>)> {
@@ -628,13 +633,8 @@ impl Netlist {
 
     /// The modules that no other one instantiates.
     pub fn tops(&self) -> Vec<ModuleId> {
-        let mut used = HashSet::new();
-        for (_, m) in self.modules() {
-            used.extend(m.cells().filter_map(|c| match c {
-                Cell::Module(id) => Some(*id),
-                _ => None,
-            }));
-        }
+        let used = self.modules().flat_map(|(_, m)| m.submodules());
+        let used: HashSet<ModuleId> = used.collect();
         let ids = self.modules().map(|(id, _)| id);
         ids.filter(|id| !used.contains(id)).collect()
     }

@@ -145,8 +145,7 @@ pub(super) fn drives(design: &Design, id: InstanceId, name: &str) -> bool {
         for j in joined(inst) {
             let nets = j.sides.each_ref().map(|side| nets(inst, side));
             if let Some(own) = nets.iter().position(|side| side.contains(&name)) {
-                let others = nets.iter().skip(1 - own).take(1).flatten();
-                for other in others {
+                for other in &nets[1 - own] {
                     if !names.contains(other) {
                         names.push(other);
                     }

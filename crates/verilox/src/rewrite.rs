@@ -12,10 +12,12 @@ use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Definition, Library};
 use verilox_span::internal::on_large_stack;
 use verilox_span::{FileId, SourceDb, Span};
-use verilox_syntax::{KeywordVersion, Options, ParseOptions, SyntaxKind, SyntaxNode, SyntaxToken};
+use verilox_syntax::{
+    KeywordVersion, Options, Parse, ParseOptions, Preprocessed, SyntaxKind, SyntaxNode, SyntaxToken,
+};
 
 use crate::Compiled;
-use replace::{ends_with_crlf, uses, Changed, Names, Replacement};
+use replace::{ends_with_crlf, uses, Changed, Group, Names};
 
 mod replace;
 
@@ -179,7 +181,8 @@ pub struct Rewriter {
     removed: Vec<(String, String)>,
     /// Module, old name and new name of each rename.
     renamed: Vec<(String, String, String)>,
-    replaced: Vec<Replacement>,
+    /// The edits that replace a node, by their position in `edits`.
+    replaced: Vec<(usize, Group)>,
     /// The names in each new text, with the module it is in.
     texts: Vec<(String, Names)>,
     /// Files that are part of the design more than once.
@@ -456,9 +459,9 @@ impl Rewriter {
             let new: Vec<&NewPort> = ports.iter().filter(|p| p.module == m).collect();
             self.port_edits(opened, m, &new)?;
         }
-        let mut by_file: BTreeMap<usize, Vec<Edit>> = BTreeMap::new();
+        let mut by_file: BTreeMap<usize, Vec<&Edit>> = BTreeMap::new();
         for e in &self.edits {
-            by_file.entry(e.file.index()).or_default().push(e.clone());
+            by_file.entry(e.file.index()).or_default().push(e);
         }
         let mut out = Vec::new();
         for mut edits in by_file.into_values() {
@@ -1575,11 +1578,19 @@ fn check_name(name: &str) -> Result<(), RewriteError> {
 
 /// Whether `text` parses without syntax errors on its own.
 fn parses(text: &str) -> bool {
+    parsed(text.to_string(), KeywordVersion::default()).is_some()
+}
+
+/// The syntax tree of `text`, unless it has errors.
+fn parsed(text: String, keywords: KeywordVersion) -> Option<(FileId, Preprocessed, Parse)> {
     let mut db = SourceDb::new();
     let file = db.add("rewrite.sv", text);
-    let pp = verilox_syntax::preprocess(&mut db, file, &Options::default());
-    let tree = verilox_syntax::parse(&db, &pp, &ParseOptions::default());
-    !verilox_diag::has_errors(&tree.diagnostics) && !verilox_diag::has_errors(&pp.diagnostics)
+    let mut options = Options::default();
+    options.keyword_version = keywords;
+    let pp = verilox_syntax::preprocess(&mut db, file, &options);
+    let parse = verilox_syntax::parse(&db, &pp, &ParseOptions::default());
+    let errors = [&pp.diagnostics, &parse.diagnostics].map(|d| verilox_diag::has_errors(d));
+    (errors == [false, false]).then_some((file, pp, parse))
 }
 
 fn is_scope(kind: SyntaxKind) -> bool {

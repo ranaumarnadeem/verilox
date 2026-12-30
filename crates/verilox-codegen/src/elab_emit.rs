@@ -789,11 +789,7 @@ fn body(
                         SyntaxKind::InitialConstruct,
                     ),
                 }
-                sub.push(
-                    ident(&target),
-                    ident_kind(&ident(&target)),
-                    SyntaxKind::NameExpr,
-                );
+                sub.ident(ident(&target), SyntaxKind::NameExpr);
                 sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
                 if let Some(e) = value {
                     sub.expr(&e, 0);
@@ -807,41 +803,34 @@ fn body(
             SyntaxKind::NonAnsiPort => {
                 let (name, inner) = ast::listed_port(&node);
                 let port = inst.port(&name).map(|p| p.direction);
-                if let (Some(x), Some(Direction::InOut)) = (&inner, port) {
-                    let signal = inst.signal(&name);
-                    let width = signal.map_or(1, |s| s.ty.width());
-                    let name = ident(&name);
-                    let kind = ident_kind(&name);
+                let (Some(x), Some(dir)) = (inner, port) else {
+                    continue;
+                };
+                let own = |p: &mut Printer| p.ident(ident(&name), SyntaxKind::NameExpr);
+                if dir == Direction::InOut {
+                    let width = inst.signal(&name).map_or(1, |s| s.ty.width());
                     sub.push("tran", SyntaxKind::KwTran, SyntaxKind::GateInstantiation);
                     if width > 1 {
-                        let own = ident(&format!("{}$net", name.trim_start_matches('\\').trim()));
-                        sub.push(own.clone(), ident_kind(&own), SyntaxKind::GateInstance);
+                        sub.ident(ident(&format!("{name}$net")), SyntaxKind::GateInstance);
                         let range = format!("[{}:0]", width - 1);
                         sub.push(range, SyntaxKind::LBracket, SyntaxKind::PackedDim);
                     }
                     sub.push("(", SyntaxKind::LParen, SyntaxKind::GateInstance);
-                    sub.push(name, kind, SyntaxKind::NameExpr);
+                    own(&mut sub);
                     sub.push(",", SyntaxKind::Comma, SyntaxKind::GateInstance);
-                    sub.expr(x, 0);
+                    sub.expr(&x, 0);
                     sub.push(")", SyntaxKind::RParen, SyntaxKind::GateInstance);
                     sub.push(";", SyntaxKind::Semi, SyntaxKind::GateInstantiation);
-                } else if let (Some(x), Some(dir)) = (inner, port) {
-                    let own = |p: &mut Printer| {
-                        p.push(
-                            ident(&name),
-                            ident_kind(&ident(&name)),
-                            SyntaxKind::NameExpr,
-                        );
-                    };
+                } else {
                     sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
-                    match dir {
-                        Direction::In => sub.expr(&x, 0),
-                        _ => own(&mut sub),
-                    }
-                    sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
-                    match dir {
-                        Direction::In => own(&mut sub),
-                        _ => sub.expr(&x, 0),
+                    if dir == Direction::In {
+                        sub.expr(&x, 0);
+                        sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
+                        own(&mut sub);
+                    } else {
+                        own(&mut sub);
+                        sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
+                        sub.expr(&x, 0);
                     }
                     sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
                 }
@@ -869,40 +858,35 @@ fn pulled_inputs(child: &Instance) -> HashMap<String, &'static str> {
 /// Adds the pulled inputs that the instance `h` does not mention to its
 /// connections, whose closing parenthesis is the last token.
 fn close_open_inputs(sub: &mut Printer, h: &SyntaxNode, names: &ItemNames) {
+    if names.pulled.is_empty() {
+        return;
+    }
     let args: Vec<SyntaxNode> = ast::child(h, SyntaxKind::ArgList)
         .iter()
         .flat_map(|l| l.children())
         .collect();
     let named: HashSet<String> = args.iter().filter_map(ast::name_of).collect();
-    let is_named = args.iter().any(|a| a.kind() != SyntaxKind::OrderedArg);
-    let mut missing: Vec<(&String, Option<&str>)> = match is_named || args.is_empty() {
-        true => names
-            .ports
-            .iter()
-            .filter(|p| !named.contains(*p))
-            .collect::<Vec<_>>(),
-        false => names.ports.iter().skip(args.len()).collect(),
-    }
-    .into_iter()
-    .map(|p| (p, names.pulled.get(p).copied()))
-    .collect();
-    let by_name = is_named || args.is_empty();
-    match by_name {
-        true => missing.retain(|(_, value)| value.is_some()),
-        false => {
-            let last = missing.iter().rposition(|(_, value)| value.is_some());
-            missing.truncate(last.map_or(0, |i| i + 1));
+    let by_name = args.is_empty() || args.iter().any(|a| a.kind() != SyntaxKind::OrderedArg);
+    let is_pulled = |p: &String| names.pulled.contains_key(p);
+    let missing: Vec<&String> = match by_name {
+        true => {
+            let open = names.ports.iter().filter(|p| !named.contains(*p));
+            open.filter(|p| is_pulled(p)).collect()
         }
-    }
+        false => {
+            let end = names.ports.iter().rposition(is_pulled).map_or(0, |i| i + 1);
+            names.ports.iter().take(end).skip(args.len()).collect()
+        }
+    };
     if missing.is_empty() {
         return;
     }
     let close = sub.toks.pop();
-    for (i, (port, value)) in missing.into_iter().enumerate() {
+    for (i, port) in missing.into_iter().enumerate() {
         if i > 0 || !args.is_empty() {
             sub.push(",", SyntaxKind::Comma, SyntaxKind::ArgList);
         }
-        let value = value.unwrap_or("");
+        let value = names.pulled.get(port).copied().unwrap_or("");
         let text = match by_name {
             true => format!(".{} ({value})", ident(port)),
             false => value.to_string(),
@@ -1140,7 +1124,7 @@ fn shared(p: &mut Printer, design: &Design, lib: &Library, specs: &[Spec]) {
     }
 }
 
-fn distinct(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+pub(crate) fn distinct(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut seen = HashSet::new();
     diagnostics.retain(|d| seen.insert((d.span, d.message.clone())));
     diagnostics

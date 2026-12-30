@@ -32,7 +32,7 @@ use verilox_elab::{
 use verilox_span::internal::on_large_stack;
 use verilox_span::{SourceDb, Span};
 
-use crate::elab_emit::{is_set, specializations, Spec};
+use crate::elab_emit::{distinct, is_set, specializations, Spec};
 use iface::{own_interfaces, Ifaces};
 use memory::Memory;
 pub(crate) use outside::same_modules;
@@ -105,9 +105,10 @@ fn emit(design: &Design, sources: Option<&SourceDb>) -> Rtlil {
         m.write(&spec.name, &mut text);
         diagnostics.append(&mut m.diags);
     }
-    let mut seen = HashSet::new();
-    diagnostics.retain(|d| seen.insert((d.span, d.message.clone())));
-    Rtlil { text, diagnostics }
+    Rtlil {
+        text,
+        diagnostics: distinct(diagnostics),
+    }
 }
 
 /// Reads of signals in descendant instances, which RTLIL cannot reference

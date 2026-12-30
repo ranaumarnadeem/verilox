@@ -363,11 +363,10 @@ impl Elab<'_> {
         name: &str,
     ) -> Option<Res> {
         let (inst, scope) = self.block_scopes.get(&frame)?.clone();
-        let own = via.filter(|&v| self.instances[v].module == Some(inst));
-        let inst = match (own, via) {
-            (Some(own), _) => own,
-            (None, None) => inst,
-            (None, Some(_)) => match self.seen_through(via, Res::Instance(inst, None)) {
+        let inst = match via {
+            None => inst,
+            Some(v) if self.instances[v].module == Some(inst) => v,
+            Some(_) => match self.seen_through(via, Res::Instance(inst, None)) {
                 Res::Instance(id, _) => id,
                 _ => return None,
             },

@@ -216,7 +216,7 @@ pub(crate) fn forget(place: Expr, span: Span) -> Stmt {
     assign(place, unknown, span)
 }
 
-fn constant(v: LogicVec, span: Span) -> Expr {
+pub(crate) fn constant(v: LogicVec, span: Span) -> Expr {
     Expr {
         width: v.width(),
         signed: v.is_signed(),

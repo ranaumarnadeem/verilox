@@ -48,7 +48,7 @@ pub fn above(design: &Design, id: InstanceId) -> impl Iterator<Item = InstanceId
 
 /// The equal instances of the one with an `initial` procedure, the number of
 /// that, the way from it to a signal, and the number of the signal.
-type Start<'a> = (Option<InstanceId>, usize, Option<&'a str>, usize);
+type Start<'a> = (InstanceId, usize, Option<&'a str>, usize);
 
 /// For each instance the one whose RTLIL module stands for it. Those have the
 /// same contents, and the same signal above them or the same place in them
@@ -69,12 +69,7 @@ pub fn same_modules(design: &Design) -> Vec<InstanceId> {
     }
     // A module whose signals start with values from above is one of its own.
     let mut starts: HashMap<InstanceId, Vec<Start>> = HashMap::new();
-    let groups: HashMap<InstanceId, InstanceId> = design
-        .instances()
-        .map(|(id, _)| id)
-        .zip(same.iter().copied())
-        .collect();
-    for (id, inst) in design.instances() {
+    for ((id, inst), &group) in design.instances().zip(&same) {
         for (k, p) in inst.processes.iter().enumerate() {
             let signals = started(design, id, p);
             if !can_start(design, id, &signals) {
@@ -83,7 +78,7 @@ pub fn same_modules(design: &Design) -> Vec<InstanceId> {
             for s in signals {
                 for i in above(design, s.instance()).take_while(|&i| i != id) {
                     let way = design[s.instance()].path.strip_prefix(inst.path.as_str());
-                    let start = (groups.get(&id).copied(), k, way, s.index());
+                    let start = (group, k, way, s.index());
                     starts.entry(i).or_default().push(start);
                 }
             }

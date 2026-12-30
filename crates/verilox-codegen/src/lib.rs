@@ -24,5 +24,6 @@ pub fn reprint(parse: &Parse, pp: &Preprocessed, file: FileId) -> String {
 /// Items that sibling crates use. Not part of the API.
 #[doc(hidden)]
 pub mod internal {
-    pub use crate::elab_emit::{attribute_text, ident, param_text, Modules};
+    pub use crate::elab_emit::{attribute_text, param_text, Modules};
+    pub use crate::names::closed_ident;
 }

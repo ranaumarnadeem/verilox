@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use verilox_hir::internal as ast;
 use verilox_span::internal::on_large_stack;
+use verilox_syntax::internal::below;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::printer::{layout, Printer, Tok};
@@ -41,14 +42,20 @@ fn file(root: &SyntaxNode) -> String {
 
 /// Where a directive changes the value of open inputs, with the directive.
 fn open_input_directives(root: &SyntaxNode) -> Vec<(u32, &'static str)> {
-    let tokens = root.descendants_with_tokens();
+    let mut next = 0;
+    let tokens = below(root.green()).filter_map(|e| e.into_token());
     let mut tokens = tokens
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::DirectiveTrivia && !t.text().trim().is_empty());
+        .map(|t| {
+            let start = next;
+            next += u32::from(t.text_len());
+            (start, t)
+        })
+        .filter(|(_, t)| SyntaxKind::from_raw(t.kind().0) == SyntaxKind::DirectiveTrivia)
+        .filter(|(_, t)| !t.text().trim().is_empty());
     let mut out = Vec::new();
-    while let Some(t) = tokens.next() {
+    while let Some((start, t)) = tokens.next() {
         let now = match t.text() {
-            "`unconnected_drive" => match tokens.next().as_ref().map(|t| t.text()) {
+            "`unconnected_drive" => match tokens.next().map(|(_, t)| t.text()) {
                 Some("pull0") => "`unconnected_drive pull0",
                 Some("pull1") => "`unconnected_drive pull1",
                 _ => continue,
@@ -56,7 +63,7 @@ fn open_input_directives(root: &SyntaxNode) -> Vec<(u32, &'static str)> {
             "`nounconnected_drive" | "`resetall" => "`nounconnected_drive",
             _ => continue,
         };
-        out.push((t.text_range().start().into(), now));
+        out.push((start, now));
     }
     out
 }

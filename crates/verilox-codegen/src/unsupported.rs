@@ -95,16 +95,14 @@ pub(crate) fn connections(
         for conn in &design[c].connections {
             let port = child.port(&conn.port);
             let both = port.is_some_and(|p| p.direction == Direction::InOut);
-            let given = conn.expr.as_ref();
-            let given = given.filter(|_| both && !joined(child).is_empty());
-            if given.is_some_and(|e| !is_net(design, e)) {
+            let more = |e: &Expr| !joined(child).is_empty() && !is_net(design, e);
+            if both && conn.expr.as_ref().is_some_and(more) {
                 let message = format!(
                     "port '{}' of '{}' has several directions and is connected to more than nets",
                     conn.port, child.definition
                 );
                 report(out, conn.span, message);
             }
-            let port = child.port(&conn.port);
             let Some((port, ty)) = port.and_then(|p| Some((p, p.ty.as_ref()?))) else {
                 continue;
             };

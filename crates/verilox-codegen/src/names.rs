@@ -51,9 +51,9 @@ fn constant_text(value: &Value, selected: bool) -> String {
     }
 }
 
-/// Text for `rel` followed by a select or a member.
-fn before_postfix(rel: &str) -> String {
-    let mut text = ident(rel);
+/// The name, with the blank that ends an escaped one (LRM 5.6.1).
+pub fn closed_ident(name: &str) -> String {
+    let mut text = ident(name);
     if text.starts_with('\\') {
         text.push(' ');
     }
@@ -126,7 +126,7 @@ impl<'a> Known<'a> {
         let last_name = rel.rfind('.').unwrap_or(0);
         for i in indexes.filter(|i| *i > last_name) {
             if self.is_array(inst, &rel[..i]) {
-                return format!("{}{}", before_postfix(&rel[..i]), &rel[i..]);
+                return format!("{}{}", closed_ident(&rel[..i]), &rel[i..]);
             }
         }
         ident(rel)
@@ -162,7 +162,7 @@ impl<'a> Known<'a> {
                 match self.path_text(id, &full) {
                     Some(Path::Name(below)) => {
                         let module = self.modules.get(&id)?;
-                        return Some(Path::Name(format!("{}.{below}", before_postfix(module))));
+                        return Some(Path::Name(format!("{}.{below}", closed_ident(module))));
                     }
                     Some(value) => return Some(value),
                     None => {}
@@ -196,7 +196,7 @@ impl<'a> Known<'a> {
             // What a module declares outside generate blocks keeps its name.
             let own = || (!rest.contains(['.', '['])).then(|| Path::Name(ident(rest)));
             return Some(match self.path_text(id, rest).or_else(own)? {
-                Path::Name(rest) => Path::Name(format!("{}.{rest}", before_postfix(first))),
+                Path::Name(rest) => Path::Name(format!("{}.{rest}", closed_ident(first))),
                 value => value,
             });
         }
@@ -318,17 +318,19 @@ impl<'a> Known<'a> {
     fn path_text(&self, inst: InstanceId, rel: &str) -> Option<Path> {
         let inst = self.design[inst].module.unwrap_or(inst);
         let own = inst == self.inst;
-        let signal = self.design[inst].signal(rel);
+        let signal = match !own || self.objects.contains(rel) {
+            true => self.design[inst].signal(rel),
+            false => None,
+        };
         let into_block = |block: &str, below: &str| {
-            let block = ident(block);
-            let gap = if block.starts_with('\\') { " " } else { "" };
             let below: Vec<String> = below.split('.').map(ident).collect();
-            Some(Path::Name(format!("{block}{gap}.{}", below.join("."))))
+            let block = closed_ident(block);
+            Some(Path::Name(format!("{block}.{}", below.join("."))))
         };
         if let Some((block, below)) = signal.and_then(block_path) {
             return into_block(block, below);
         }
-        if own && self.objects.contains(rel) || !own && signal.is_some() {
+        if signal.is_some() {
             return Some(Path::Name(ident(rel)));
         }
         if self.child_of(inst, rel).is_some() {

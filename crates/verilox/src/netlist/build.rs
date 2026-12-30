@@ -5,6 +5,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use verilox_analysis::internal::total_width;
 use verilox_codegen::internal::{attribute_text, param_text, Modules};
 use verilox_const::Bit;
 use verilox_elab::internal::{
@@ -18,8 +19,8 @@ use verilox_hir::Library;
 use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use super::{
-    Assign, Attribute, Cell, Gate, Instance, InstanceId, Module, ModuleId, Net, NetBit, NetId,
-    Netlist, Parameter, PinEnd, Port, Slots, Text, Use,
+    Assign, Attribute, Cell, Gate, Instance, Module, ModuleId, Net, NetBit, NetId, Netlist,
+    Parameter, PinEnd, Port, Slots, Text,
 };
 
 pub(super) fn netlist(design: &Design, lib: &Library) -> Netlist {
@@ -69,7 +70,7 @@ fn build(design: &Design, lib: &Library) -> Netlist {
         modules: Slots::new(modules),
         shared: written.shared(),
         diagnostics,
-        names: names.clone(),
+        names,
     }
 }
 
@@ -153,12 +154,6 @@ fn attributes(list: &[elab::Attribute]) -> Vec<Attribute> {
     list.iter().map(one).collect()
 }
 
-/// Bits of a port or signal, with the elements of its unpacked dimensions.
-fn width(ty: &Ty) -> u32 {
-    let sizes = ty.unpacked_sizes();
-    sizes.iter().fold(ty.width(), |w, &n| w.saturating_mul(n))
-}
-
 fn as_text(
     design: &Design,
     id: elab::InstanceId,
@@ -170,7 +165,7 @@ fn as_text(
     let ports = inst.ports.iter().map(|p| Port {
         name: p.name.as_str().into(),
         direction: p.direction,
-        width: p.ty.as_ref().map_or(0, width),
+        width: p.ty.as_ref().map_or(0, total_width),
         net: None,
         is_vector: p.ty.as_ref().is_some_and(is_vector),
     });
@@ -184,17 +179,10 @@ fn as_text(
         is_interface: inst.kind == InstanceKind::Interface,
     };
     Module {
-        name: name.clone(),
         attributes: attributes(&inst.module_attributes),
         ports: ports.collect(),
-        nets: Slots::new(Vec::new()),
-        instances: Slots::new(Vec::new()),
-        assigns: Vec::new(),
-        uses: Vec::new(),
-        others: Vec::new(),
-        net_names: HashMap::new(),
-        instance_names: HashMap::new(),
         text: Some(text),
+        ..Module::new(name.clone())
     }
 }
 
@@ -246,98 +234,60 @@ impl Reader<'_> {
     fn structure(&self, name: &Arc<str>, id: elab::InstanceId) -> Option<Module> {
         let inst = &self.design[id];
         self.is_connections(id)?;
-        let mut nets = Vec::new();
-        let mut net_names = HashMap::new();
-        for (k, s) in inst.signals.iter().enumerate() {
+        let mut m = Module {
+            attributes: attributes(&inst.module_attributes),
+            ..Module::new(name.clone())
+        };
+        for s in inst.signals.iter() {
             let range = plain_range(&s.ty);
             if !is_vector(&s.ty) || range.is_none() && self.has_paths() {
                 return None;
             }
-            let name: Arc<str> = s.name.as_str().into();
-            net_names.insert(name.clone(), NetId::new(k));
-            nets.push(Net {
-                name,
+            m.push_net(Net {
+                name: s.name.as_str().into(),
                 width: s.ty.width(),
                 range: range.unwrap_or(Some((i64::from(s.ty.width()) - 1, 0))),
                 signed: s.ty.signed,
                 attributes: attributes(&s.attributes),
             });
         }
-        let mut ports = Vec::new();
         for p in inst.ports.iter() {
-            let net = *net_names.get(p.name.as_str())?;
-            ports.push(Port {
+            let net = m.net(&p.name)?;
+            m.push_port(Port {
                 name: p.name.as_str().into(),
                 direction: p.direction,
-                width: nets[net.index()].width,
+                width: m[net].width,
                 net: Some(net),
                 is_vector: true,
             });
         }
         let (mut assigns, gates) = self.items(id)?;
-        let mut instances = Vec::new();
-        let mut instance_names = HashMap::new();
-        for (k, &c) in inst.children.iter().enumerate() {
+        for &c in &inst.children {
             let child = self.instance(id, c, &mut assigns)?;
-            if net_names.contains_key(&child.name) {
+            if m.net(&child.name).is_some() {
                 return None;
             }
-            instance_names.insert(child.name.clone(), InstanceId::new(k));
-            instances.push(child);
+            m.push_instance(child);
         }
         let mut unnamed = 0;
         for mut gate in gates {
             while gate.name.is_empty() {
                 unnamed += 1;
                 let name = format!("gate_{unnamed}");
-                let used = net_names.contains_key(name.as_str())
-                    || instance_names.contains_key(name.as_str());
-                if !used {
+                if !m.is_taken(&name) {
                     gate.name = name.into();
                 }
             }
-            let taken = net_names.contains_key(&gate.name);
-            let id = InstanceId::new(instances.len());
-            if taken || instance_names.insert(gate.name.clone(), id).is_some() {
+            if m.is_taken(&gate.name) {
                 return None;
             }
-            instances.push(gate);
+            m.push_instance(gate);
         }
-        let mut uses = vec![Vec::new(); nets.len()];
-        for (k, i) in instances.iter().enumerate() {
-            let instance = InstanceId::new(k);
-            for (at, bit) in (0..).zip(&i.bits) {
-                if let NetBit::Net(net, _) = bit {
-                    uses[net.index()].push(Use { instance, at });
-                }
-            }
+        for a in assigns {
+            m.push_assign(a.target, a.value);
         }
-        uses.iter_mut().for_each(Vec::shrink_to_fit);
-        let mut others = vec![0; nets.len()];
-        for p in &ports {
-            if let Some(net) = p.net {
-                others[net.index()] += p.width;
-            }
-        }
-        let assigned = assigns.iter().flat_map(|a| a.target.iter().chain(&a.value));
-        for bit in assigned {
-            if let NetBit::Net(net, _) = bit {
-                others[net.index()] += 1;
-            }
-        }
-        Some(Module {
-            name: name.clone(),
-            attributes: attributes(&inst.module_attributes),
-            ports,
-            nets: Slots::new(nets),
-            instances: Slots::new(instances),
-            assigns,
-            uses,
-            others,
-            net_names,
-            instance_names,
-            text: None,
-        })
+        m.uses.iter_mut().for_each(Vec::shrink_to_fit);
+        Some(m)
     }
 
     /// Whether the instance is a module of instances and plain assignments.
@@ -453,7 +403,7 @@ impl Reader<'_> {
             return None;
         }
         let one = |e: &Expr| <[NetBit; 1]>::try_from(self.bits(id, e)?).ok();
-        let mut bits = Vec::new();
+        let (mut bits, mut inputs) = (Vec::new(), Vec::new());
         for k in 0..outputs {
             let process = processes.next()?;
             let Stmt::Assign { lhs, rhs, .. } = &process.body else {
@@ -466,15 +416,11 @@ impl Reader<'_> {
                 return None;
             }
             let [output] = one(target)?;
-            bits.insert(
-                k,
-                match output {
-                    NetBit::Net(..) => output,
-                    _ => NetBit::Open,
-                },
-            );
+            bits.push(match output {
+                NetBit::Net(..) => output,
+                _ => NetBit::Open,
+            });
             if k == 0 {
-                let mut inputs = Vec::new();
                 let mut value = match &rhs.kind {
                     ExprKind::Unary(UnaryOp::Not, e) if kind.is_inverted() => e.as_ref(),
                     _ => rhs,
@@ -488,9 +434,9 @@ impl Reader<'_> {
                 }
                 inputs.extend(one(value)?);
                 inputs.reverse();
-                bits.extend(inputs);
             }
         }
+        bits.extend(inputs);
         Some(gate(kind, name.into(), bits))
     }
 

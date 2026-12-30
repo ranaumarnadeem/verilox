@@ -196,7 +196,7 @@ impl<'r> Printer<'r> {
         }
     }
 
-    fn ident(&mut self, text: String, parent: SyntaxKind) {
+    pub(crate) fn ident(&mut self, text: String, parent: SyntaxKind) {
         let kind = if text.contains('\\') {
             SyntaxKind::EscapedIdent
         } else {

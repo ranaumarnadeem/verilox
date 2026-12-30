@@ -49,7 +49,8 @@ const PULLED_PORT: &[SyntaxKind] = &[
 ];
 const MAX_DEPTH: usize = 256;
 const MAX_ITERATIONS: usize = if cfg!(fuzzing) { 1 << 10 } else { 1 << 16 };
-const MAX_INSTANCES: usize = 1 << 20;
+/// Instances that a design can have.
+pub const MAX_INSTANCES: usize = 1 << 20;
 
 /// A parameter override, evaluated where it is written unless its value
 /// depends on the type of the parameter.
@@ -1584,7 +1585,7 @@ impl<'a> Elab<'a> {
                 None
             };
             if (record || self.stack.is_empty()) && !specparam {
-                self.declare_once(env, &name, Some(&pa), span);
+                self.declare_once(env, &name, &pa);
             }
             if is_type {
                 let ty = match ovr {
@@ -1768,30 +1769,24 @@ impl<'a> Elab<'a> {
         ty.name = Some(format!("{}{name}", env.type_prefix));
         ty.name_dims = ty.unpacked.len() as u32;
         self.enum_consts(env, &dt, &ty);
-        self.declare_once(env, &name, Some(node), self.lib.span(node));
+        self.declare_once(env, &name, node);
         self.define(env, name, Sym::Type(ty));
     }
 
     /// Reports a parameter or type whose name its scope declares already.
-    fn declare_once(
-        &mut self,
-        env: &Env,
-        name: &str,
-        node: Option<&SyntaxNode>,
-        span: Option<Span>,
-    ) {
+    fn declare_once(&mut self, env: &Env, name: &str, node: &SyntaxNode) {
         let again = match self.stack.is_empty() {
             false => env.locals.is_empty() && self.redeclared(&env.qualify(name), DeclFrom::Data),
             // Files are read as one unit, but often meant as one each.
             true if env.frames == [self.unit] => {
-                let file = node.and_then(|n| self.lib.unit_of(n));
+                let file = self.lib.unit_of(node);
                 !self.file_names.insert((file, name.to_string()))
             }
             true => false,
         };
         if again {
             let message = format!("'{name}' is already declared in this scope");
-            self.diag(Code::Redeclared, span, message);
+            self.diag(Code::Redeclared, self.lib.span(node), message);
         }
     }
 

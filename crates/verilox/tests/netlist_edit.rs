@@ -342,7 +342,6 @@ fn edits_that_break_a_rule_are_refused() {
     let (u, g, b) = (instance("u0"), instance("g"), instance("b"));
     let before = outline(&n);
     let one = NetBit::Const(Bit::One);
-    let width = |expected, found| (expected, found);
     let taken = |name: &str| EditError::Taken(name.to_string());
     let invalid = |name: &str| EditError::InvalidName(name.to_string());
     let refused: Vec<(Result<(), EditError>, EditError)> = vec![
@@ -397,7 +396,7 @@ fn edits_that_break_a_rule_are_refused() {
     for (k, (result, error)) in refused.into_iter().enumerate() {
         assert_eq!(result, Err(error), "{k}");
     }
-    for (bits, (expected, found)) in [(vec![one], width(2, 1)), (vec![one; 3], width(2, 3))] {
+    for (bits, expected, found) in [(vec![one], 2, 1), (vec![one; 3], 2, 3)] {
         let error = n.connect(top, u, "a", &bits).unwrap_err();
         assert_eq!(
             error.to_string(),
@@ -871,18 +870,18 @@ module other(input a, output y); assign y = ~PATH & a; endmodule
 ";
     let named = |name: &str| Err(EditError::NamedInText(name.to_string()));
     for (path, flat, unique) in [
-        ("a", Ok(()), Ok(())),
-        ("s.y", named("s"), named("mid")),
-        ("mid.s.y", named("s"), named("mid")),
+        ("a", true, Ok(())),
+        ("s.y", false, named("mid")),
+        ("mid.s.y", false, named("mid")),
     ] {
         let mut n = read(&design.replace("PATH", path));
         let top = n.module("top").unwrap();
         let u = n[top].instance("u").unwrap();
         let before = n.verilog();
         let refused = n.flatten_instance(top, u);
-        assert_eq!(refused.is_ok(), flat.is_ok(), "{path}: {refused:?}");
-        if refused.is_err() {
-            assert_eq!(n.flatten(top).is_err(), flat.is_err());
+        assert_eq!(refused.is_ok(), flat, "{path}: {refused:?}");
+        if !flat {
+            assert!(n.flatten(top).is_err(), "{path}");
             assert_eq!(n.verilog(), before);
         }
         let mut n = read(&design.replace("PATH", path));

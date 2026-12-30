@@ -3,11 +3,10 @@
 
 use std::fmt::Write;
 
-use verilox_codegen::internal::ident;
-use verilox_const::Bit;
+use verilox_codegen::internal::closed_ident as name;
 use verilox_elab::Direction;
 
-use super::{Attribute, Cell, Instance, Module, Net, NetBit, Netlist};
+use super::{Attribute, Cell, Instance, Module, Net, NetBit, NetId, Netlist};
 
 pub(super) fn verilog(netlist: &Netlist) -> String {
     let mut out = netlist.shared.clone();
@@ -21,15 +20,6 @@ pub(super) fn verilog(netlist: &Netlist) -> String {
         }
     }
     out
-}
-
-/// The name, with the blank that ends an escaped one (LRM 5.6.1).
-fn name(n: &str) -> String {
-    let mut text = ident(n);
-    if text.starts_with('\\') {
-        text.push(' ');
-    }
-    text
 }
 
 fn attributes(out: &mut String, list: &[Attribute], indent: &str) {
@@ -112,8 +102,7 @@ impl<'a> Unused<'a> {
         loop {
             self.count += 1;
             let name = format!("open_{}", self.count);
-            let m = self.module;
-            if m.net(&name).is_none() && m.instance(&name).is_none() {
+            if !self.module.is_taken(&name) {
                 let _ = writeln!(self.declarations, "  wire [{}:0] {name};", width - 1);
                 return name;
             }
@@ -123,11 +112,7 @@ impl<'a> Unused<'a> {
 
 fn instance(out: &mut String, netlist: &Netlist, m: &Module, i: &Instance, unused: &mut Unused) {
     attributes(out, &i.attributes, "  ");
-    let cell = match &i.cell {
-        Cell::Module(id) => &*netlist[*id].name,
-        Cell::Undefined(name) => name,
-        Cell::Gate(gate) => gate.as_str(),
-    };
+    let cell = netlist.cell_name(&i.cell);
     let gate = matches!(i.cell, Cell::Gate(_));
     let kind = if gate {
         format!("{cell} ")
@@ -224,9 +209,7 @@ fn runs(m: &Module, list: &[NetBit], parts: &mut Vec<String>) {
             [NetBit::Net(net, low), ..] => select(&m[*net], *low, run.len() as u32),
             _ => {
                 let digit = |b: &NetBit| match b {
-                    NetBit::Const(Bit::Zero) => '0',
-                    NetBit::Const(Bit::One) => '1',
-                    NetBit::Const(Bit::X) => 'x',
+                    NetBit::Const(bit) => bit.to_char(),
                     _ => 'z',
                 };
                 let digits: String = run.iter().rev().map(digit).collect();
@@ -239,15 +222,44 @@ fn runs(m: &Module, list: &[NetBit], parts: &mut Vec<String>) {
 
 fn select(net: &Net, low: u32, width: u32) -> String {
     let name = name(&net.name);
-    let Some((left, right)) = net.range.filter(|_| width < net.width) else {
+    let Some(range) = net.range.filter(|_| width < net.width) else {
         return name;
     };
-    let index = |bit: u32| match left >= right {
+    let right = index(range, low);
+    match width {
+        1 => format!("{name}[{right}]"),
+        _ => format!("{name}[{}:{right}]", index(range, low + width - 1)),
+    }
+}
+
+/// The index that `range` gives the bit at `bit`, counted from the lowest.
+fn index((left, right): (i64, i64), bit: u32) -> i64 {
+    match left >= right {
         true => right.saturating_add(bit.into()),
         false => right.saturating_sub(bit.into()),
-    };
-    match width {
-        1 => format!("{name}[{}]", index(low)),
-        _ => format!("{name}[{}:{}]", index(low + width - 1), index(low)),
+    }
+}
+
+impl Netlist {
+    /// The name of what an instance is one of.
+    #[doc(hidden)]
+    pub fn cell_name<'a>(&'a self, cell: &'a Cell) -> &'a str {
+        match cell {
+            Cell::Module(id) => &self[*id].name,
+            Cell::Undefined(name) => name,
+            Cell::Gate(gate) => gate.as_str(),
+        }
+    }
+}
+
+impl Module {
+    /// A bit of a net with the index of its declaration.
+    #[doc(hidden)]
+    pub fn bit_name(&self, net: NetId, bit: u32) -> String {
+        let net = &self[net];
+        match net.range {
+            Some(range) => format!("{}[{}]", net.name, index(range, bit)),
+            None => net.name.to_string(),
+        }
     }
 }
