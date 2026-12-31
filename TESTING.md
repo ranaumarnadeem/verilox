@@ -1157,5 +1157,6 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-28056 | `codegen/emit_port_expression_same_name` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output renames a signal that has the name of another port |
 | EL-28057 | `elab/error_port_name_inside` | 23.2.2.1, 23.6 | 2 | the name of a port that stands for an expression is not declared in the module; E-UNDECLARED |
 | CG-28058 | `codegen/emit_error_port_name` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output reports a port with the name of an instance or a function of the module; E-EMIT-UNSUPPORTED |
+| CG-28059 | `codegen/emit_wired_ports` | VLX-EMIT, 6.6.3, 23.2.2.3 | 3 | elaborated output keeps wand and wor ports |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

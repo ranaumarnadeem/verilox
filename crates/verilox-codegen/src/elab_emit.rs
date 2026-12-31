@@ -515,6 +515,14 @@ fn annotated(p: &mut Printer, node: &SyntaxNode) {
     p.node(node);
 }
 
+fn net_type(inst: &Instance, s: &Signal) -> Option<&'static str> {
+    match wired(inst, &s.name) {
+        Some(true) => Some("wor"),
+        Some(false) => Some("wand"),
+        None => (s.kind == SignalKind::Net).then_some("wire"),
+    }
+}
+
 fn signals(
     p: &mut Printer,
     inst: &Instance,
@@ -527,12 +535,7 @@ fn signals(
         }
         let (t, u) = type_text(&s.ty, &types.around(&s.name));
         attributes(p, &s.attributes);
-        let net = match wired(inst, &s.name) {
-            Some(true) => "wor ",
-            Some(false) => "wand ",
-            None if s.kind == SignalKind::Net => "wire ",
-            None => "",
-        };
+        let net = net_type(inst, s).map_or(String::new(), |net| format!("{net} "));
         push_text(
             p,
             &format!("{net}{t} {} {u}", ident(&s.name)),
@@ -1137,11 +1140,10 @@ impl Source<'_> {
                 }
                 (Some(ty), dir) => {
                     let (t, u) = type_text(ty, types);
-                    let net = inst
-                        .signal(&port.name)
-                        .is_some_and(|s| s.kind == SignalKind::Net && dir == Direction::Out);
+                    let net = inst.signal(&port.name).and_then(|s| net_type(inst, s));
+                    let net = net.filter(|n| dir == Direction::Out || *n != "wire");
+                    let w = net.map_or(String::new(), |net| format!(" {net}"));
                     let d = dir.as_str();
-                    let w = if net { " wire" } else { "" };
                     let default = port_default(inst, &port.name)
                         .map(|v| format!(" = {}", typed_value(&Value::Logic(v.clone()), ty, types)))
                         .unwrap_or_default();

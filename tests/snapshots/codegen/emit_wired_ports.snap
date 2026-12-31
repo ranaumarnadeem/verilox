@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output keeps wand and wor ports
+input_file: tests/fixtures/codegen/emit_wired_ports.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic a, input logic b, output wire logic y, output wire logic [1:0] o, inout logic p, output wire logic z);
+  leaf u (.a, .b, .n(y), .o, .p);
+  old v (a, b, z);
+endmodule
+
+module leaf (input logic a, input logic b, output wand logic n, output wor logic [1:0] o, inout wor logic p);
+  assign n = a, n = b;
+  assign o = {a, b}, o = {b, 1'b0};
+  assign p = a;
+endmodule
+
+module old (input logic a, input logic b, output wor logic y);
+  assign y = a, y = b;
+endmodule
