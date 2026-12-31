@@ -2,10 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   schedule:
-    - cron: "17 2 * * *" # nightly corpus, proofs and fuzz jobs
+    - cron: "17 2 * * *" # nightly corpus, proofs and fuzz jobs, on dev
   workflow_dispatch:
 
 permissions:
@@ -192,6 +192,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Cache corpus
@@ -270,6 +272,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Cache corpus
@@ -287,6 +291,8 @@ jobs:
           export VERILOX_SEED=$(($(date +%s) / 86400 * 1000))
           VERILOX_CASES=10000 VERILOX_YOSYS=yosys \
             cargo test --release -p verilox-testkit --test values -- --include-ignored
+          VERILOX_CASES=1000 VERILOX_IVERILOG=iverilog VERILOX_YOSYS=yosys \
+            cargo test --release -p verilox-testkit --test hierarchy -- --include-ignored
           cargo test --release -p verilox-testkit --test known --test cones
       - name: SERV
         run: |
@@ -328,6 +334,8 @@ jobs:
       RUSTFLAGS: ""
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
