@@ -71,8 +71,7 @@ fn open_input_directives(root: &SyntaxNode) -> Vec<(u32, &'static str)> {
 /// Whether the header of `m` can hold the declarations of its ports: each is
 /// a name, and they need no constant that the body declares.
 fn fits_header(m: &SyntaxNode, list: &SyntaxNode) -> bool {
-    let mut ports = ast::children(list, SyntaxKind::NonAnsiPort);
-    let plain = |p: &SyntaxNode| ast::has_expr(p) && ast::listed_port(p).1.is_none();
+    let mut ports = ast::listed_ports(list).into_iter();
     let body: HashSet<String> = ast::children(m, SyntaxKind::ParamDecl)
         .flat_map(|d| ast::children(&d, SyntaxKind::ParamAssign).collect::<Vec<_>>())
         .filter_map(|a| ast::name_of(&a))
@@ -81,7 +80,8 @@ fn fits_header(m: &SyntaxNode, list: &SyntaxNode) -> bool {
         .flat_map(|d| d.descendants().collect::<Vec<_>>())
         .filter(|n| n.kind() == SyntaxKind::NameExpr)
         .flat_map(|n| ast::path_segments(&n));
-    ports.all(|p| plain(&p)) && !used.any(|n| body.contains(&n))
+    ports.all(|(_, inner, p)| ast::has_expr(&p) && inner.is_none())
+        && !used.any(|n| body.contains(&n))
 }
 
 fn is_direction(k: SyntaxKind) -> bool {
@@ -133,9 +133,8 @@ fn module(p: &mut Printer, m: &SyntaxNode) {
         p.node(m);
         return;
     };
-    let order: Vec<String> = ast::children(&list, SyntaxKind::NonAnsiPort)
-        .map(|n| ast::listed_port(&n).0)
-        .collect();
+    let ports = ast::listed_ports(&list).into_iter();
+    let order: Vec<String> = ports.map(|(name, ..)| name).collect();
     let ports: HashSet<&str> = order.iter().map(String::as_str).collect();
     let mut dir: HashMap<String, Vec<Tok>> = HashMap::new();
     let mut ty: HashMap<String, Vec<Tok>> = HashMap::new();

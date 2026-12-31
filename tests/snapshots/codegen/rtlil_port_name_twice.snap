@@ -1,0 +1,56 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: rtlil names the second of two ports with one name by its position
+input_file: tests/fixtures/codegen/rtlil_port_name_twice.sv
+---
+== diagnostics ==
+N-UNCONNECTED 12:8 input 'port$2' of 'v' is unconnected
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire input 1 \p
+  wire input 2 \q
+  wire output 3 \y
+  wire output 4 \z
+  wire output 5 \n
+  cell \leaf \u
+    connect \b \p
+    connect \port$2 \q
+    connect \y \y
+    connect \port$4 \z
+  end
+  cell \leaf \v
+    connect \b \q
+    connect \y \n
+  end
+end
+module \leaf
+  wire input 1 \b
+  wire \c
+  wire output 3 \y
+  wire input 2 \port$2
+  wire output 4 \port$4
+  wire $not$1_Y
+  wire $and$2_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \Y $not$1_Y
+  end
+  cell $and $and$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \B $not$1_Y
+    connect \Y $and$2_Y
+  end
+  connect \y $and$2_Y
+  connect \c \port$2
+  connect \port$4 \y
+end

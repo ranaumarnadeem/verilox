@@ -128,7 +128,7 @@ impl Elab<'_> {
             return false;
         };
         let first = || ast::name_of(&ast::child(decl, SyntaxKind::Declarator)?);
-        let listed = |name: String| st.port_order.iter().any(|(p, _)| *p == name);
+        let listed = |name: String| st.port_order.iter().any(|(p, ..)| *p == name);
         self.iface_port_type(decl).is_some() && first().is_some_and(listed)
     }
 

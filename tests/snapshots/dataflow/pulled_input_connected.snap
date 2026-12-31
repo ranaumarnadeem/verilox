@@ -1,0 +1,45 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "the pull of an input is not followed when it is connected, in a top module or behind a port expression"
+input_file: tests/fixtures/dataflow/pulled_input_connected.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 7:14 'tri1' is not followed, the value while nothing drives it is unknown
+W-UNFOLLOWED 11:14 'tri1' is not followed, the value while nothing drives it is unknown
+W-UNFOLLOWED 16:13 'tri0' is not followed, the value while nothing drives it is unknown
+== output ==
+-- signals --
+top.i
+  comb input
+  read by top.u.a, top.v.p
+top.y
+  comb connection @17:28 <- top.u.y
+top.z
+  comb connection @18:23 <- top.v.y
+top.u.a
+  comb connection @17:11 <- top.i
+  read by top.u.y
+top.u.b
+  comb connection @17:18 <- 1'b1
+  read by top.u.y
+top.u.y
+  comb assign @8:10 <- (top.u.a & top.u.b)
+  read by top.y
+top.v.a
+  comb assign @10:14 <- top.v.p[1]
+  read by top.v.y
+top.v.b
+  comb assign @10:14 <- top.v.p[0]
+  read by top.v.y
+top.v.y
+  comb assign @14:10 <- (top.v.a ^ top.v.b)
+  read by top.z
+top.v.p
+  comb connection @18:11 <- {top.i, top.i}
+  read by top.v.a, top.v.b
+-- constants --
+top.u.b = 1'b1
+-- cones --
+fan-out of top.i: top.y, top.z
+fan-in of top.y: top.i
+fan-in of top.z: top.i

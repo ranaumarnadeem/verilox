@@ -1,0 +1,104 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: rtlil connects open inputs to their default or to what pulls them
+input_file: tests/fixtures/codegen/rtlil_open_inputs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 3 output 1 \y
+  wire width 2 output 2 \z
+  wire width 2 output 3 \w
+  cell \leaf \u0
+    connect \a 1'1
+    connect \b 1'1
+    connect \y \y [0]
+  end
+  cell \leaf \u1
+    connect \a 1'0
+    connect \b 1'1
+    connect \y \y [1]
+  end
+  cell \leaf \u2
+    connect \a 1'0
+    connect \b 1'1
+    connect \y \y [2]
+  end
+  cell \pulls \v0
+    connect \a 1'0
+    connect \b 1'0
+    connect \c 2'11
+    connect \y \z [0]
+    connect \z \w
+  end
+  cell \old \v1
+    connect \a 1'1
+    connect \b 1'0
+    connect \y \z [1]
+  end
+end
+module \leaf
+  wire input 1 \a
+  wire input 2 \b
+  wire output 3 \y
+  wire $xor$1_Y
+  cell $xor $xor$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B \b
+    connect \Y $xor$1_Y
+  end
+  connect \y $xor$1_Y
+end
+module \pulls
+  wire input 1 \a
+  wire input 2 \b
+  wire width 2 input 3 \c
+  wire output 4 \y
+  wire width 2 output 5 \z
+  wire $or$1_Y
+  cell $or $or$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B \b
+    connect \Y $or$1_Y
+  end
+  connect \y $or$1_Y
+  connect \z \c
+end
+module \old
+  wire input 1 \a
+  wire input 2 \b
+  wire output 3 \y
+  wire $not$1_Y
+  wire $and$2_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \b
+    connect \Y $not$1_Y
+  end
+  cell $and $and$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \B $not$1_Y
+    connect \Y $and$2_Y
+  end
+  connect \y $and$2_Y
+end

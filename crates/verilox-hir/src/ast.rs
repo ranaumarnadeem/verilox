@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Typed access to syntax nodes.
 
+use std::collections::HashSet;
+
 use verilox_syntax::internal::{below, GreenNodeData, TextRange};
 use verilox_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -146,19 +148,43 @@ pub fn name_of(node: &SyntaxNode) -> Option<String> {
 
 /// The name of a port in a header without declarations, and the expression
 /// inside the module that it stands for unless that is a signal of the same
-/// name (LRM 23.2.2.1). A port without a name gets one from its position.
+/// name (LRM 23.2.2.1). A port without a name, or with the name of one before
+/// it, gets one from its position.
 pub fn listed_port(port: &SyntaxNode) -> (String, Option<SyntaxNode>) {
-    let inner = first_expr(port);
-    let plain = inner.as_ref().filter(|e| e.kind() == SyntaxKind::NameExpr);
-    let plain = plain.map(path_segments).filter(|p| p.len() == 1);
-    let plain = plain.and_then(|mut p| p.pop());
-    let name = name_of(port).or_else(|| plain.clone()).unwrap_or_else(|| {
-        let before = std::iter::successors(port.prev_sibling(), |p| p.prev_sibling());
-        let before = before.filter(|p| p.kind() == SyntaxKind::NonAnsiPort);
-        format!("port${}", before.count() + 1)
+    let before = std::iter::successors(port.prev_sibling(), |p| p.prev_sibling());
+    let before = before.filter(|p| p.kind() == SyntaxKind::NonAnsiPort);
+    let before: Vec<Option<String>> = before.map(|p| written_name(&p)).collect();
+    let name = written_name(port).filter(|n| !before.iter().flatten().any(|b| b == n));
+    at_position(port, name, before.len())
+}
+
+/// [`listed_port`] of every port in a header, with the port.
+pub fn listed_ports(list: &SyntaxNode) -> Vec<(String, Option<SyntaxNode>, SyntaxNode)> {
+    let mut seen = HashSet::new();
+    let ports = children(list, SyntaxKind::NonAnsiPort).enumerate();
+    let ports = ports.map(|(k, port)| {
+        let name = written_name(&port).filter(|n| seen.insert(n.clone()));
+        let (name, inner) = at_position(&port, name, k);
+        (name, inner, port)
     });
-    let same = plain.as_ref() == Some(&name);
-    (name, inner.filter(|_| !same))
+    ports.collect()
+}
+
+fn at_position(port: &SyntaxNode, name: Option<String>, k: usize) -> (String, Option<SyntaxNode>) {
+    let whole = plain_name(port).is_some_and(|n| name.as_ref() == Some(&n));
+    let inner = first_expr(port).filter(|_| !whole);
+    (name.unwrap_or_else(|| format!("port${}", k + 1)), inner)
+}
+
+fn written_name(port: &SyntaxNode) -> Option<String> {
+    name_of(port).or_else(|| plain_name(port))
+}
+
+/// The name that is the whole expression of a port.
+fn plain_name(port: &SyntaxNode) -> Option<String> {
+    let inner = first_expr(port).filter(|e| e.kind() == SyntaxKind::NameExpr)?;
+    let mut path = path_segments(&inner);
+    path.pop().filter(|_| path.is_empty())
 }
 
 /// Identifier tokens of a direct name or `ScopedName` child, as segments:

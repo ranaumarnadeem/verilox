@@ -16,9 +16,13 @@ use verilox::{Compiled, Sources};
 const NEW: &str = "zz_renamed";
 
 /// RTLIL names ports after the first of several instances, in name order, and
-/// gives a cell with the name of a wire a number.
-const NAMED_BY_ORDER: [&str; 4] = [
+/// gives a cell with the name of a wire a number. A port has its position as
+/// name while one before it has the same name.
+const NAMED_BY_ORDER: [&str; 7] = [
     "emit_error_port_name.sv",
+    "emit_port_name_twice.sv",
+    "port_name_twice.sv",
+    "rtlil_port_name_twice.sv",
     "rtlil_signals_above.sv",
     "rtlil_upward_block.sv",
     "sibling_read_repeated.sv",

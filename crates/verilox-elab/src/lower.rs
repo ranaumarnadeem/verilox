@@ -23,7 +23,7 @@ use crate::range::Range;
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, place, Base, Ty, Value, MAX_ELEMENTS};
 use crate::unroll::{constant, effects, forget, guarded, join, roots, set_flag, Jumps};
-use crate::{Direction, InstanceId, Joined, SignalKind};
+use crate::{Direction, Instance, InstanceId, Joined, Port, SignalKind};
 
 /// Most elements of an array that an `inside` compares one by one.
 const MAX_SET_ELEMENTS: u32 = 1 << 12;
@@ -1127,12 +1127,34 @@ pub fn pull(declarator: &SyntaxNode) -> Option<bool> {
     let decl = declarator
         .parent()
         .filter(|d| d.kind() == SyntaxKind::NetDecl)?;
-    let has = |k| ast::has_token(&decl, k);
+    pull_type(&decl)
+}
+
+/// The value that the net type of a declaration pulls to.
+pub(crate) fn pull_type(decl: &SyntaxNode) -> Option<bool> {
+    let has = |k| ast::has_token(decl, k);
     match (has(SyntaxKind::KwTri0), has(SyntaxKind::KwTri1)) {
         (true, _) => Some(false),
         (_, true) => Some(true),
         _ => None,
     }
+}
+
+pub(crate) fn pull_name(high: bool) -> &'static str {
+    match high {
+        true => "tri1",
+        false => "tri0",
+    }
+}
+
+/// The value of an input port that an instance leaves open.
+fn open_value(child: &Instance, port: &Port) -> Option<LogicVec> {
+    let bit = match child.open_input(port)? {
+        true => Bit::One,
+        false => Bit::Zero,
+    };
+    let width = port.ty.as_ref().map_or(1, total_width);
+    Some(LogicVec::fill(width.max(1), bit))
 }
 
 /// Whether an assignment, net declaration or gate has a drive strength below
@@ -3942,7 +3964,7 @@ impl Elab<'_> {
                 None => {
                     let child = &self.instances[first];
                     let given = child.default_of(&p.name).cloned();
-                    let value = given.or_else(|| child.open_input(p));
+                    let value = given.or_else(|| open_value(child, p));
                     value.map(|v| constant(v, span))
                 }
                 Some(Conn {
@@ -3951,7 +3973,7 @@ impl Elab<'_> {
                     ..
                 }) => self.implicit_connection(env, &p.name, span),
                 _ => {
-                    let value = self.instances[first].open_input(p);
+                    let value = open_value(&self.instances[first], p);
                     value.map(|v| constant(v, span))
                 }
             };

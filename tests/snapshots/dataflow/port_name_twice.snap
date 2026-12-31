@@ -1,0 +1,39 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "two ports of a header with one name, connected by position"
+input_file: tests/fixtures/dataflow/port_name_twice.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.p
+  comb input
+  read by top.u.b
+top.q
+  comb input
+  read by top.u.port$2
+top.y
+  comb connection @11:17 <- top.u.y
+top.z
+  comb connection @11:20 <- top.u.port$4
+top.u.b
+  comb connection @11:11 <- top.p
+  read by top.u.y
+top.u.c
+  comb assign @5:17 <- top.u.port$2
+  read by top.u.y
+top.u.y
+  comb assign @8:10 <- (top.u.b & ~top.u.c)
+  read by top.y, top.u.port$4
+top.u.port$2
+  comb connection @11:14 <- top.q
+  read by top.u.c
+top.u.port$4
+  comb assign @5:27 <- top.u.y
+  read by top.z
+-- cones --
+fan-out of top.p: top.y, top.z
+fan-out of top.q: top.y, top.z
+fan-in of top.y: top.p, top.q
+fan-in of top.z: top.p, top.q

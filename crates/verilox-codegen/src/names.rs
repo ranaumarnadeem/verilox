@@ -628,6 +628,12 @@ pub(crate) fn labels(root: &SyntaxNode) -> impl Iterator<Item = String> + '_ {
         .filter_map(|n| ast::name_of(&n))
 }
 
+/// An input port that is `'0` or `'1` when it is left open.
+pub(crate) struct Pulled {
+    pub(crate) value: &'static str,
+    pub(crate) has_default: bool,
+}
+
 /// Resolves the names of one item to those of the flattened module.
 pub(crate) struct ItemNames<'a> {
     known: &'a Known<'a>,
@@ -637,8 +643,7 @@ pub(crate) struct ItemNames<'a> {
     types: Types<'a>,
     /// Ports of the child that the item's instance connects.
     pub(crate) ports: Vec<String>,
-    /// Those among them that are 1 or 0 when they are left open.
-    pub(crate) pulled: HashMap<String, &'static str>,
+    pub(crate) pulled: HashMap<String, Pulled>,
 }
 
 impl<'a> ItemNames<'a> {
@@ -953,7 +958,10 @@ impl Rename for ItemNames<'_> {
             let before = std::iter::successors(arg.prev_sibling(), |a| a.prev_sibling());
             self.ports.get(before.count()).cloned()
         });
-        self.pulled.get(&port?).copied()
+        let pulled = self.pulled.get(&port?)?;
+        // A blank place takes the default, `.p()` leaves the port open.
+        let is_open = arg.kind() == SyntaxKind::NamedArg || !pulled.has_default;
+        is_open.then_some(pulled.value)
     }
 
     fn wildcard(&self, arg: &SyntaxNode) -> Vec<(String, String)> {

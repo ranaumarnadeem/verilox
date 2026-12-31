@@ -4,12 +4,12 @@ use std::collections::{HashMap, HashSet};
 use verilox_diag::Diagnostic;
 use verilox_elab::internal::{
     bits, block_decls, block_path, elem_name, interface_ports, is_element_signed, is_packed, items,
-    member_default, name_dims, open_inputs, parts, port_default, position, pull, same_contents,
+    member_default, name_dims, open_input, parts, port_default, position, pull, same_contents,
     supply, wired, Item,
 };
 use verilox_elab::{
     Attribute, Base, Design, Direction, Instance, InstanceId, InstanceKind, Param, ParamValue,
-    Signal, SignalKind, Ty, Value,
+    Port, Signal, SignalKind, Ty, Value,
 };
 use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Library};
@@ -17,7 +17,7 @@ use verilox_span::Span;
 use verilox_syntax::internal::SyntaxNodePtr;
 use verilox_syntax::{KeywordVersion, SyntaxKind, SyntaxNode};
 
-use crate::names::{candidates, labels, own_text, ItemNames, Known, MARKS};
+use crate::names::{candidates, labels, own_text, ItemNames, Known, Pulled, MARKS};
 use crate::printer::{layout, layout_at, Printer, Tok};
 use crate::rtlil::same_modules;
 use crate::unsupported;
@@ -946,15 +946,14 @@ fn laid_out(text: &str) -> String {
     line(&p.toks)
 }
 
-/// The input ports that a directive pulls to a value when they are open.
-fn pulled_inputs(child: &Instance) -> HashMap<String, &'static str> {
-    let Some(high) = open_inputs(child) else {
-        return HashMap::new();
+/// The input ports that have a value when they are open.
+fn pulled_inputs(child: &Instance) -> HashMap<String, Pulled> {
+    let pulled = |p: &Port| {
+        let value = if open_input(child, p)? { "'1" } else { "'0" };
+        let has_default = port_default(child, &p.name).is_some();
+        Some((p.name.clone(), Pulled { value, has_default }))
     };
-    let inputs = child.ports.iter().filter(|p| p.direction == Direction::In);
-    let inputs = inputs.filter(|p| port_default(child, &p.name).is_none());
-    let value = if high { "'1" } else { "'0" };
-    inputs.map(|p| (p.name.clone(), value)).collect()
+    child.ports.iter().filter_map(pulled).collect()
 }
 
 /// Adds the pulled inputs that the instance `h` does not mention to its
@@ -969,7 +968,7 @@ fn close_open_inputs(sub: &mut Printer, h: &SyntaxNode, names: &ItemNames) {
         .collect();
     let named: HashSet<String> = args.iter().filter_map(ast::name_of).collect();
     let by_name = args.is_empty() || args.iter().any(|a| a.kind() != SyntaxKind::OrderedArg);
-    let is_pulled = |p: &String| names.pulled.contains_key(p);
+    let is_pulled = |p: &String| names.pulled.get(p).is_some_and(|p| !p.has_default);
     let missing: Vec<&String> = match by_name {
         true => {
             let open = names.ports.iter().filter(|p| !named.contains(*p));
@@ -988,7 +987,8 @@ fn close_open_inputs(sub: &mut Printer, h: &SyntaxNode, names: &ItemNames) {
         if i > 0 || !args.is_empty() {
             sub.push(",", SyntaxKind::Comma, SyntaxKind::ArgList);
         }
-        let value = names.pulled.get(port).copied().unwrap_or("");
+        let pulled = names.pulled.get(port).filter(|_| is_pulled(port));
+        let value = pulled.map_or("", |p| p.value);
         let text = match by_name {
             true => format!(".{} ({value})", ident(port)),
             false => value.to_string(),

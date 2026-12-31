@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output connects open inputs to what pulls them and leaves defaults to the module
+input_file: tests/fixtures/codegen/emit_open_inputs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (output wire logic [2:0] y, output wire logic [1:0] z, output wire logic [1:0] w);
+  leaf u0 (.a('1), .b('1), .y(y[0]));
+  leaf u1 (, '1, y[1]);
+  leaf u2 (.y(y[2]), .b ('1));
+  pulls v0 (.a('0), .y(z[0]), .z(w), .b ('0), .c ('1));
+  old v1 ('1, '0, z[1]);
+endmodule
+
+module leaf (input logic a = 1'b0, input logic b, output logic y);
+  assign y = a ^ b;
+endmodule
+
+module pulls (input logic a, input logic b, input logic [1:0] c, output wire logic y, output wire logic [1:0] z);
+  assign y = a | b;
+  assign z = c;
+endmodule
+
+module old (input logic a, input logic b, output wire logic y);
+  assign y = a & ~b;
+endmodule

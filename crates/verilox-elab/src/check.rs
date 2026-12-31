@@ -13,7 +13,7 @@ use crate::eval::{is_assign_op, is_structure, real_function, select_elem, stream
 use crate::inline::body_items;
 use crate::internal::connected;
 use crate::ir::{Expr, ExprKind, ProcessKind, SignalId, Stmt};
-use crate::lower::{flatten, is_relation, takes_type, total_width};
+use crate::lower::{flatten, is_relation, pull_name, takes_type, total_width};
 use crate::pattern::values;
 use crate::scope::{Elements, Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, same_values, Base, Ty, Value};
@@ -1905,7 +1905,7 @@ impl Elab<'_> {
                 continue;
             }
             let unconnected = |me: &mut Self| {
-                let driven = me.instances[child].open_inputs.is_some();
+                let driven = me.instances[child].open_input(p).is_some();
                 if p.direction == Direction::In && !driven {
                     me.diag(
                         Code::Unconnected,
@@ -1914,7 +1914,14 @@ impl Elab<'_> {
                     );
                 }
             };
-            match conns.get(&p.name) {
+            let conn = conns.get(&p.name);
+            if let (Some(c), Some(_)) = (conn, self.instances[child].pull_of(&p.name)) {
+                let variable = |x: &SyntaxNode| !self.is_const(env, x);
+                if c.implicit || c.expr.as_ref().is_some_and(variable) {
+                    self.lost_pull(child, p);
+                }
+            }
+            match conn {
                 None if self.instances[child].default_of(&p.name).is_some() => {}
                 None => unconnected(self),
                 Some(c) => match (&c.expr, c.implicit) {
@@ -1950,6 +1957,15 @@ impl Elab<'_> {
                 },
             }
         }
+    }
+
+    /// Reports an input port whose net type gives it a value while nothing
+    /// drives what it is connected to.
+    pub(crate) fn lost_pull(&mut self, id: InstanceId, port: &Port) {
+        let Some(high) = self.instances[id].pull_of(&port.name) else {
+            return;
+        };
+        self.undriven_value(pull_name(high), Some(port.span));
     }
 
     fn warn_port_width(&mut self, p: &Port, have: u64, want: u64, inst: &str, span: Option<Span>) {

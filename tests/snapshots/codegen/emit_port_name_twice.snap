@@ -1,0 +1,19 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output names the second of two ports with one name by its position
+input_file: tests/fixtures/codegen/emit_port_name_twice.sv
+---
+== diagnostics ==
+N-UNCONNECTED 12:8 input 'port$2' of 'v' is unconnected
+== output ==
+module top (input logic p, input logic q, output wire logic y, output wire logic z, output wire logic n);
+  leaf u (p, q, y, z);
+  leaf v (.b(q), .y(n));
+endmodule
+
+module leaf (input logic b, input logic port$2, output wire logic y, output wire logic port$4);
+  wire logic c;
+  assign y = b & ~c;
+  assign c = port$2;
+  assign port$4 = y;
+endmodule

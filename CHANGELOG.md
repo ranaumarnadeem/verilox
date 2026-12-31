@@ -53,6 +53,14 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - `compile` kept the tokens of all files until the design was done. The peak
   memory of a large netlist is a third lower, that of other designs up to a
   quarter.
+- An input with a default was undriven when an instance left its place in an
+  ordered list blank, as in `leaf u (, b, y)`. It has its default.
+- `tri0` and `tri1` inputs were unknown when an instance left them open. They are 0
+  and 1, also in RTLIL and elaborated Verilog.
+- Elaborated Verilog left out the value that `` `unconnected_drive`` gives an input
+  with a default that is connected as `.a()`.
+- Two ports of an old-style header with the same name, as in `module m(a, b, a)`,
+  shared one connection. The second is `port$3`, by its position.
 - Elaborated Verilog wrote `wor` and `wand` ports as `wire`, so that two drivers
   gave x.
 - Elaborated Verilog declared a name that is a keyword, such as `\begin `, without

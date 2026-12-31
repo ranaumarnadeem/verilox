@@ -143,6 +143,7 @@ impl<'d> Groups<'d> {
             && x.block_decls == y.block_decls
             && x.port_defaults == y.port_defaults
             && x.open_inputs == y.open_inputs
+            && x.pulled_ports == y.pulled_ports
             && x.module_attributes == y.module_attributes
             && x.children.len() == y.children.len()
             && x.interface_ports.len() == y.interface_ports.len()

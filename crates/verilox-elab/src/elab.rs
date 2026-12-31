@@ -25,7 +25,7 @@ use crate::eval::{
 use crate::inline::Header;
 use crate::ir::{CaseKind, SignalId};
 use crate::list::List;
-use crate::lower::{flatten, is_relation, pull, supply, total_width};
+use crate::lower::{flatten, is_relation, pull, pull_name, pull_type, supply, total_width};
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::unroll::{INITIAL_NODES, UNROLL_NODES};
@@ -209,7 +209,8 @@ pub(crate) struct InstState {
     defparams: Vec<Defparam>,
     inherited: Inherited,
     ifaces: Bindings,
-    port_order: Vec<(String, SyntaxNode)>,
+    /// The ports of an old header, each with what it stands for.
+    port_order: Vec<(String, Option<SyntaxNode>, SyntaxNode)>,
     port_dirs: HashMap<String, Direction>,
     blackboxes: Vec<(Rc<Env>, SyntaxNode, Vec<InstanceId>)>,
     signal_index: HashMap<String, usize>,
@@ -595,6 +596,11 @@ impl<'a> Elab<'a> {
                 inherited,
             });
             tops.push(id);
+        }
+        for &top in &tops {
+            for port in self.instances[top].ports.clone().iter() {
+                self.lost_pull(top, port);
+            }
         }
         self.unused_given();
         self.finalizing = true;
@@ -1897,10 +1903,18 @@ impl<'a> Elab<'a> {
             self.declare_signal(env, &name, SignalKind::Net, t, span, DeclFrom::Net);
             self.annotate(env, &name, &attributes);
             self.note_wired(env, &name, wired_of(node));
-            if ast::has_expr(&d) || supply(&d).or_else(|| pull(&d)).is_some() {
+            let of_port = pull(&d).filter(|_| self.is_input(env, &name));
+            self.note_pull(&name, of_port);
+            let pull = pull(&d).filter(|_| of_port.is_none());
+            if ast::has_expr(&d) || supply(&d).or(pull).is_some() {
                 self.record(env, &d, true);
             }
         }
+    }
+
+    fn is_input(&self, env: &Env, name: &str) -> bool {
+        let ports = self.stack.last().filter(|_| env.scope.is_empty());
+        ports.is_some_and(|st| st.port_dirs.get(name) == Some(&Direction::In))
     }
 
     /// Reports a declaration whose net type, one of `kinds`, gives the net a
@@ -1909,16 +1923,28 @@ impl<'a> Elab<'a> {
         let Some(t) = kinds.iter().find_map(|k| ast::token(node, *k)) else {
             return;
         };
-        let message = format!(
-            "'{}' is not followed, the value while nothing drives it is unknown",
-            t.text()
-        );
-        self.diag(Code::Unfollowed, self.lib.span(node), message);
+        self.undriven_value(t.text(), self.lib.span(node));
+    }
+
+    pub(crate) fn undriven_value(&mut self, net: &str, span: Option<Span>) {
+        let message =
+            format!("'{net}' is not followed, the value while nothing drives it is unknown");
+        self.diag(Code::Unfollowed, span, message);
+    }
+
+    fn note_pull(&mut self, port: &str, pull: Option<bool>) {
+        if let (Some(high), Some(id)) = (pull, self.current()) {
+            let pulled = &mut self.instances[id].pulled_ports;
+            pulled.push((port.to_string(), high));
+        }
     }
 
     fn port_decl(&mut self, env: &Env, node: &SyntaxNode) {
-        self.net_strength(node, PULLED_PORT);
         let dir = direction_of(node).unwrap_or(Direction::InOut);
+        let pull = pull_type(node).filter(|_| dir == Direction::In);
+        if pull.is_none() {
+            self.net_strength(node, PULLED_PORT);
+        }
         let net = has_net_type(node);
         let var = ast::has_token(node, SyntaxKind::KwVar);
         let dt = ast::child(node, SyntaxKind::DataType);
@@ -1941,6 +1967,7 @@ impl<'a> Elab<'a> {
             self.declare_signal(env, &name, kind, t, span, DeclFrom::Port);
             self.annotate(env, &name, &attributes);
             self.note_wired(env, &name, wired_of(node));
+            self.note_pull(&name, pull);
             if ast::has_expr(&d) {
                 self.record(env, &d, true);
             }
@@ -2135,9 +2162,8 @@ impl<'a> Elab<'a> {
 
     fn ansi_ports(&mut self, env: &Env, list: &SyntaxNode) {
         let mut prev: Option<(Direction, SignalKind, Ty)> = None;
-        let mut last_wired = None;
+        let (mut last_wired, mut last_pull) = (None, None);
         for p in ast::children(list, SyntaxKind::AnsiPort) {
-            self.net_strength(&p, PULLED_PORT);
             let Some(name) = ast::name_of(&p) else {
                 continue;
             };
@@ -2157,6 +2183,7 @@ impl<'a> Elab<'a> {
             let inherits = dir.is_none() && !net && !var && dt.is_none();
             if !inherits {
                 last_wired = wired_of(&p);
+                last_pull = pull_type(&p);
             }
             let (dir, kind, ty) = match (&prev, inherits) {
                 (Some(prev), true) => prev.clone(),
@@ -2180,6 +2207,10 @@ impl<'a> Elab<'a> {
             self.declare_signal(env, &name, kind, ty.clone(), span, DeclFrom::AnsiPort);
             self.annotate(env, &name, &attributes);
             self.note_wired(env, &name, last_wired);
+            match last_pull.filter(|_| dir == Direction::In) {
+                None => self.net_strength(&p, PULLED_PORT),
+                pull => self.note_pull(&name, pull),
+            }
             let default = ast::last_expr(&p);
             if default.is_some() && dir != Direction::In {
                 self.record(env, &p, true);
@@ -2197,17 +2228,13 @@ impl<'a> Elab<'a> {
     }
 
     fn non_ansi_list(&mut self, list: &SyntaxNode, declared: &ScopeNames) {
-        let ports = ast::children(list, SyntaxKind::NonAnsiPort);
-        let ports: Vec<_> = ports.map(|p| (ast::listed_port(&p), p)).collect();
-        let names = |plain: bool| {
-            let ports = ports.iter().filter(move |p| p.0 .1.is_none() == plain);
-            ports.map(|p| p.0 .0.as_str())
-        };
-        let plain: HashSet<&str> = names(true).collect();
-        let joining: BTreeSet<&str> = names(false).filter(|n| !plain.contains(n)).collect();
-        let taken = |n: &str| declared.contains(n) || plain.contains(n) || joining.contains(n);
+        let ports = ast::listed_ports(list);
+        let names: HashSet<&str> = ports.iter().map(|(name, ..)| name.as_str()).collect();
+        let taken = |n: &str| declared.contains(n) || names.contains(n);
+        let joining = ports.iter().filter(|(_, inner, _)| inner.is_some());
+        let joining: BTreeSet<&str> = joining.map(|(name, ..)| name.as_str()).collect();
         let mut inner_names = List::default();
-        for name in &joining {
+        for name in joining {
             let mut inner = format!("{name}$inner");
             while taken(&inner) {
                 inner.push('$');
@@ -2215,7 +2242,7 @@ impl<'a> Elab<'a> {
             inner_names.push((name.to_string(), inner));
         }
         if let Some(st) = self.stack.last_mut() {
-            st.port_order = ports.into_iter().map(|((n, _), p)| (n, p)).collect();
+            st.port_order = ports;
             self.instances[st.id].inner_names = inner_names;
         }
     }
@@ -2225,11 +2252,10 @@ impl<'a> Elab<'a> {
         let order = st.port_order.clone();
         let dirs = st.port_dirs.clone();
         let id = st.id;
-        for (name, node) in order {
+        for (name, inner, node) in order {
             // An empty port has no text of its own.
             let module = self.instances[id].definition_span;
             let span = self.lib.span(&node).or(module);
-            let (_, inner) = ast::listed_port(&node);
             if let Some(x) = &inner {
                 if self.linked_port(env, &name, &node, x, &dirs) {
                     continue;
@@ -2254,6 +2280,22 @@ impl<'a> Elab<'a> {
                 }
             };
             self.add_port(name, dir, Some(ty), attributes, span);
+        }
+        self.pulls_behind_ports(id);
+    }
+
+    /// Reports and drops the pulls of declared ports that are only part of a
+    /// port of the header.
+    fn pulls_behind_ports(&mut self, id: InstanceId) {
+        for (name, high) in std::mem::take(&mut self.instances[id].pulled_ports).iter() {
+            let inst = &mut self.instances[id];
+            let inner = inst.inner_name(name);
+            if inner == name && inst.port(name).is_some() {
+                inst.pulled_ports.push((name.clone(), *high));
+                continue;
+            }
+            let span = inst.signal(inner).map(|s| s.span);
+            self.undriven_value(pull_name(*high), span);
         }
     }
 
@@ -2904,9 +2946,8 @@ impl<'a> Elab<'a> {
                 .collect();
         }
         if let Some(list) = ast::child(&def.node, SyntaxKind::NonAnsiPortList) {
-            return ast::children(&list, SyntaxKind::NonAnsiPort)
-                .map(|p| ast::listed_port(&p).0)
-                .collect();
+            let ports = ast::listed_ports(&list).into_iter();
+            return ports.map(|(name, ..)| name).collect();
         }
         Vec::new()
     }
@@ -2952,6 +2993,8 @@ impl<'a> Elab<'a> {
                 }
                 SyntaxKind::OrderedArg => {
                     match ports.get(pos) {
+                        // Only `.p()` leaves a port with a default open.
+                        Some(p) if expr.is_none() && self.has_port_default(def, p) => {}
                         Some(p) => {
                             map.insert(
                                 p.clone(),

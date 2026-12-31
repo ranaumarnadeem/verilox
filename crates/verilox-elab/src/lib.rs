@@ -443,6 +443,8 @@ pub struct Instance {
     pub(crate) port_defaults: List<(String, LogicVec)>,
     /// What `` `unconnected_drive`` gives input ports that are left open.
     pub(crate) open_inputs: Option<bool>,
+    /// Input ports that are `tri0` or `tri1` (true).
+    pub(crate) pulled_ports: List<(String, bool)>,
     /// The interface ports and elements of arrays of them that are bound.
     pub(crate) interface_ports: List<BoundPort>,
     /// Nets that are one net.
@@ -496,6 +498,7 @@ impl Instance {
             inner_names: List::default(),
             port_defaults: List::default(),
             open_inputs: None,
+            pulled_ports: List::default(),
             interface_ports: List::default(),
             joined: Vec::new(),
             wired: List::default(),
@@ -525,17 +528,16 @@ impl Instance {
         defaults.find(|(name, _)| name == port).map(|(_, v)| v)
     }
 
-    /// The value that an input port has when an instance leaves it open.
-    pub(crate) fn open_input(&self, port: &Port) -> Option<LogicVec> {
-        let bit = match self.open_inputs? {
-            true => verilox_const::Bit::One,
-            false => verilox_const::Bit::Zero,
-        };
-        let ty = port
-            .ty
-            .as_ref()
-            .filter(|_| port.direction == Direction::In)?;
-        Some(LogicVec::fill(lower::total_width(ty).max(1), bit))
+    pub(crate) fn pull_of(&self, port: &str) -> Option<bool> {
+        let mut pulled = self.pulled_ports.iter();
+        pulled.find(|(name, _)| name == port).map(|(_, high)| *high)
+    }
+
+    /// Whether the bits of an input port are 1 or 0 when an instance leaves
+    /// it open.
+    pub(crate) fn open_input(&self, port: &Port) -> Option<bool> {
+        let open = self.pull_of(&port.name).or(self.open_inputs);
+        open.filter(|_| port.direction == Direction::In && port.ty.is_some())
     }
 
     /// `path`, of something in this instance, seen from it.
@@ -807,10 +809,10 @@ pub mod internal {
         inst.inner_name(name)
     }
 
-    /// Whether open input ports of an instance are 1 or 0, when a directive
-    /// says so.
-    pub fn open_inputs(inst: &crate::Instance) -> Option<bool> {
-        inst.open_inputs
+    /// Whether an input port is 1 or 0 when an instance leaves it open, when
+    /// its net type or a directive says so.
+    pub fn open_input(inst: &crate::Instance, port: &crate::Port) -> Option<bool> {
+        inst.open_input(port)
     }
 
     /// The value an input port has when it is not connected.

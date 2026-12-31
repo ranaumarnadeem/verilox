@@ -1,0 +1,85 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an open input has its default unless it is written as .p(), else the value of tri0, tri1 or a directive"
+input_file: tests/fixtures/dataflow/open_inputs.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.y
+  [0] comb connection @22:24 <- top.u0.y
+  [1] comb connection @23:16 <- top.u1.y
+  [2] comb connection @24:12 <- top.u2.y
+top.z
+  [0] comb connection @25:19 <- top.v0.y
+  [1] comb connection @26:15 <- top.v1.y
+top.w
+  comb connection @25:29 <- top.v0.z
+top.u0.a
+  comb connection @22:12 <- 1'b1
+  read by top.u0.y
+top.u0.b
+  comb connection @22:18 <- 1'b1
+  read by top.u0.y
+top.u0.y
+  comb assign @7:10 <- (top.u0.a ^ top.u0.b)
+  read by top.y
+top.u1.a
+  comb connection @23:8 <- 1'b0
+  read by top.u1.y
+top.u1.b
+  comb connection @23:8 <- 1'b1
+  read by top.u1.y
+top.u1.y
+  comb assign @7:10 <- (top.u1.a ^ top.u1.b)
+  read by top.y
+top.u2.a
+  comb connection @24:8 <- 1'b0
+  read by top.u2.y
+top.u2.b
+  comb connection @24:8 <- 1'b1
+  read by top.u2.y
+top.u2.y
+  comb assign @7:10 <- (top.u2.a ^ top.u2.b)
+  read by top.y
+top.v0.a
+  comb connection @25:13 <- 1'b0
+  read by top.v0.y
+top.v0.b
+  comb connection @25:9 <- 1'b0
+  read by top.v0.y
+top.v0.c
+  comb connection @25:9 <- 2'b11
+  read by top.v0.z
+top.v0.y
+  comb assign @11:10 <- (top.v0.a | top.v0.b)
+  read by top.z
+top.v0.z
+  comb assign @12:10 <- top.v0.c
+  read by top.w
+top.v1.a
+  comb connection @26:7 <- 1'b1
+  read by top.v1.y
+top.v1.b
+  comb connection @26:7 <- 1'b0
+  read by top.v1.y
+top.v1.y
+  comb assign @19:10 <- (top.v1.a & ~top.v1.b)
+  read by top.z
+-- constants --
+top.u0.a = 1'b1
+top.u0.b = 1'b1
+top.u1.a = 1'b0
+top.u1.b = 1'b1
+top.u2.a = 1'b0
+top.u2.b = 1'b1
+top.v0.a = 1'b0
+top.v0.b = 1'b0
+top.v0.c = 2'b11
+top.v1.a = 1'b1
+top.v1.b = 1'b0
+-- cones --
+fan-in of top.y: (none)
+fan-in of top.z: (none)
+fan-in of top.w: (none)

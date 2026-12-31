@@ -75,6 +75,10 @@ signals had before the process ran.
 - `iff` after a clock edge is the register's enable.
 - `pullup`, `pulldown`, `tri0` and `tri1` give a constant, and a driver weaker
   than `strong` its value, to a net that has no other driver.
+- An input that an instance leaves open has its default, unless the instance
+  writes `.p()`. Without one it has the value of its net type, `tri0` or `tri1`,
+  or that of `` `unconnected_drive``. The pull of an input that is connected is
+  not followed, with `W-UNFOLLOWED`.
 - An `inout` port and the net connected to it are one net. The net has a
   driver from the port when the module or one below it drives the port, and
   the port has one from the net when something else drives the net. `tran`

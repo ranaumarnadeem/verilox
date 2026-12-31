@@ -1158,5 +1158,12 @@ must exist, what it checks. Diagnostic codes in the description are the
 | EL-28057 | `elab/error_port_name_inside` | 23.2.2.1, 23.6 | 2 | the name of a port that stands for an expression is not declared in the module; E-UNDECLARED |
 | CG-28058 | `codegen/emit_error_port_name` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output reports a port with the name of an instance or a function of the module; E-EMIT-UNSUPPORTED |
 | CG-28059 | `codegen/emit_wired_ports` | VLX-EMIT, 6.6.3, 23.2.2.3 | 3 | elaborated output keeps wand and wor ports |
+| DF-28060 | `dataflow/open_inputs` | VLX-DATAFLOW, 23.2.2.4, 6.6.5, 22.9 | 3 | an open input has its default unless it is written as .p(), else the value of tri0, tri1 or a directive |
+| CG-28061 | `codegen/rtlil_open_inputs` | VLX-RTLIL, 23.2.2.4, 6.6.5, 22.9 | 3 | rtlil connects open inputs to their default or to what pulls them |
+| CG-28062 | `codegen/emit_open_inputs` | VLX-EMIT, 23.2.2.4, 6.6.5, 22.9 | 3 | elaborated output connects open inputs to what pulls them and leaves defaults to the module |
+| DF-28063 | `dataflow/pulled_input_connected` | VLX-DATAFLOW, 6.6.5, 23.2.2.1 | 3 | the pull of an input is not followed when it is connected, in a top module or behind a port expression; W-UNFOLLOWED |
+| DF-28064 | `dataflow/port_name_twice` | VLX-DATAFLOW, 23.2.2.1 | 3 | two ports of a header with one name, connected by position |
+| CG-28065 | `codegen/rtlil_port_name_twice` | VLX-RTLIL, 23.2.2.1 | 3 | rtlil names the second of two ports with one name by its position |
+| CG-28066 | `codegen/emit_port_name_twice` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output names the second of two ports with one name by its position |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |
