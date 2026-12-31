@@ -137,7 +137,7 @@ impl<'n> ScopeNames<'n> {
 }
 
 struct Pending {
-    env: Env,
+    env: Rc<Env>,
     inst: SyntaxNode,
     hier: SyntaxNode,
     def: Definition,
@@ -202,20 +202,29 @@ pub(crate) struct InstState {
     pending: Vec<Pending>,
     /// Those of `pending` while they are elaborated.
     pub awaited: Option<Rc<Awaited>>,
-    connections: Vec<(Env, Connected)>,
-    pub checks: Vec<(Env, SyntaxNode)>,
+    connections: Vec<(Rc<Env>, Connected)>,
+    pub checks: Vec<(Rc<Env>, SyntaxNode)>,
+    /// The scope of the last item, which the next one is mostly in too.
+    env: Option<Rc<Env>>,
     defparams: Vec<Defparam>,
     inherited: Inherited,
     ifaces: Bindings,
     port_order: Vec<(String, SyntaxNode)>,
     port_dirs: HashMap<String, Direction>,
-    blackboxes: Vec<(Env, SyntaxNode, Vec<InstanceId>)>,
+    blackboxes: Vec<(Rc<Env>, SyntaxNode, Vec<InstanceId>)>,
     signal_index: HashMap<String, usize>,
     /// Declarations seen of each signal, as `DECL_*` bits.
     decls: HashMap<String, u8>,
 }
 
 impl InstState {
+    fn share(&mut self, env: &Env) -> Rc<Env> {
+        match &self.env {
+            Some(last) if last.is_same(env) => Rc::clone(last),
+            _ => Rc::clone(self.env.insert(Rc::new(env.clone()))),
+        }
+    }
+
     /// The state of an instance whose elaboration is done, for lowering an
     /// item of it again.
     fn bare(id: InstanceId, nettype_none: bool) -> InstState {
@@ -233,6 +242,7 @@ impl InstState {
             awaited: None,
             connections: Vec::new(),
             checks: Vec::new(),
+            env: None,
             defparams: Vec::new(),
             inherited: Vec::new(),
             ifaces: Bindings::new(),
@@ -338,7 +348,7 @@ pub(crate) struct Elab<'a> {
     pub(crate) has_port_exprs: bool,
     /// Items that name a member of an instance still being elaborated, such
     /// as a sibling declared later, lowered again once the design is done.
-    deferred: Vec<(Vec<InstanceId>, bool, Env, Deferred)>,
+    deferred: Vec<(Vec<InstanceId>, bool, Rc<Env>, Deferred)>,
     /// Types and parameters declared outside of modules, with their file.
     file_names: HashSet<(Option<usize>, String)>,
     /// The functions and tasks that are called, with the instances around the
@@ -907,6 +917,7 @@ impl<'a> Elab<'a> {
             awaited: None,
             connections: Vec::new(),
             checks: Vec::new(),
+            env: None,
             blackboxes: Vec::new(),
             defparams: Vec::new(),
             inherited: std::mem::take(&mut s.inherited),
@@ -925,7 +936,7 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn check_items(&mut self, id: InstanceId, checks: Vec<(Env, SyntaxNode)>) {
+    fn check_items(&mut self, id: InstanceId, checks: Vec<(Rc<Env>, SyntaxNode)>) {
         for (env, node) in checks {
             let diags = self.diags.len();
             let procs = self.instances[id].processes.len();
@@ -1089,7 +1100,7 @@ impl<'a> Elab<'a> {
         self.diags.extend(nets);
     }
 
-    fn defer(&mut self, env: Env, what: Deferred) {
+    fn defer(&mut self, env: Rc<Env>, what: Deferred) {
         let none = self.stack.last().is_some_and(|st| st.nettype_none);
         // Upward names resolve through the same scopes later.
         let chain = self.scope_chain();
@@ -1294,7 +1305,8 @@ impl<'a> Elab<'a> {
         };
         let id = st.id;
         if check {
-            st.checks.push((env.clone(), node.clone()));
+            let env = st.share(env);
+            st.checks.push((env, node.clone()));
         }
         if let Some(item) = self.placed(env, node) {
             self.instances[id].items.push(item);
@@ -1595,7 +1607,7 @@ impl<'a> Elab<'a> {
                         .type_operand(env, &pa)
                         .unwrap_or_else(|| Ty::logic(1, false)),
                 };
-                self.define(env, name.clone(), Sym::Type(ty.clone()));
+                self.define(env, name.clone(), Sym::Type(ty.clone().into()));
                 if record {
                     self.push_param(name, ParamValue::Type(ty), local, span);
                 }
@@ -1755,7 +1767,7 @@ impl<'a> Elab<'a> {
         let qualified = format!("{}{name}", env.type_prefix);
         ty.name = Some(qualified.clone());
         self.nettypes.insert(qualified);
-        self.define(env, name, Sym::Type(ty));
+        self.define(env, name, Sym::Type(ty.into()));
     }
 
     fn typedef(&mut self, env: &Env, node: &SyntaxNode) {
@@ -1771,7 +1783,7 @@ impl<'a> Elab<'a> {
         ty.name_dims = ty.unpacked.len() as u32;
         self.enum_consts(env, &dt, &ty);
         self.declare_once(env, &name, node);
-        self.define(env, name, Sym::Type(ty));
+        self.define(env, name, Sym::Type(ty.into()));
     }
 
     /// Reports a parameter or type whose name its scope declares already.
@@ -1997,7 +2009,14 @@ impl<'a> Elab<'a> {
     ) {
         let rel = env.qualify(name);
         let Some(id) = self.current() else {
-            self.define(env, name.to_string(), Sym::Signal { ty, id: None });
+            self.define(
+                env,
+                name.to_string(),
+                Sym::Signal {
+                    ty: ty.into(),
+                    id: None,
+                },
+            );
             return;
         };
         let span = span.unwrap_or_else(|| self.own_span(id));
@@ -2051,7 +2070,7 @@ impl<'a> Elab<'a> {
             env,
             name.to_string(),
             Sym::Signal {
-                ty: final_ty,
+                ty: final_ty.into(),
                 id: Some(sig),
             },
         );
@@ -2523,8 +2542,9 @@ impl<'a> Elab<'a> {
                 Some(d) if d.kind == DefKind::Interface => self.spawn(env, node, &hier, d),
                 Some(d) if d.kind == DefKind::Module => {
                     if let Some(st) = self.stack.last_mut() {
+                        let env = st.share(env);
                         st.pending.push(Pending {
-                            env: env.clone(),
+                            env,
                             inst: node.clone(),
                             hier: hier.clone(),
                             def: d.clone(),
@@ -2556,7 +2576,8 @@ impl<'a> Elab<'a> {
 
     fn record_check(&mut self, env: &Env, node: &SyntaxNode) {
         if let Some(st) = self.stack.last_mut() {
-            st.checks.push((env.clone(), node.clone()));
+            let env = st.share(env);
+            st.checks.push((env, node.clone()));
         }
     }
 
@@ -2700,7 +2721,8 @@ impl<'a> Elab<'a> {
         }
         let all: Vec<InstanceId> = ids.iter().map(|(_, id)| *id).collect();
         if let Some(st) = self.stack.last_mut() {
-            st.blackboxes.push((env.clone(), hier.clone(), all));
+            let env = st.share(env);
+            st.blackboxes.push((env, hier.clone(), all));
         }
         self.define_instances(env, name, ids);
     }
@@ -2987,7 +3009,8 @@ impl<'a> Elab<'a> {
         // Interfaces are elaborated before the module instances around them.
         if def.kind == DefKind::Interface || !self.connect(env, &connected) {
             if let Some(st) = self.stack.last_mut() {
-                st.connections.push((env.clone(), connected));
+                let env = st.share(env);
+                st.connections.push((env, connected));
             }
         }
     }

@@ -1142,7 +1142,7 @@ impl Elab<'_> {
                 continue;
             }
             let mut sym = Sym::Signal {
-                ty: f.ty.clone(),
+                ty: f.ty.clone().into(),
                 id: None,
             };
             let source = match a {
@@ -1184,7 +1184,13 @@ impl Elab<'_> {
                 result = Some(place);
             }
             ret = Some(ty.clone());
-            frame.names.insert(name, Sym::Signal { ty, id: None });
+            frame.names.insert(
+                name,
+                Sym::Signal {
+                    ty: ty.into(),
+                    id: None,
+                },
+            );
         }
         // Frames of loops are found by their depth.
         let mut locals = vec![Frame::default(); env.locals.len()];

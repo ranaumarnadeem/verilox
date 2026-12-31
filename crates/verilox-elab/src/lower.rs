@@ -1876,7 +1876,7 @@ impl Elab<'_> {
                         home,
                         width,
                         root: width,
-                        ty,
+                        ty: Rc::unwrap_or_clone(ty),
                         lsb: 0,
                     })
                 }
@@ -1930,7 +1930,7 @@ impl Elab<'_> {
                                 home: Home::Signal(sig),
                                 width,
                                 root: width,
-                                ty,
+                                ty: Rc::unwrap_or_clone(ty),
                                 lsb: 0,
                             })
                         }
@@ -3357,7 +3357,7 @@ impl Elab<'_> {
         let formals = self.formals(&def_env, f);
         let mut frame = Frame::default();
         for f in &formals {
-            let (ty, id) = (f.ty.clone(), None);
+            let (ty, id) = (f.ty.clone().into(), None);
             frame.names.insert(f.name.clone(), Sym::Signal { ty, id });
         }
         for (n, ty, value) in known {
@@ -3366,7 +3366,7 @@ impl Elab<'_> {
         frame.names.insert(
             result.clone(),
             Sym::Signal {
-                ty: ret.clone(),
+                ty: ret.clone().into(),
                 id: None,
             },
         );
@@ -3988,9 +3988,7 @@ impl Elab<'_> {
     /// The signal of this name that `.port` and `.*` connect (LRM 23.3.2.3).
     fn implicit_connection(&mut self, env: &Env, port: &str, span: Span) -> Option<Expr> {
         let (kind, ty) = match self.lookup(env, port)? {
-            Sym::Signal { ty, id: Some(id) } => {
-                (ExprKind::Signal { signal: id, lsb: 0 }, Rc::new(ty))
-            }
+            Sym::Signal { ty, id: Some(id) } => (ExprKind::Signal { signal: id, lsb: 0 }, ty),
             Sym::Const { value, ty } => (ExprKind::Const(flatten(&value)?), ty),
             _ => return None,
         };

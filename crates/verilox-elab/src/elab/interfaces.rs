@@ -447,7 +447,7 @@ impl Elab<'_> {
     /// The type `b.t` of the interface behind port `b` (LRM 6.18).
     pub(crate) fn port_type(&mut self, env: &Env, x: &SyntaxNode) -> Ty {
         if let Some(Sym::Type(t)) = self.lookup_expr(env, x) {
-            return t;
+            return Rc::unwrap_or_clone(t);
         }
         if !matches!(self.resolve(env, x), Some(Res::Opaque)) {
             let span = self.lib.span(x);

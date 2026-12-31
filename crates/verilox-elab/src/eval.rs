@@ -732,7 +732,7 @@ impl Elab<'_> {
         }
         match self.lookup_expr(env, e)? {
             Sym::Const { ty, .. } => Some(ty),
-            Sym::Signal { ty, .. } => Some(Rc::new(ty)),
+            Sym::Signal { ty, .. } => Some(ty),
             _ => None,
         }
     }
@@ -2066,7 +2066,7 @@ impl Elab<'_> {
 
     fn resolved_ty(&mut self, env: &Env, e: &SyntaxNode) -> Option<Ty> {
         match self.resolve(env, e)? {
-            Res::Signal { ty, .. } => Some(ty),
+            Res::Signal { ty, .. } => Some(Rc::unwrap_or_clone(ty)),
             Res::Const(Some((_, ty))) => Some(Ty::clone(&ty)),
             _ => None,
         }
@@ -2094,7 +2094,7 @@ impl Elab<'_> {
         match e.kind() {
             SyntaxKind::NameExpr => match self.lookup_expr(env, e) {
                 Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),
-                Some(Sym::Signal { ty, .. }) => Some(ty),
+                Some(Sym::Signal { ty, .. }) => Some(Rc::unwrap_or_clone(ty)),
                 Some(_) => None,
                 None => self.resolved_ty(env, e),
             },
@@ -2179,9 +2179,9 @@ impl Elab<'_> {
         match a.kind() {
             SyntaxKind::DataType => Some(self.resolve_type(env, a)),
             SyntaxKind::NameExpr | SyntaxKind::MemberExpr => match self.lookup_expr(env, a) {
-                Some(Sym::Type(t)) => Some(t),
+                Some(Sym::Type(t)) => Some(Rc::unwrap_or_clone(t)),
                 Some(Sym::Const { ty, .. }) => Some(Ty::clone(&ty)),
-                Some(Sym::Signal { ty, .. }) => Some(ty),
+                Some(Sym::Signal { ty, .. }) => Some(Rc::unwrap_or_clone(ty)),
                 _ => {
                     let ty = self.expr_ty(env, a);
                     if ty.is_none() {
@@ -2333,7 +2333,7 @@ impl Elab<'_> {
             }
             SyntaxKind::TypeRefExpr => Some(CastTo::Ty(self.type_ref_ty(env, &first))),
             SyntaxKind::NameExpr => match self.lookup_expr(env, &first) {
-                Some(Sym::Type(t)) => Some(CastTo::Ty(t)),
+                Some(Sym::Type(t)) => Some(CastTo::Ty(Rc::unwrap_or_clone(t))),
                 _ => {
                     let w = self.size(env, &first).as_i64()?;
                     cast_width(w)
@@ -3214,7 +3214,7 @@ impl Elab<'_> {
                 _ => None,
             };
             match found {
-                Some(Sym::Type(t)) => t,
+                Some(Sym::Type(t)) => Rc::unwrap_or_clone(t),
                 Some(_) => Ty::logic(1, false),
                 None => {
                     self.unknown_type(env, &tn, &segs);
@@ -3320,7 +3320,7 @@ impl Elab<'_> {
             return None;
         };
         dims.reverse();
-        Some(self.with_packed(env, ty, &dims, true, e))
+        Some(self.with_packed(env, Rc::unwrap_or_clone(ty), &dims, true, e))
     }
 
     /// LRM 6.23: `type(data_type)` is that type, `type(expr)` the type of

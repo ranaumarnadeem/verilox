@@ -476,12 +476,7 @@ impl ByBits {
 
 impl Readers {
     /// Indexes of drivers that may depend on `bits`.
-    pub fn of<'d>(
-        &mut self,
-        df: &'d Dataflow,
-        signal: SignalId,
-        bits: &Ranges,
-    ) -> Cow<'d, [usize]> {
+    pub fn of<'d>(&mut self, df: &'d Dataflow, signal: SignalId, bits: &Ranges) -> Cow<'d, [u32]> {
         const FEW: usize = 8;
         let all = df.reader_indexes(signal);
         if all.len() < FEW {
@@ -496,7 +491,7 @@ impl Readers {
             let mut reads = Vec::new();
             for &i in all {
                 let mut read = Ranges::default();
-                df.drivers[i].value.visit_parts(&mut |n| match n {
+                df.drivers[i as usize].value.visit_parts(&mut |n| match n {
                     Node::Signal {
                         signal: s,
                         lsb,
@@ -508,13 +503,13 @@ impl Readers {
                     }
                     _ => {}
                 });
-                reads.extend(read.iter().map(|(low, end)| (low, end, i)));
+                reads.extend(read.iter().map(|(low, end)| (low, end, i as usize)));
             }
             ByBits::new(reads)
         });
         let near = bits.iter().flat_map(|(low, end)| reads.near(low, end));
         let out: BTreeSet<usize> = near.collect();
-        out.into_iter().collect()
+        out.into_iter().map(|i| i as u32).collect()
     }
 }
 
@@ -562,7 +557,7 @@ impl Dataflow {
             None => (all, Vec::new()),
         };
         near.sort_unstable();
-        let all = all.iter().copied().chain(near);
+        let all = all.iter().map(|&i| i as usize).chain(near);
         all.filter_map(move |i| self.driver_in(i, low, end))
     }
 
@@ -584,7 +579,7 @@ impl Dataflow {
         };
         match self.wires().drivers.get(&bits.signal) {
             Some(all) => only(&mut all.near(bits.lsb, end)),
-            None => only(&mut self.indexes_of(bits.signal).iter().copied()),
+            None => only(&mut self.indexes_of(bits.signal).iter().map(|&i| i as usize)),
         }
     }
 
@@ -725,7 +720,7 @@ impl Dataflow {
                 ends.entry(d.signal).or_default().add(low, end);
             }
             for &i in readers.of(self, s, &bits).iter() {
-                let d = &self.drivers[i];
+                let d = &self.drivers[i as usize];
                 let state = is_state(d);
                 let shown = state || is_output(design, d.signal);
                 for (a, b) in affected(&d.value, s, &bits).within(0, d.width.max(1)) {

@@ -32,7 +32,7 @@ pub(crate) enum Res {
     Type,
     Func,
     Signal {
-        ty: Ty,
+        ty: Rc<Ty>,
         dir: Option<(Direction, String)>,
         id: Option<SignalId>,
     },
@@ -63,6 +63,7 @@ fn total_bits(ty: &Ty) -> u64 {
 fn push_names(env: &mut Env, names: Vec<(String, Ty)>) {
     let mut frame = Frame::default();
     for (n, ty) in names {
+        let ty = Rc::new(ty);
         frame.names.insert(n, Sym::Signal { ty, id: None });
     }
     env.locals.push(frame);
@@ -251,7 +252,11 @@ impl Elab<'_> {
             }
             if let Some((id, ty)) = self.shared_variable(env, e) {
                 let (dir, id) = (None, Some(id));
-                return Some(Res::Signal { ty, dir, id });
+                return Some(Res::Signal {
+                    ty: ty.into(),
+                    dir,
+                    id,
+                });
             }
         }
         match e.kind() {
@@ -356,7 +361,11 @@ impl Elab<'_> {
                         } else {
                             select_elem(&ty)
                         };
-                        Res::Signal { ty, dir, id }
+                        Res::Signal {
+                            ty: ty.into(),
+                            dir,
+                            id,
+                        }
                     }
                     Res::Const(Some((array, ty))) if !part => {
                         let at = ty.unpacked.first().zip(index(self));
@@ -509,7 +518,11 @@ impl Elab<'_> {
                                 _ if !is_name(&x) => {
                                     let shape = self.shape(&at, &x);
                                     let ty = Ty::logic(shape.width, shape.signed);
-                                    Res::Signal { ty, dir, id: None }
+                                    Res::Signal {
+                                        ty: ty.into(),
+                                        dir,
+                                        id: None,
+                                    }
                                 }
                                 _ => Res::Opaque,
                             };
@@ -563,7 +576,7 @@ impl Elab<'_> {
             },
             Res::Signal { ty, dir, id } => match ty.members.iter().find(|m| m.name == name) {
                 Some(m) => Res::Signal {
-                    ty: m.ty.clone(),
+                    ty: m.ty.clone().into(),
                     dir,
                     id,
                 },
@@ -2146,7 +2159,7 @@ impl Elab<'_> {
                                 f.names.insert(
                                     n,
                                     Sym::Signal {
-                                        ty: Ty::int(),
+                                        ty: Ty::int().into(),
                                         id: None,
                                     },
                                 );
@@ -2291,7 +2304,13 @@ impl Elab<'_> {
                 self.rvalue(env, x);
             }
             if let (Some(n), Some(f)) = (ast::name_of(c), env.locals.last_mut()) {
-                f.names.insert(n, Sym::Signal { ty, id: None });
+                f.names.insert(
+                    n,
+                    Sym::Signal {
+                        ty: ty.into(),
+                        id: None,
+                    },
+                );
             }
         } else if let (Some(l), Some(r)) = (ex.first(), ex.get(1)) {
             self.lvalue(env, l, false);
@@ -2318,7 +2337,13 @@ impl Elab<'_> {
             }
             if let Some(f) = env.locals.last_mut() {
                 f.automatic.extend(automatic.then(|| n.clone()));
-                f.names.insert(n, Sym::Signal { ty: t, id: None });
+                f.names.insert(
+                    n,
+                    Sym::Signal {
+                        ty: t.into(),
+                        id: None,
+                    },
+                );
             }
         }
     }
@@ -2359,7 +2384,7 @@ impl Elab<'_> {
         let ty = self.with_unpacked(env, c, ty);
         self.local_enum(env, &dt, &ty);
         if let Some(f) = env.locals.last_mut() {
-            f.names.insert(n, Sym::Type(ty));
+            f.names.insert(n, Sym::Type(ty.into()));
         }
     }
 

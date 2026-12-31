@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::num::NonZeroU32;
 use std::sync::{Arc, OnceLock};
 
 use verilox_diag::{Code, Diagnostic};
@@ -361,7 +362,7 @@ impl Dataflow {
             .get(sig)
             .into_iter()
             .flat_map(|n| lists.of(n))
-            .filter_map(|&i| self.drivers.get(i))
+            .filter_map(|&i| self.drivers.get(i as usize))
     }
 
     /// Whether a sensitivity list watches `sig`.
@@ -370,12 +371,12 @@ impl Dataflow {
     }
 
     /// Drivers of a signal, as indexes.
-    pub(crate) fn indexes_of(&self, sig: SignalId) -> &[usize] {
+    pub(crate) fn indexes_of(&self, sig: SignalId) -> &[u32] {
         self.numbers.get(sig).map_or(&[], |n| self.by_sig.of(n))
     }
 
     /// Drivers whose value reads `sig`, as indexes.
-    pub(crate) fn reader_indexes(&self, sig: SignalId) -> &[usize] {
+    pub(crate) fn reader_indexes(&self, sig: SignalId) -> &[u32] {
         self.numbers.get(sig).map_or(&[], |n| self.readers.of(n))
     }
 
@@ -404,7 +405,7 @@ impl Dataflow {
     fn is_way_back(&self, i: usize) -> bool {
         let port = self.port_behind(i).filter(|_| self.joints.contains(&i));
         let drivers = port.map_or(&[][..], |p| self.indexes_of(p));
-        drivers.iter().any(|&i| self.is_from_outside(i))
+        drivers.iter().any(|&i| self.is_from_outside(i as usize))
     }
 
     /// The bits that the driver never leaves to others with z, also not
@@ -460,7 +461,7 @@ impl Dataflow {
         events
             .filter(|e| e.edge && bits.within(e.low, e.end).next().is_some())
             .flat_map(|e| self.by_process.of(e.process))
-            .copied()
+            .map(|&i| i as usize)
             .collect()
     }
 }
@@ -819,19 +820,15 @@ fn build(design: &Design) -> Dataflow {
     joint::connect(design, &mut df, &order);
     df.drivers.shrink_to_fit();
     df.numbers = Numbers::new(design);
-    let mut driven = Vec::with_capacity(df.drivers.len());
-    let mut read = Vec::with_capacity(df.drivers.len());
-    let mut signals = Vec::new();
-    for (i, d) in df.drivers.iter().enumerate() {
-        driven.extend(df.numbers.get(d.signal).map(|n| (n, i)));
-        d.value.add_signals(&mut signals);
-        df.deep = df.deep || d.value.is_deep();
-        let numbers = signals.drain(..).filter_map(|s| df.numbers.get(s));
-        read.extend(numbers.map(|n| (n, i)));
-    }
+    let number = |s: SignalId| df.numbers.get(s).map(|n| n as u32);
+    let driven = (0..).zip(&df.drivers);
+    let driven: Vec<(u32, u32)> = driven
+        .filter_map(|(i, d)| Some((number(d.signal)?, i)))
+        .collect();
     df.by_sig = Lists::new(df.numbers.len(), &driven);
-    df.readers = Lists::new(df.numbers.len(), &read);
-    drop((driven, read));
+    drop(driven);
+    df.deep = df.drivers.iter().any(|d| d.value.is_deep());
+    df.readers = readers(&df);
     index_processes(&mut df, &found.events, &found.writers);
     df.proc_reads = found.proc_reads;
     infer_registers(&mut df, &found.timing);
@@ -855,6 +852,18 @@ fn build(design: &Design) -> Dataflow {
     df
 }
 
+/// The drivers that read each signal.
+pub(crate) fn readers(df: &Dataflow) -> Lists {
+    let mut read = Vec::with_capacity(df.drivers.len());
+    let mut signals = Vec::new();
+    for (i, d) in (0..).zip(&df.drivers) {
+        d.value.add_signals(&mut signals);
+        let numbers = signals.drain(..).filter_map(|s| df.numbers.get(s));
+        read.extend(numbers.map(|n| (n as u32, i)));
+    }
+    Lists::new(df.numbers.len(), &read)
+}
+
 fn index_processes(
     df: &mut Dataflow,
     events: &[(SignalBits, bool, ProcessId)],
@@ -876,14 +885,15 @@ fn index_processes(
         let process = numbers.get(process);
         writes.entry(*memory).or_default().extend(process);
     }
-    let mut loads: Vec<(usize, usize)> = Vec::new();
-    for (i, d) in df.drivers.iter().enumerate() {
+    let mut loads: Vec<(u32, u32)> = Vec::new();
+    for (i, d) in (0..).zip(&df.drivers) {
+        let pair = |p: &usize| (*p as u32, i);
         match d.origin {
             Origin::Process {
                 instance, index, ..
-            } => loads.extend(numbers.get(&(instance, index)).map(|p| (*p, i))),
+            } => loads.extend(numbers.get(&(instance, index)).map(pair)),
             Origin::MemoryWrite => {
-                loads.extend(writes.get(&d.signal).into_iter().flatten().map(|p| (*p, i)));
+                loads.extend(writes.get(&d.signal).into_iter().flatten().map(pair));
             }
             _ => {}
         }
@@ -1362,6 +1372,7 @@ fn check(
     for (n, sig) in signal_ids(design).into_iter().enumerate() {
         ranges.clear();
         for &i in df.by_sig.of(n) {
+            let i = i as usize;
             let d = &df.drivers[i];
             if matches!(d.kind, DriverKind::Initial | DriverKind::Memory) || df.is_from_outside(i) {
                 continue;
@@ -1594,6 +1605,7 @@ fn bit_loop(design: &Design, df: &Dataflow, scc: &[SignalId]) -> bool {
     for s in scc {
         let (to, tw) = base[s];
         for &i in df.indexes_of(*s) {
+            let i = i as usize;
             let d = &df.drivers[i];
             if d.kind != DriverKind::Comb || d.origin == Origin::External || df.is_way_back(i) {
                 continue;
@@ -1647,6 +1659,7 @@ fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
     let sigs = signal_ids(design);
     let comb = |s: usize| {
         df.readers.of(s).iter().filter_map(|&i| {
+            let i = i as usize;
             let d = &df.drivers[i];
             let comb = d.kind == DriverKind::Comb && d.origin != Origin::External;
             df.numbers
@@ -1660,12 +1673,12 @@ fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
         out.dedup();
         out
     };
-    let mut index: Vec<Option<usize>> = vec![None; sigs.len()];
-    let mut low = vec![0; sigs.len()];
+    let mut index: Vec<Option<NonZeroU32>> = vec![None; sigs.len()];
+    let mut low = index.clone();
     let mut on_stack = vec![false; sigs.len()];
     let mut stack: Vec<usize> = Vec::new();
     let mut work: Vec<(usize, Vec<usize>)> = Vec::new();
-    let mut next = 0;
+    let mut next = NonZeroU32::MIN;
     let mut out = Vec::new();
     for root in 0..sigs.len() {
         if index[root].is_some() {
@@ -1675,8 +1688,8 @@ fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
         loop {
             if let Some(v) = enter.take() {
                 index[v] = Some(next);
-                low[v] = next;
-                next += 1;
+                low[v] = Some(next);
+                next = next.saturating_add(1);
                 stack.push(v);
                 on_stack[v] = true;
                 work.push((v, successors(v)));
@@ -1688,8 +1701,8 @@ fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
             if let Some(w) = rest.pop() {
                 match index[w] {
                     None => enter = Some(w),
-                    Some(i) if on_stack[w] => low[v] = low[v].min(i),
-                    Some(_) => {}
+                    i if on_stack[w] => low[v] = low[v].min(i),
+                    _ => {}
                 }
                 continue;
             }
@@ -1697,7 +1710,7 @@ fn comb_loops(design: &Design, df: &Dataflow) -> Vec<Vec<SignalId>> {
             if let Some((parent, _)) = work.last() {
                 low[*parent] = low[*parent].min(low[v]);
             }
-            if index[v] == Some(low[v]) {
+            if index[v] == low[v] {
                 let mut comp = Vec::new();
                 while let Some(w) = stack.pop() {
                     on_stack[w] = false;

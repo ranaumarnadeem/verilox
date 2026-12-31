@@ -153,9 +153,14 @@ pub fn compile(sources: &Sources) -> Result<Compiled, CompileError> {
         let front = read(sources)?;
         let index = front.index();
         let mut diagnostics: Vec<Diagnostic> = front.diagnostics().cloned().collect();
-        // This drops the tokens, which take a quarter of the memory of a
-        // netlist.
-        let Front { db, files, .. } = front;
+        // The tokens take a quarter of the memory of a netlist.
+        let Front {
+            db,
+            files,
+            pps,
+            trees,
+        } = front;
+        drop((pps, trees));
         let mut elab_options = elab::Options::default();
         elab_options.tops.clone_from(&sources.tops);
         elab_options.blackbox_unknown = sources.blackbox_unknown;

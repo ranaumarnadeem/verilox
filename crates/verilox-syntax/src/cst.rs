@@ -84,29 +84,25 @@ fn cst_kind(kind: SyntaxKind, role: Role) -> SyntaxKind {
 /// Parses a preprocessed token stream. Every token of the stream becomes a
 /// token of the tree, in order.
 pub fn parse(db: &SourceDb, pp: &Preprocessed, options: &ParseOptions) -> Parse {
-    let significant: Vec<usize> = pp
-        .tokens
-        .iter()
-        .enumerate()
+    let significant = (0..).zip(&pp.tokens);
+    let significant: Vec<u32> = significant
         .filter(|(_, t)| t.role == Role::Significant && t.kind != SyntaxKind::Unknown)
         .map(|(i, _)| i)
         .collect();
+    let kind = |&i: &u32| pp.tokens[i as usize].kind;
     let end = db.file(pp.main).text().len();
     let input = Input {
-        kinds: significant.iter().map(|&i| pp.tokens[i].kind).collect(),
-        spans: significant.iter().map(|&i| pp.tokens[i].span).collect(),
-        expansions: significant
-            .iter()
-            .map(|&i| pp.tokens[i].expansion)
-            .collect(),
+        kinds: significant.iter().map(kind).collect(),
+        numbers: &significant,
         pp,
         db,
         eof: Span::new(pp.main, end, end),
     };
     let mut p = Parser::new(&input, options.strict);
     parser::source_file(&mut p);
-    let (green, depth) = build(db, pp, &significant, p.events);
-    let mut diagnostics = p.diags;
+    let (events, mut diagnostics) = (p.events, p.diags);
+    drop(input);
+    let (green, depth) = build(db, pp, &significant, events);
     resetall_inside(&green, pp, &mut diagnostics);
     let deep = DeepTree((depth > SHALLOW).then(|| green.clone()));
     Parse {
@@ -290,7 +286,7 @@ impl Builder {
 fn build(
     db: &SourceDb,
     pp: &Preprocessed,
-    significant: &[usize],
+    significant: &[u32],
     mut events: Vec<Event>,
 ) -> (GreenNode, usize) {
     let mut b = Builder::default();
@@ -339,10 +335,8 @@ fn build(
                 }
                 for &kind in chain.iter().rev() {
                     if depth > 0 {
-                        let upto = significant
-                            .get(next_sig)
-                            .copied()
-                            .unwrap_or(pp.tokens.len());
+                        let next = significant.get(next_sig);
+                        let upto = next.map_or(pp.tokens.len(), |&i| i as usize);
                         flush(&mut b, &mut next_pp, upto);
                     }
                     b.start_node(kind);
@@ -361,6 +355,7 @@ fn build(
             }
             Event::Token => {
                 if let Some(&idx) = significant.get(next_sig) {
+                    let idx = idx as usize;
                     flush(&mut b, &mut next_pp, idx);
                     emit(&mut b, idx);
                     next_pp = idx + 1;

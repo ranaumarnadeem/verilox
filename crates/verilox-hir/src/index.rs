@@ -15,22 +15,40 @@ use crate::{DefKind, Definition, Library, Unit};
 /// tokens in order, so their offsets map one to one.
 #[derive(Debug)]
 pub(crate) struct Tokens {
+    /// Where each token starts in the tree, and where the last one ends.
     starts: Vec<u32>,
-    spans: Vec<Span>,
+    runs: Vec<Run>,
     /// Tokens produced by macro expansions, by index, with the outermost
     /// expansion that produced them.
     expanded: Vec<(u32, u32)>,
     expansions: Vec<Expansion>,
 }
 
+/// Tokens that follow each other in a file as they do in the tree.
+#[derive(Debug)]
+struct Run {
+    first: u32,
+    file: FileId,
+    /// Where the first token starts in the file.
+    start: u32,
+}
+
 impl Tokens {
     fn new(pp: &Preprocessed) -> Tokens {
-        let mut starts = Vec::with_capacity(pp.tokens.len());
+        let mut starts = Vec::with_capacity(pp.tokens.len() + 1);
+        let mut runs = Vec::new();
         let mut offset = 0u32;
-        for t in &pp.tokens {
+        let mut end = None;
+        for (first, t) in (0..).zip(&pp.tokens) {
+            let Span { file, start, .. } = t.span;
+            if end != Some((file, start)) {
+                runs.push(Run { first, file, start });
+            }
+            end = Some((file, t.span.end));
             starts.push(offset);
             offset = offset.saturating_add(t.span.len() as u32);
         }
+        starts.push(offset);
         let outermost = |mut e: usize| {
             while let Some(p) = pp.expansions.get(e).and_then(|x| x.parent) {
                 e = p.index();
@@ -45,22 +63,25 @@ impl Tokens {
             .collect();
         Tokens {
             starts,
-            spans: pp.tokens.iter().map(|t| t.span).collect(),
+            runs,
             expanded,
             expansions: pp.expansions.clone(),
         }
     }
 
+    /// Where the tokens start, without the end of the last one.
+    fn starts(&self) -> &[u32] {
+        self.starts.split_last().map_or(&[], |(_, starts)| starts)
+    }
+
     fn index_at(&self, offset: u32) -> Option<usize> {
-        self.starts.binary_search(&offset).ok()
+        self.starts().binary_search(&offset).ok()
     }
 
     /// Where a token starts in the tree, `None` for the end of the text.
     pub(crate) fn start(&self, token: Option<u32>) -> u32 {
-        let start = token.and_then(|t| self.starts.get(t as usize)).copied();
-        let last = self.starts.last().zip(self.spans.last());
-        let end = last.map_or(0, |(start, span)| start + span.len() as u32);
-        start.unwrap_or(end)
+        let start = token.and_then(|t| self.starts.get(t as usize));
+        start.or(self.starts.last()).copied().unwrap_or(0)
     }
 
     pub(crate) fn span_at(&self, offset: u32) -> Option<Span> {
@@ -72,7 +93,15 @@ impl Tokens {
     }
 
     pub(crate) fn span(&self, token: usize) -> Option<Span> {
-        self.spans.get(token).copied()
+        let (&start, &end) = (self.starts.get(token)?, self.starts.get(token + 1)?);
+        let run = self.runs.partition_point(|r| r.first as usize <= token);
+        let run = self.runs.get(run.checked_sub(1)?)?;
+        let from = run.start + (start - self.starts.get(run.first as usize)?);
+        Some(Span {
+            file: run.file,
+            start: from,
+            end: from + (end - start),
+        })
     }
 
     pub(crate) fn expansion(&self, token: u32) -> Option<&Expansion> {
@@ -246,7 +275,7 @@ fn directive_states(
         if child.as_node().is_none() {
             continue;
         }
-        let Some(index) = tokens.starts.partition_point(|&s| s <= at).checked_sub(1) else {
+        let Some(index) = tokens.starts().partition_point(|&s| s <= at).checked_sub(1) else {
             continue;
         };
         while let Some(e) = events.next_if(|e| e.token <= index) {
@@ -263,4 +292,50 @@ fn directive_states(
         out.entry(at).or_insert_with(|| state.clone());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use verilox_span::SourceDb;
+    use verilox_syntax::{preprocess, Options};
+
+    use super::*;
+
+    fn check(text: &str) -> Tokens {
+        let mut db = SourceDb::new();
+        let file = db.add("top.v", text);
+        let pp = preprocess(&mut db, file, &Options::default());
+        let tokens = Tokens::new(&pp);
+        let mut start = 0;
+        for (i, t) in pp.tokens.iter().enumerate() {
+            assert_eq!(tokens.span(i), Some(t.span));
+            assert_eq!(tokens.start(Some(i as u32)), start);
+            start += t.span.len() as u32;
+        }
+        assert_eq!(tokens.span(pp.tokens.len()), None);
+        assert_eq!(tokens.start(None), start);
+        assert_eq!(tokens.span_at(start), None);
+        tokens
+    }
+
+    #[test]
+    fn a_file_without_macros_is_one_run() {
+        let tokens = check("module m (input a);\n  // text\n  wire b = a;\nendmodule\n");
+        assert_eq!(tokens.runs.len(), 1);
+        assert!(check("").runs.is_empty());
+    }
+
+    #[test]
+    fn tokens_keep_their_places_through_macros() {
+        let tokens = check(
+            "`define W 8
+`define NET(n) wire [`W-1:0] n``_q; /* net */
+module m;
+  `NET(a) `NET(b)
+  assign a_q = `W;
+endmodule
+",
+        );
+        assert!(tokens.runs.len() > 4);
+    }
 }

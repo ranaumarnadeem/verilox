@@ -58,7 +58,7 @@ pub(crate) enum Sym {
         value: Rc<Value>,
         ty: Rc<Ty>,
     },
-    Type(Ty),
+    Type(Rc<Ty>),
     /// Function with the frames of the scope that declares it.
     Func {
         node: SyntaxNode,
@@ -71,7 +71,7 @@ pub(crate) enum Sym {
     },
     /// Net or variable; `id` is `None` for procedural locals.
     Signal {
-        ty: Ty,
+        ty: Rc<Ty>,
         id: Option<SignalId>,
     },
     Instance(InstanceId),
@@ -208,6 +208,20 @@ pub(crate) struct LetArg {
 }
 
 impl Env {
+    /// Whether every name means the same in both. Those with locals are never.
+    pub fn is_same(&self, other: &Env) -> bool {
+        self.frames == other.frames
+            && self.scope == other.scope
+            && self.type_prefix == other.type_prefix
+            && self.prefix == other.prefix
+            && self.port_exprs == other.port_exprs
+            && self.locals.is_empty()
+            && other.locals.is_empty()
+            && Rc::ptr_eq(&self.lets, &other.lets)
+            && Rc::ptr_eq(&self.open, &other.open)
+            && Rc::ptr_eq(&self.items, &other.items)
+    }
+
     /// Where the text of `node`, declared in `frames` and used here, is read.
     pub fn inside(&self, frames: &[FrameId], node: &SyntaxNode) -> Env {
         let open = self.open.iter().chain([node]).cloned().collect();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -62,12 +63,12 @@ pub enum Role {
 
 /// Index of an [`Expansion`] in [`Preprocessed::expansions`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ExpansionId(u32);
+pub struct ExpansionId(NonZeroU32);
 
 impl ExpansionId {
     /// Position in [`Preprocessed::expansions`].
     pub fn index(self) -> usize {
-        self.0 as usize
+        self.0.get() as usize - 1
     }
 }
 
@@ -1419,7 +1420,8 @@ impl Pp<'_> {
         parent: Option<ExpansionId>,
         definition: Option<Span>,
     ) -> ExpansionId {
-        let id = ExpansionId(self.expansions.len() as u32);
+        let count = self.expansions.len() as u32;
+        let id = ExpansionId(NonZeroU32::MIN.saturating_add(count));
         self.expansions.push(Expansion {
             name: name.to_string(),
             use_span,

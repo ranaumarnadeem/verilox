@@ -61,11 +61,12 @@ SpyDrNet is commit d5b9bd8 of its repository on Python 3.12.3.
 | insert 1,863 buffers | 0.26 s | 0.15 s | 2x |
 | write | 2.31 s | 0.09 s | 25x |
 | all | 15.50 s | 1.56 s | 10x |
-| peak memory | 98 MiB | 166 MiB | 0.6x |
+| peak memory | 98 MiB | 131 MiB | 0.7x |
 
-Both results have the same number of cells of each kind. SpyDrNet does not read
-the netlist as Yosys writes it: its assignments were split into single bits, and
-those of unknown values left out.
+The peak memory of verilox is from 2026-12-31. Both results have the same number
+of cells of each kind. SpyDrNet does not read the netlist as Yosys writes it:
+its assignments were split into single bits, and those of unknown values left
+out.
 
 ## Larger designs
 

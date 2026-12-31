@@ -10,7 +10,7 @@ use verilox_diag::{Code, Diagnostic};
 use verilox_span::{SourceDb, Span};
 
 use crate::kind::SyntaxKind::{self, *};
-use crate::preprocess::{ExpansionId, Preprocessed};
+use crate::preprocess::{ExpansionId, PpToken, Preprocessed};
 
 pub(crate) use items::source_file;
 
@@ -28,11 +28,18 @@ pub(crate) enum Event {
 /// The significant tokens of a preprocessed stream.
 pub(crate) struct Input<'a> {
     pub(crate) kinds: Vec<SyntaxKind>,
-    pub(crate) spans: Vec<Span>,
-    pub(crate) expansions: Vec<Option<ExpansionId>>,
+    /// Their numbers in the stream.
+    pub(crate) numbers: &'a [u32],
     pub(crate) pp: &'a Preprocessed,
     pub(crate) db: &'a SourceDb,
     pub(crate) eof: Span,
+}
+
+impl Input<'_> {
+    fn token(&self, at: usize) -> Option<&PpToken> {
+        let number = self.numbers.get(at)?;
+        self.pp.tokens.get(*number as usize)
+    }
 }
 
 /// Deepest nesting of expressions, data types, statements and module items
@@ -179,8 +186,8 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn nth_text(&self, n: usize) -> &str {
-        match self.input.spans.get(self.pos + n) {
-            Some(span) => self.input.db.text(*span),
+        match self.input.token(self.pos + n) {
+            Some(t) => self.input.db.text(t.span),
             None => "",
         }
     }
@@ -190,11 +197,8 @@ impl<'a> Parser<'a> {
         if self.pos == 0 {
             return false;
         }
-        match (
-            self.input.spans.get(self.pos - 1),
-            self.input.spans.get(self.pos),
-        ) {
-            (Some(a), Some(b)) => a.file == b.file && a.end == b.start,
+        match (self.input.token(self.pos - 1), self.input.token(self.pos)) {
+            (Some(a), Some(b)) => a.span.file == b.span.file && a.span.end == b.span.start,
             _ => false,
         }
     }
@@ -287,8 +291,8 @@ impl<'a> Parser<'a> {
     }
 
     fn here(&self, n: usize) -> (Span, Option<ExpansionId>) {
-        match self.input.spans.get(self.pos + n) {
-            Some(span) => (*span, self.input.expansions[self.pos + n]),
+        match self.input.token(self.pos + n) {
+            Some(t) => (t.span, t.expansion),
             None => (self.input.eof, None),
         }
     }
@@ -299,17 +303,19 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn error_after(&mut self, message: String) {
-        if self.pos == 0 {
+        let before = self.pos.checked_sub(1);
+        let Some(&PpToken {
+            span, expansion, ..
+        }) = before.and_then(|k| self.input.token(k))
+        else {
             return self.error(message);
-        }
-        let prev = self.pos - 1;
-        let span = self.input.spans[prev];
+        };
         let at_end = Span {
             file: span.file,
             start: span.end,
             end: span.end,
         };
-        self.push_error(self.pos, at_end, self.input.expansions[prev], message);
+        self.push_error(self.pos, at_end, expansion, message);
     }
 
     /// Reports an unexpected token and wraps it in an error node.

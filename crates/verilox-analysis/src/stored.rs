@@ -154,16 +154,17 @@ impl Step<'_> {
         while let Some(net) = self.own.get(next).copied() {
             next += 1;
             let end = net.bits.lsb.saturating_add(net.bits.width);
-            let copies: Cow<[usize]> = match self.df.wires().copies.get(&net.bits.signal) {
+            let copies: Cow<[u32]> = match self.df.wires().copies.get(&net.bits.signal) {
                 Some(all) => {
-                    let mut near: Vec<usize> = all.near(net.bits.lsb, end).collect();
+                    let near = all.near(net.bits.lsb, end);
+                    let mut near: Vec<u32> = near.map(|i| i as u32).collect();
                     near.sort_unstable();
                     near.into()
                 }
                 None => self.df.reader_indexes(net.bits.signal).into(),
             };
             for &i in copies.iter() {
-                let Some(d) = self.df.drivers.get(i) else {
+                let Some(d) = self.df.drivers.get(i as usize) else {
                     continue;
                 };
                 let Some(from) = plain(&d.value) else {

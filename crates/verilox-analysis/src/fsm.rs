@@ -694,7 +694,7 @@ fn tested_parts(
     let mut readers: Vec<usize> = out
         .keys()
         .flat_map(|sig| df.reader_indexes(*sig))
-        .copied()
+        .map(|&i| i as usize)
         .collect();
     readers.sort_unstable();
     readers.dedup();
@@ -776,7 +776,10 @@ impl<'a> States<'a> {
         let mut drivers = HashSet::new();
         while let Some(signal) = open.pop_front() {
             for &i in df.reader_indexes(signal) {
-                let d = df.drivers.get(i).filter(|d| d.kind == DriverKind::Comb);
+                let d = df
+                    .drivers
+                    .get(i as usize)
+                    .filter(|d| d.kind == DriverKind::Comb);
                 let Some(d) = d.filter(|d| d.signal != st.sig && !drivers.contains(&i)) else {
                     continue;
                 };

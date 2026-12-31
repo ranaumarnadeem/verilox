@@ -299,6 +299,7 @@ impl Reach {
         let mut readers = Readers::default();
         while let Some((s, bits)) = front.next() {
             for &i in readers.of(df, s, &bits).iter() {
+                let i = i as usize;
                 let Some(d) = df.drivers.get(i) else { continue };
                 if is_state(d) {
                     loaded.insert(i);
@@ -493,6 +494,7 @@ impl Finder<'_> {
             }
             let same = |t: Term| matches!(t, Term::Copy { signal: s, bit: b, .. } if (s, b) == (signal, bit));
             for &i in self.df.reader_indexes(signal) {
+                let i = i as usize;
                 let Some(d) = self.df.drivers.get(i) else {
                     continue;
                 };

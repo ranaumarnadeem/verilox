@@ -345,7 +345,11 @@ impl Elab<'_> {
             match rest {
                 Some("") => {
                     let (ty, dir, id) = (s.ty.clone(), None, Some(SignalId::new(id, at)));
-                    return Some(Res::Signal { ty, dir, id });
+                    return Some(Res::Signal {
+                        ty: ty.into(),
+                        dir,
+                        id,
+                    });
                 }
                 Some(rest) if rest.starts_with('.') => return Some(Res::Blocked(id, path)),
                 _ => {}

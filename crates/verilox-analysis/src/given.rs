@@ -8,9 +8,9 @@ use verilox_elab::SignalId;
 
 use crate::clock::Clock;
 use crate::cone::Readers;
-use crate::dataflow::{Dataflow, Driver, DriverKind, Register, Reset};
+use crate::dataflow::{readers, Dataflow, Driver, DriverKind, Register, Reset};
 use crate::exec::slice;
-use crate::index::{Lists, Numbers};
+use crate::index::Numbers;
 use crate::node::{is_replication, is_signed_exponent, replaced, ByPart, Node, NodeRef};
 use crate::ranges::Ranges;
 use crate::select::SignalBits;
@@ -673,9 +673,10 @@ fn propagate<'a>(df: &'a Dataflow, given: &[(SignalBits, LogicVec)]) -> Known<'a
         if learn(df, &mut known, d.signal, d.lsb, &value) {
             let mut bits = Ranges::default();
             bits.add(d.lsb, end);
-            for r in readers.of(df, d.signal, &bits).iter() {
-                if !std::mem::replace(&mut listed[*r], true) {
-                    waiting.push_back(*r);
+            for &r in readers.of(df, d.signal, &bits).iter() {
+                let r = r as usize;
+                if !std::mem::replace(&mut listed[r], true) {
+                    waiting.push_back(r);
                 }
             }
         }
@@ -781,13 +782,7 @@ impl Dataflow {
                 r.element = known.reduce(&r.element).0;
             }
         }
-        let mut read = Vec::new();
-        for (i, d) in df.drivers.iter().enumerate() {
-            for s in d.value.signals() {
-                read.extend(df.numbers.get(s).map(|n| (n, i)));
-            }
-        }
-        df.readers = Lists::new(df.numbers.len(), &read);
+        df.readers = readers(&df);
         df
     }
 }

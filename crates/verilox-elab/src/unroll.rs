@@ -1138,7 +1138,7 @@ impl Elab<'_> {
                 let sym = match value.clone() {
                     Some(value) => Sym::constant(value, Rc::clone(&ty)),
                     None => Sym::Signal {
-                        ty: Ty::clone(&ty),
+                        ty: ty.clone(),
                         id: None,
                     },
                 };
@@ -1222,7 +1222,7 @@ impl Elab<'_> {
             };
             out.push(Counter {
                 name,
-                ty: Rc::new(ty),
+                ty,
                 value: Some(value),
                 start: None,
                 place: Some(place),
@@ -1593,7 +1593,13 @@ impl Elab<'_> {
     ) -> Stmt {
         let mut frame = Frame::default();
         let mut unknown = |name: String, ty: Ty| {
-            frame.names.insert(name, Sym::Signal { ty, id: None });
+            frame.names.insert(
+                name,
+                Sym::Signal {
+                    ty: ty.into(),
+                    id: None,
+                },
+            );
         };
         for c in header {
             unknown(c.name.clone(), Ty::clone(&c.ty));

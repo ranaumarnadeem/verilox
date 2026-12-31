@@ -63,16 +63,16 @@ fn word_width(ty: &Ty) -> u32 {
 /// A list of items for each of a range of numbers.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Lists {
-    start: Vec<usize>,
-    items: Vec<usize>,
+    start: Vec<u32>,
+    items: Vec<u32>,
 }
 
 impl Lists {
     /// Groups `(number, item)` pairs by number, keeping their order.
-    pub fn new(numbers: usize, pairs: &[(usize, usize)]) -> Lists {
+    pub fn new(numbers: usize, pairs: &[(u32, u32)]) -> Lists {
         let mut start = vec![0; numbers + 1];
         for &(n, _) in pairs {
-            start[n + 1] += 1;
+            start[n as usize + 1] += 1;
         }
         for n in 0..numbers {
             start[n + 1] += start[n];
@@ -80,13 +80,14 @@ impl Lists {
         let mut next = start.clone();
         let mut items = vec![0; pairs.len()];
         for &(n, item) in pairs {
-            items[next[n]] = item;
-            next[n] += 1;
+            let next = &mut next[n as usize];
+            items[*next as usize] = item;
+            *next += 1;
         }
         Lists { start, items }
     }
 
-    pub fn of(&self, n: usize) -> &[usize] {
-        &self.items[self.start[n]..self.start[n + 1]]
+    pub fn of(&self, n: usize) -> &[u32] {
+        &self.items[self.start[n] as usize..self.start[n + 1] as usize]
     }
 }

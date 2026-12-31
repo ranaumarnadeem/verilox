@@ -49,6 +49,9 @@ lists its deprecations, removals, breaking changes and behavior changes.
 
 ### Fixed
 
+- `compile` kept the tokens of all files until the design was done. The peak
+  memory of a large netlist is a third lower, that of other designs up to a
+  quarter.
 - Elaborated Verilog declared a name that is a keyword, such as `\begin `, without
   its backslash.
 - Elaborated Verilog left out the blank that ends an escaped name in a path to an
