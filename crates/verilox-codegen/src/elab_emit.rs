@@ -1088,6 +1088,8 @@ impl Source<'_> {
     fn report(&self, diagnostics: &mut Vec<Diagnostic>) {
         let (design, lib, inst) = (self.design, self.lib, self.inst);
         let (known, types) = (self.known, &self.types);
+        let declared = || declared_names(lib, inst, self.decl);
+        unsupported::ports(inst, known, declared, diagnostics);
         unsupported::paths(lib, inst, known, diagnostics);
         unsupported::arrays(lib, inst, known, self.names, design, diagnostics);
         unsupported::connections(design, lib, inst, types, diagnostics);

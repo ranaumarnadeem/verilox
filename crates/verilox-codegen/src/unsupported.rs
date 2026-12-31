@@ -5,11 +5,11 @@
 use std::collections::{HashMap, HashSet};
 
 use verilox_diag::{Code, Diagnostic};
-use verilox_elab::internal::{is_packed, items, joined};
+use verilox_elab::internal::{inner_name, is_packed, items, joined};
 use verilox_elab::ir::{Expr, ExprKind, Stmt};
 use verilox_elab::{
-    Base, Design, Direction, Instance, InstanceId, InstanceKind, ParamValue, SignalId, SignalKind,
-    Ty,
+    Base, Design, Direction, Instance, InstanceId, InstanceKind, ParamValue, Port, SignalId,
+    SignalKind, Ty,
 };
 use verilox_hir::internal as ast;
 use verilox_hir::Library;
@@ -122,6 +122,30 @@ pub(crate) fn connections(
             );
             report(out, conn.span, message);
         }
+    }
+}
+
+/// Ports with the name of something in the module that is no signal, which
+/// ports that stand for an expression can have (LRM 23.2.2.1).
+pub(crate) fn ports(
+    inst: &Instance,
+    known: &Known,
+    declared: impl FnOnce() -> HashSet<String>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let ports = inst.ports.iter();
+    let ports: Vec<&Port> = ports
+        .filter(|p| inner_name(inst, &p.name) != p.name)
+        .collect();
+    if ports.is_empty() {
+        return;
+    }
+    let declared = declared();
+    let taken = |p: &&&Port| declared.contains(&p.name) || known.children.contains_key(&p.name);
+    for port in ports.iter().filter(taken) {
+        let (name, module) = (&port.name, &inst.definition);
+        let message = format!("port '{name}' has the name of something else in '{module}'");
+        report(out, port.span, message);
     }
 }
 

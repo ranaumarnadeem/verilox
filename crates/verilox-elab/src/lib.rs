@@ -323,7 +323,9 @@ pub struct Attribute {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Signal {
-    /// Name relative to the instance, with generate scopes: `g[0].t`.
+    /// Name relative to the instance, with generate scopes: `g[0].t`. A
+    /// signal `b` of a module whose port `b` stands for something else, as in
+    /// `.b({a, b})`, is `b$inner`.
     pub name: String,
     /// Net or variable.
     pub kind: SignalKind,
@@ -434,6 +436,9 @@ pub struct Instance {
     pub(crate) items: List<Item>,
     /// Types, parameters, functions, tasks and imports of generate blocks.
     pub(crate) block_decls: List<Item>,
+    /// The ports that stand for an expression, in order, and the name here of
+    /// a signal that the module declares with the name of the port.
+    pub(crate) inner_names: List<(String, String)>,
     /// Values input ports have when they are not connected (LRM 23.2.2.4).
     pub(crate) port_defaults: List<(String, LogicVec)>,
     /// What `` `unconnected_drive`` gives input ports that are left open.
@@ -488,6 +493,7 @@ impl Instance {
             modports: List::default(),
             items: List::default(),
             block_decls: List::default(),
+            inner_names: List::default(),
             port_defaults: List::default(),
             open_inputs: None,
             interface_ports: List::default(),
@@ -503,6 +509,15 @@ impl Instance {
             definition_span: None,
             span,
         }
+    }
+
+    /// The name here of a signal that the module declares as `name`. Ports
+    /// have a name space of their own (LRM 23.2.2.1), but the net of a port
+    /// has the name of the port here.
+    pub(crate) fn inner_name<'n>(&'n self, name: &'n str) -> &'n str {
+        let names = &self.inner_names;
+        let at = names.binary_search_by(|(port, _)| port.as_str().cmp(name));
+        at.map_or(name, |k| &names[k].1)
     }
 
     pub(crate) fn default_of(&self, port: &str) -> Option<&LogicVec> {
@@ -785,6 +800,11 @@ pub mod internal {
         let dots = signal.name.rmatch_indices('.');
         let at = dots.map(|(i, _)| i).nth(signal.in_block.checked_sub(2)?)?;
         Some((&signal.name[..at], &signal.name[at + 1..]))
+    }
+
+    /// The name in `inst` of a signal that its module declares as `name`.
+    pub fn inner_name<'n>(inst: &'n crate::Instance, name: &'n str) -> &'n str {
+        inst.inner_name(name)
     }
 
     /// Whether open input ports of an instance are 1 or 0, when a directive

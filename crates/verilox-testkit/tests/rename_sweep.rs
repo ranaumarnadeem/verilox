@@ -15,8 +15,10 @@ use verilox::{Compiled, Sources};
 
 const NEW: &str = "zz_renamed";
 
-/// RTLIL names ports after the first of several instances, in name order.
-const NAMED_BY_ORDER: [&str; 3] = [
+/// RTLIL names ports after the first of several instances, in name order, and
+/// gives a cell with the name of a wire a number.
+const NAMED_BY_ORDER: [&str; 4] = [
+    "emit_error_port_name.sv",
     "rtlil_signals_above.sv",
     "rtlil_upward_block.sv",
     "sibling_read_repeated.sv",
@@ -57,10 +59,15 @@ fn without_numbers(line: &str) -> String {
 }
 
 /// RTLIL, unless it has errors, and diagnostic codes with `NEW` written as
-/// `old`, in name order.
+/// `old`, in name order. A signal has the end `$inner` only while its name is
+/// that of a port.
 fn outcome(c: &Compiled, old: &str) -> (Vec<String>, Vec<String>) {
     let rtlil = verilox::codegen::emit_rtlil(&c.design);
-    let text = rtlil.text.replace(NEW, old);
+    let mut text = rtlil.text.replace(NEW, old);
+    for before in ['\\', '.'] {
+        let name = format!("{before}{old}");
+        text = text.replace(&format!("{name}$inner"), &name);
+    }
     let mut lines: Vec<String> = text.lines().map(without_numbers).collect();
     if rtlil
         .diagnostics

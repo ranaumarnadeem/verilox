@@ -1,0 +1,36 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output renames a signal that has the name of another port
+input_file: tests/fixtures/codegen/emit_port_expression_same_name.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [5:0] i, input logic [1:0] j, output wire logic [2:0] o, output wire logic [1:0] s, output wire logic [1:0] n, output wire logic [2:0] p);
+  leaf u (.b(i), .q(o), .s(s), .n(n), .t(j));
+  assign p = {u.b$inner, ^u.\g.b };
+endmodule
+
+module leaf (input logic [5:0] b, output wire logic [2:0] q, output wire logic [1:0] s, output wire logic [1:0] n, input logic [1:0] t);
+  localparam logic signed [31:0] W = 2;
+  wire logic [3:0] a;
+  wire logic [1:0] b$inner;
+  wire logic c;
+  wire logic d;
+  reg [1:0] q$inner;
+  wire logic [3:0] n$inner;
+  wire logic t$inner;
+  wire logic \g.b ;
+  assign t$inner = c & d;
+  always_comb begin
+    q$inner = 2'd0;
+    for (int i = 0; i < W; i++) q$inner = q$inner ^ {t$inner, b$inner[i]};
+  end
+  assign s = b$inner + a[1:0];
+  assign \g.b = a[1];
+  assign n$inner = {4 {\g.b }};
+  assign {a, b$inner} = b;
+  assign q = {q$inner, s[0]};
+  assign n = n$inner[1:0];
+  assign {c, d} = t;
+endmodule

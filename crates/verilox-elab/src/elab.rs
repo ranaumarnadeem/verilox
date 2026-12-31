@@ -5,7 +5,7 @@ mod packages;
 mod share;
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -284,6 +284,8 @@ pub(crate) struct Conn {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DeclFrom {
+    /// The net of a port, which the header alone declares.
+    Header,
     Port,
     AnsiPort,
     Data,
@@ -1004,7 +1006,7 @@ impl<'a> Elab<'a> {
                 }
                 SyntaxKind::NonAnsiPortList => {
                     in_header = false;
-                    self.non_ansi_list(&c);
+                    self.non_ansi_list(&c, &declared);
                 }
                 _ => {
                     in_header = false;
@@ -1973,7 +1975,7 @@ impl<'a> Elab<'a> {
         if attributes.is_empty() {
             return;
         }
-        let rel = env.qualify(name);
+        let rel = self.signal_name(env, name);
         let index = self.stack.last().and_then(|st| st.signal_index.get(&rel));
         let (Some(&index), Some(id)) = (index, self.current()) else {
             return;
@@ -1991,10 +1993,18 @@ impl<'a> Elab<'a> {
         let (Some(or), Some(id)) = (wired, self.current()) else {
             return;
         };
-        let rel = env.qualify(name);
+        let rel = self.signal_name(env, name);
         let inst = &mut self.instances[id];
         if !inst.wired.iter().any(|(n, _)| *n == rel) {
             inst.wired.push((rel, or));
+        }
+    }
+
+    /// The name in the instance of a signal declared as `name`.
+    fn signal_name(&self, env: &Env, name: &str) -> String {
+        match self.current().filter(|_| env.scope.is_empty()) {
+            Some(id) => self.instances[id].inner_name(name).to_string(),
+            None => env.qualify(name),
         }
     }
 
@@ -2007,7 +2017,10 @@ impl<'a> Elab<'a> {
         span: Option<Span>,
         from: DeclFrom,
     ) {
-        let rel = env.qualify(name);
+        let rel = match from {
+            DeclFrom::Header => name.to_string(),
+            _ => self.signal_name(env, name),
+        };
         let Some(id) = self.current() else {
             self.define(
                 env,
@@ -2039,7 +2052,8 @@ impl<'a> Elab<'a> {
                 match from {
                     DeclFrom::Data => s.kind = SignalKind::Var,
                     DeclFrom::Net => s.kind = SignalKind::Net,
-                    DeclFrom::Port | DeclFrom::AnsiPort | DeclFrom::Implicit => {}
+                    DeclFrom::Header | DeclFrom::Port | DeclFrom::AnsiPort | DeclFrom::Implicit => {
+                    }
                 }
                 // LRM 23.2.2.1: both are signed when either declaration is.
                 let signed = s.ty.signed || ty.signed;
@@ -2065,6 +2079,10 @@ impl<'a> Elab<'a> {
                 ty
             }
         };
+        // LRM 23.2.2.1: the module does not see the names of such ports.
+        if from == DeclFrom::Header && inst.inner_name(name) != name {
+            return;
+        }
         let sig = SignalId::new(id, index);
         self.define(
             env,
@@ -2087,7 +2105,7 @@ impl<'a> Elab<'a> {
         };
         let seen = st.decls.entry(rel.to_string()).or_insert(0);
         let (clash, bit) = match from {
-            DeclFrom::Port => (*seen & (PORT | ANSI) != 0, PORT),
+            DeclFrom::Header | DeclFrom::Port => (*seen & (PORT | ANSI) != 0, PORT),
             DeclFrom::AnsiPort => (*seen != 0, ANSI),
             DeclFrom::Data | DeclFrom::Net => (*seen & (BODY | ANSI) != 0, BODY),
             DeclFrom::Implicit => (false, 0),
@@ -2178,11 +2196,27 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn non_ansi_list(&mut self, list: &SyntaxNode) {
+    fn non_ansi_list(&mut self, list: &SyntaxNode, declared: &ScopeNames) {
         let ports = ast::children(list, SyntaxKind::NonAnsiPort);
-        let order = ports.map(|p| (ast::listed_port(&p).0, p)).collect();
+        let ports: Vec<_> = ports.map(|p| (ast::listed_port(&p), p)).collect();
+        let names = |plain: bool| {
+            let ports = ports.iter().filter(move |p| p.0 .1.is_none() == plain);
+            ports.map(|p| p.0 .0.as_str())
+        };
+        let plain: HashSet<&str> = names(true).collect();
+        let joining: BTreeSet<&str> = names(false).filter(|n| !plain.contains(n)).collect();
+        let taken = |n: &str| declared.contains(n) || plain.contains(n) || joining.contains(n);
+        let mut inner_names = List::default();
+        for name in &joining {
+            let mut inner = format!("{name}$inner");
+            while taken(&inner) {
+                inner.push('$');
+            }
+            inner_names.push((name.to_string(), inner));
+        }
         if let Some(st) = self.stack.last_mut() {
-            st.port_order = order;
+            st.port_order = ports.into_iter().map(|((n, _), p)| (n, p)).collect();
+            self.instances[st.id].inner_names = inner_names;
         }
     }
 
@@ -2201,7 +2235,8 @@ impl<'a> Elab<'a> {
                     continue;
                 }
             }
-            let dir = dirs.get(&name).copied().unwrap_or(Direction::InOut);
+            let dir = dirs.get(&name).filter(|_| inner.is_none());
+            let dir = dir.copied().unwrap_or(Direction::InOut);
             if dir == Direction::Interface {
                 self.add_port(name, dir, None, List::default(), span);
                 continue;
@@ -2213,7 +2248,7 @@ impl<'a> Elab<'a> {
                 None => {
                     let width = inner.as_ref().map_or(1, |x| self.shape(env, x).width);
                     let ty = Ty::logic(width.max(1), false);
-                    let (kind, from) = (SignalKind::Net, DeclFrom::Port);
+                    let (kind, from) = (SignalKind::Net, DeclFrom::Header);
                     self.declare_signal(env, &name, kind, ty.clone(), span, from);
                     ty
                 }
@@ -2258,7 +2293,7 @@ impl<'a> Elab<'a> {
         let of = self.current().map(|id| &self.instances[id]);
         let taken = of.is_some_and(|i| i.signal(name).is_some());
         let is_net = |n: &String| {
-            let signal = of.and_then(|i| i.signal(n));
+            let signal = of.and_then(|i| i.signal(i.inner_name(n)));
             signal.is_some_and(|s| s.kind == SignalKind::Net && s.ty.unpacked.is_empty())
         };
         let possible = dir != Some(Direction::InOut) || names.iter().all(is_net);
@@ -2271,8 +2306,12 @@ impl<'a> Elab<'a> {
         };
         let whole = Some(inner).filter(|e| e.kind() == SyntaxKind::NameExpr);
         let ty = whole.and_then(|e| self.expr_ty(env, e));
-        let ty = ty.unwrap_or_else(|| Ty::logic(self.shape(env, inner).width.max(1), false));
-        let (kind, from) = (SignalKind::Net, DeclFrom::Port);
+        let mut ty = ty.unwrap_or_else(|| Ty::logic(self.shape(env, inner).width.max(1), false));
+        if ty.base == Base::Reg {
+            // LRM 6.7.1: a net is not declared with `reg`.
+            ty.base = Base::Logic;
+        }
+        let (kind, from) = (SignalKind::Net, DeclFrom::Header);
         self.declare_signal(env, name, kind, ty.clone(), span, from);
         self.add_port(name.to_string(), dir, Some(ty), List::default(), span);
         self.record(env, node, true);

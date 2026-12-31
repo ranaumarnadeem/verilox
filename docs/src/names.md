@@ -129,7 +129,8 @@ its named block, is a signal with the name of the block in its path, such as
 
 A port of an old-style header can stand for an expression, as in
 `module m({a, b}, .lo(d[3:0]))`. Such a port has a signal of its own, `lo`, or
-`port$1` by its position when it has no name.
+`port$1` by its position when it has no name. The module does not see that name,
+and can declare another `lo`, which is `lo$inner` in a path.
 
 `Design.signal` and the queries of the dataflow raise `KeyError` for a name
 that does not exist. `Design.instance` returns `None`.

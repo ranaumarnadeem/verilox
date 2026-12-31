@@ -3,7 +3,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use verilox_elab::internal::{
-    around, block_decls, block_path, interface_ports, item_names, items, position, Item,
+    around, block_decls, block_path, inner_name, interface_ports, item_names, items, position, Item,
 };
 use verilox_elab::{Design, InstanceId, ParamValue, Ty, Value};
 use verilox_hir::internal as ast;
@@ -197,6 +197,12 @@ impl<'a> Known<'a> {
             self.outside.borrow_mut().insert(name.to_string());
         }
         imported
+    }
+
+    /// The name here of a signal that the module declares as `name`.
+    fn object(&self, name: &str) -> Option<String> {
+        let name = inner_name(&self.design[self.inst], name);
+        self.objects.contains(name).then(|| name.to_string())
     }
 
     /// The text for a name of this module.
@@ -456,8 +462,9 @@ impl<'a> Known<'a> {
     fn path_text(&self, inst: InstanceId, rel: &str) -> Option<Path> {
         let inst = self.design[inst].module.unwrap_or(inst);
         let own = inst == self.inst;
-        let signal = match !own || self.objects.contains(rel) {
-            true => self.design[inst].signal(rel),
+        let object = inner_name(&self.design[inst], rel);
+        let signal = match !own || self.objects.contains(object) {
+            true => self.design[inst].signal(object),
             false => None,
         };
         let into_block = |block: &str, below: &str| {
@@ -470,8 +477,8 @@ impl<'a> Known<'a> {
         }
         if signal.is_some() {
             return Some(match own {
-                true => Path::Own(rel.to_string()),
-                false => Path::Name(ident(rel)),
+                true => Path::Own(object.to_string()),
+                false => Path::Name(ident(object)),
             });
         }
         if self.child_of(inst, rel).is_some() {
@@ -682,7 +689,7 @@ impl<'a> ItemNames<'a> {
     }
 
     pub(crate) fn object(&self, name: &str) -> Option<String> {
-        candidates(&self.item.scope, name).find(|c| self.known.objects.contains(c))
+        candidates(&self.item.scope, name).find_map(|c| self.known.object(&c))
     }
 
     fn declared_name(&self, name: &str) -> Option<String> {
@@ -734,8 +741,10 @@ impl<'a> ItemNames<'a> {
                 (v, _) => constant_text(v, selected),
             });
         }
-        let found = candidates(&self.item.scope, name)
-            .find(|c| self.known.objects.contains(c) || self.known.children.contains_key(c));
+        let found = candidates(&self.item.scope, name).find_map(|c| {
+            let object = self.known.object(&c);
+            object.or_else(|| self.known.children.contains_key(&c).then_some(c))
+        });
         let found = found.or_else(|| self.known.is_marked(name).then(|| name.to_string()))?;
         let written = found == name && simple_name(name) && self.known.marked.is_none();
         (!written).then(|| self.known.own(&found))

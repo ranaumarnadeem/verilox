@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output reports a port with the name of an instance or a function of the module
+---
+== diagnostics ==
+E-EMIT-UNSUPPORTED 10:14 port 'b' has the name of something else in 'leaf'
+E-EMIT-UNSUPPORTED 10:26 port 'f' has the name of something else in 'leaf'
+== output ==
+module top (input logic [1:0] i, output logic y);
+  leaf u (.b(i), .f(y));
+endmodule
+
+module leaf (input logic [1:0] b, output wire logic f);
+  wire logic a;
+  wire logic c;
+  wire logic y;
+  wire logic t;
+  function f(input x);
+    f = x ^ 1'b1;
+  endfunction
+  inv b (a, t);
+  assign y = f(t) & c;
+  assign {a, c} = b;
+  assign f = y;
+endmodule
+
+module inv (input logic a, output logic o);
+  assign o = ~a;
+endmodule

@@ -1,0 +1,69 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a port has the name of another signal of the module, which its expression can contain"
+input_file: tests/fixtures/dataflow/port_expression_same_name.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.i
+  comb input
+  read by top.u.b
+top.j
+  comb input
+  read by top.u.t
+top.o
+  comb connection @29:18 <- top.u.q
+top.s
+  comb connection @29:25 <- top.u.s
+top.n
+  comb connection @29:32 <- top.u.n
+top.p
+  comb assign @30:10 <- {top.u.b$inner, ^top.u.g.b}
+top.u.a
+  comb assign @5:14 <- top.u.b[5:2]
+  read by top.u.s, top.u.g.b
+top.u.b$inner
+  comb assign @5:14 <- top.u.b[1:0]
+  read by top.p, top.u.q$inner, top.u.s
+top.u.c
+  comb assign @5:56 <- top.u.t[1]
+  read by top.u.t$inner
+top.u.d
+  comb assign @5:56 <- top.u.t[0]
+  read by top.u.t$inner
+top.u.q$inner
+  comb always_comb @15:3 <- ((2'b0 ^ {top.u.t$inner, top.u.b$inner[0]}) ^ {top.u.t$inner, top.u.b$inner[1]})
+  read by top.u.q
+top.u.s
+  comb assign @19:10 <- (top.u.b$inner + top.u.a[1:0])
+  read by top.s, top.u.q
+top.u.n$inner
+  comb assign @24:14 <- {4{top.u.g.b}}
+  read by top.u.n
+top.u.t$inner
+  comb assign @14:10 <- (top.u.c & top.u.d)
+  read by top.u.q$inner
+top.u.g.b
+  comb assign @23:14 <- top.u.a[1]
+  read by top.p, top.u.n$inner
+top.u.b
+  comb connection @29:11 <- top.i
+  read by top.u.a, top.u.b$inner
+top.u.q
+  comb assign @5:26 <- {top.u.q$inner, top.u.s[0]}
+  read by top.o
+top.u.n
+  comb assign @5:44 <- top.u.n$inner[1:0]
+  read by top.n
+top.u.t
+  comb connection @29:39 <- top.j
+  read by top.u.c, top.u.d
+-- cones --
+fan-out of top.i: top.o, top.s, top.n, top.p
+fan-out of top.j: top.o
+fan-in of top.o: top.i, top.j
+fan-in of top.s: top.i
+fan-in of top.n: top.i
+fan-in of top.p: top.i

@@ -30,7 +30,8 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - Ports of an old-style header that stand for expressions, such as
   `module m({a, b}, .lo(d[3:0]), d[7:4])`. A port without a name is `port$1`,
   by its position. One over `inout` ports is an `inout` port, which elaborated
-  Verilog joins with them by `tran`.
+  Verilog joins with them by `tran`. The module does not see the name of such a
+  port: in `module m(.b({a, b}))` its own signal `b` is `b$inner` in the design.
 - Variables of named blocks in procedures read from outside by their path, such as
   `blk.count`, `u.blk.count` or `u.g[0].blk.count`.
 - `tran`, `rtran` and `alias` connect nets both ways, in the dataflow and in

@@ -1,0 +1,113 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: rtlil of ports with the name of another signal of the module
+input_file: tests/fixtures/codegen/rtlil_port_expression_same_name.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 6 input 1 \i
+  wire width 2 input 2 \j
+  wire width 3 output 3 \o
+  wire width 2 output 4 \s
+  wire width 2 output 5 \n
+  wire width 3 output 6 \p
+  wire \u.g.b
+  wire $reduce_xor$1_Y
+  wire width 2 \u.b$inner
+  cell $reduce_xor $reduce_xor$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \u.g.b
+    connect \Y $reduce_xor$1_Y
+  end
+  cell \leaf \u
+    connect \b \i
+    connect \q \o
+    connect \s \s
+    connect \n \n
+    connect \t \j
+    connect \g.b \u.g.b
+    connect \b$inner \u.b$inner
+  end
+  connect \p { \u.b$inner $reduce_xor$1_Y }
+end
+module \leaf
+  wire width 4 \a
+  wire width 2 output 6 \b$inner
+  wire \c
+  wire \d
+  wire width 2 \q$inner
+  wire width 2 output 3 \s
+  wire width 4 \n$inner
+  wire \t$inner
+  wire output 7 \g.b
+  wire width 6 input 1 \b
+  wire width 3 output 2 \q
+  wire width 2 output 4 \n
+  wire width 2 input 5 \t
+  wire $and$1_Y
+  wire width 2 $xor$2_Y
+  wire width 2 $xor$3_Y
+  wire width 2 $0\q$inner
+  wire width 2 $add$5_Y
+  cell $and $and$1
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \c
+    connect \B \d
+    connect \Y $and$1_Y
+  end
+  cell $xor $xor$2
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A 2'00
+    connect \B { \t$inner \b$inner [0] }
+    connect \Y $xor$2_Y
+  end
+  cell $xor $xor$3
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A $xor$2_Y
+    connect \B { \t$inner \b$inner [1] }
+    connect \Y $xor$3_Y
+  end
+  cell $add $add$5
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 2
+    parameter \B_WIDTH 2
+    parameter \Y_WIDTH 2
+    connect \A \b$inner
+    connect \B \a [1:0]
+    connect \Y $add$5_Y
+  end
+  process $proc$4
+    assign $0\q$inner $xor$3_Y
+    sync always
+      update \q$inner $0\q$inner
+  end
+  connect \t$inner $and$1_Y
+  connect \s $add$5_Y
+  connect \g.b \a [1]
+  connect \n$inner { \g.b \g.b \g.b \g.b }
+  connect \a \b [5:2]
+  connect \b$inner \b [1:0]
+  connect \q { \q$inner \s [0] }
+  connect \n \n$inner [1:0]
+  connect \c \t [1]
+  connect \d \t [0]
+end

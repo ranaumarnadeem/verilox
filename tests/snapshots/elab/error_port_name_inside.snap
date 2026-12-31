@@ -1,0 +1,26 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: the name of a port that stands for an expression is not declared in the module
+input_file: tests/fixtures/elab/error_port_name_inside.sv
+---
+== diagnostics ==
+E-UNDECLARED 10:14 undeclared identifier 'p'
+E-UNDECLARED 14:14 'p' is not declared in 'top.u'
+== output ==
+top (module top)
+  port input i: logic[1:0]
+  port output y: logic
+  port output z: logic[1:0]
+  net i: logic[1:0] width 2
+  net y: logic width 1
+  net z: logic[1:0] width 2
+top.u (module leaf)
+  port input p: logic[1:0]
+  port output y: logic
+  net a: logic width 1
+  net c: logic width 1
+  net y: logic width 1
+  net p: logic[1:0] width 2
+-- specializations --
+top: 1
+leaf: 1

@@ -15,7 +15,7 @@
 | `ParamAssign` | `BACK = $bitstoreal(BITS)` | DataType, Name, UnpackedDim, expressions |
 | `PortList` | `(bus_if b, bus_if p [2])` | AnsiPort |
 | `AnsiPort` | `input logic [15:0] wdata` | Attribute, DataType, InterfacePortType, Name, UnpackedDim, expressions |
-| `NonAnsiPortList` | `(a, b, en, y0, y1, y2, y3, y4)` | NonAnsiPort |
+| `NonAnsiPortList` | `(.b({a, c}), .f(y))` | NonAnsiPort |
 | `NonAnsiPort` | `.p({a, b[2:1]})` | Name, expressions |
 | `InterfacePortType` | `req_if.drive` | Name |
 | `ImportDecl` | `import base_pkg::*;` | ImportItem |

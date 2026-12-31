@@ -474,18 +474,23 @@ impl Writer<'_> {
                 list.push(format!("{dir} {net} {}{n}", range(w)));
             } else if w > 1 && self.r.below(2) == 0 {
                 let low = 1 + self.r.below(w - 1);
-                list.push(format!(".{n}({{{n}_h, {n}_l}})"));
+                // LRM 23.2.2.1: a net of the module may have the name of the port.
+                let part = match self.r.below(2) {
+                    0 => n.clone(),
+                    _ => format!("{n}_l"),
+                };
+                list.push(format!(".{n}({{{n}_h, {part}}})"));
                 declared.push(format!(
-                    "{dir} {}{n}_h; {dir} {}{n}_l;",
+                    "{dir} {}{n}_h; {dir} {}{part};",
                     range(w - low),
                     range(low)
                 ));
                 declared.push(match dir.as_str() {
                     "output" => format!(
-                        "wire {}{n}_all; assign {{{n}_h, {n}_l}} = {n}_all;",
+                        "wire {}{n}_all; assign {{{n}_h, {part}}} = {n}_all;",
                         range(w)
                     ),
-                    _ => format!("wire {}{n}_all = {{{n}_h, {n}_l}};", range(w)),
+                    _ => format!("wire {}{n}_all = {{{n}_h, {part}}};", range(w)),
                 });
                 let all = |s: &String| rename(s, &n, &format!("{n}_all"));
                 m.items = m.items.iter().map(all).collect();
@@ -496,7 +501,8 @@ impl Writer<'_> {
                 }
                 if dir == "inout" {
                     let drive = m.items.last_mut().unwrap();
-                    *drive = drive.replace("assign pad_all", "assign {pad_h, pad_l}");
+                    let parts = format!("assign {{pad_h, {part}}}");
+                    *drive = drive.replace("assign pad_all", &parts);
                 }
             } else {
                 list.push(n.clone());
