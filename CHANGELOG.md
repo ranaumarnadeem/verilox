@@ -84,6 +84,9 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - `inside` with signed and unsigned values extended the operands of a signed
   value such as `s ? a : 40'sh5` or `a / d` as signed. All of them are unsigned
   then. This concerned the dataflow and RTLIL, not constants.
+- An endless loop such as `forever #5 clk = !clk;` took a third of a second, and
+  used up the rounds of the other loops in its module. These gave unknown values
+  with `W-LOOP-UNROLL`, and memories that they fill had no known contents.
 - The time for an `else if` chain grows with its length, no longer with the
   square of it.
 

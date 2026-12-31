@@ -1142,6 +1142,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-28039 | `dataflow/block_variable_copies` | VLX-DATAFLOW, 9.3.5, 23.6 | 3 | variables of blocks in each of several equal instances |
 | DF-28040 | `dataflow/net_tran` | VLX-DATAFLOW, 28.8, 23.3.3.7 | 3 | tran gates join nets: chains, arrays, pads and a module that joins two nets outside |
 | DF-28041 | `dataflow/net_alias` | VLX-DATAFLOW, 10.11 | 3 | alias joins nets, bit by bit |
+| DF-28042 | `dataflow/loop_endless` | VLX-DATAFLOW, 12.7.2, 12.7.4, 12.7.5, 12.7.6, 9.6.2 | 3 | clocks of endless loops are one round and leave the rounds of other loops alone, loops that a break or a task ends are unrolled, and do while (0) runs once |
 | CG-28042 | `codegen/rtlil_net_tran` | VLX-RTLIL, 28.8, 23.3.3.7 | 3 | tran gates join nets: chains, arrays, pads and a module that joins two nets outside |
 | CG-28043 | `codegen/rtlil_net_alias` | VLX-RTLIL, 10.11 | 3 | alias joins nets, bit by bit |
 | CG-28044 | `codegen/emit_net_tran` | VLX-EMIT, 28.8, 23.3.3.7 | 3 | tran gates join nets: chains, arrays, pads and a module that joins two nets outside |

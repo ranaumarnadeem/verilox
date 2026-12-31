@@ -1409,6 +1409,20 @@ impl Elab<'_> {
         let mut nested: Vec<(Vec<Stmt>, Vec<String>, Expr)> = Vec::new();
         let initial = is_initial(s);
         let limit = if initial { INITIAL_LIMIT } else { UNROLL_LIMIT };
+        let is_endless = match s.kind() {
+            RepeatStmt => count > limit,
+            ForeachStmt => false,
+            _ if !deciding.is_empty() => false,
+            _ => parts
+                .cond
+                .as_ref()
+                .is_none_or(|c| self.known_truth(env, c) == Some(true)),
+        };
+        // Its rounds would use up those that other loops have left.
+        if is_endless && !self.can_leave(s) {
+            *entered = true;
+            return None;
+        }
         for n in 0..=limit {
             let go = match (s.kind(), &parts.cond) {
                 (RepeatStmt, _) => Some(n < count),
@@ -1531,6 +1545,21 @@ impl Elab<'_> {
             }
         }
         None
+    }
+
+    /// Whether something in loop `s` may end it: a jump, or a task that
+    /// disables a block around it.
+    fn can_leave(&self, s: &SyntaxNode) -> bool {
+        use SyntaxKind::*;
+        let in_block = self.jumps.blocks().next().is_some();
+        s.descendants().any(|n| match n.kind() {
+            BreakStmt | DisableStmt | ReturnStmt => true,
+            ExprStmt if in_block => {
+                let called = ast::first_expr(&n);
+                called.is_some_and(|e| matches!(e.kind(), CallExpr | NameExpr | MemberExpr))
+            }
+            _ => false,
+        })
     }
 
     /// Whether a jump, or the end of a loop at run time, may keep the

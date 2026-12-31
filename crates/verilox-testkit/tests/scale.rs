@@ -415,6 +415,32 @@ endmodule
 }
 
 #[test]
+fn endless_loops_leave_the_budget_to_others() {
+    for clock in ["forever", "while (1)", "for (;;)", "repeat (100000)"] {
+        let text = format!(
+            "module top (input logic [3:0] a, output logic [3:0] y);
+  logic clk;
+  logic [15:0] ticks;
+  initial begin
+    clk = 0;
+    ticks = 0;
+    {clock} begin
+      #5 clk = !clk;
+      ticks = ticks + 1;
+    end
+  end
+  always_comb for (int i = 0; i < 4; i++) y[i] = a[3 - i];
+endmodule
+"
+        );
+        let design = elaborate_text(text, verilox_elab::Options::default());
+        let top = &design[design.tops[0]];
+        let rolled: Vec<usize> = top.processes.iter().map(|p| loops(&p.body)).collect();
+        assert_eq!(rolled, [1, 0], "{clock}: {:?}", design.diagnostics);
+    }
+}
+
+#[test]
 fn generate_copies_share_the_instance_unroll_budget() {
     let text = "module top (input logic [15:0] a, output logic [63:0] y);
   for (genvar g = 0; g < 64; g++) begin : b

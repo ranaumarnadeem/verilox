@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "clocks of endless loops are one round and leave the rounds of other loops alone, loops that a break or a task ends are unrolled, and do while (0) runs once"
+input_file: tests/fixtures/dataflow/loop_endless.sv
+---
+== diagnostics ==
+N-NONSYNTH 6:3 initial block is kept, analysis uses only the values it sets
+N-NONSYNTH 10:7 delay control is kept but ignored by analysis
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.once, top.broken, top.called
+top.once
+  comb always_comb @22:3 <- top.a
+top.broken
+  [0] comb always_comb @23:3 <- top.a[3]
+  [1] comb always_comb @23:3 <- top.a[2]
+  [2] comb always_comb @23:3 <- top.a[1]
+  [3] comb always_comb @23:3 <- top.a[0]
+top.called
+  comb always_comb @33:3 <- ~top.a
+-- cones --
+fan-out of top.a: top.once, top.broken, top.called
+fan-in of top.once: top.a
+fan-in of top.broken: top.a
+fan-in of top.called: top.a

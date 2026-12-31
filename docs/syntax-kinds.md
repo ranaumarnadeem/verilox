@@ -86,7 +86,7 @@
 | `ForStmt` | `for (j = 0; j < 4; j = j + 1);` | ForInit, expressions, statements |
 | `ForInit` | `logic [3:0] i = 14` | DataType, Name, expressions |
 | `WhileStmt` | `while ((1 << b) < n) b++;` | expressions, statements |
-| `DoWhileStmt` | `do j--; while (j > 0);` | expressions, statements |
+| `DoWhileStmt` | `do once = a; while (0);` | expressions, statements |
 | `RepeatStmt` | `repeat (n) y = y << 1;` | expressions, statements |
 | `ForeverStmt` | `forever #10 j++;` | statements |
 | `ForeachStmt` | `foreach (m[i]) m[i] <= '0;` | ForeachVars, statements |
