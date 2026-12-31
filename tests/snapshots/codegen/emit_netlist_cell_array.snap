@@ -1,0 +1,15 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "arrays of cells that are not defined, connected to more than one bit and to one that all elements share"
+input_file: tests/fixtures/codegen/emit_netlist_cell_array.sv
+---
+== diagnostics ==
+N-BLACKBOX 8:10 undefined module 'INV_X1' is treated as a black box
+N-BLACKBOX 9:19 undefined module 'DFF' is treated as a black box
+N-BLACKBOX 10:8 undefined module 'FILL' is treated as a black box
+== output ==
+module top (input logic clk, input logic [3:0] a, output wire logic [3:0] y, output wire logic [1:0] q);
+  INV_X1 inverters [3:0] (.A(a), .Y(y));
+  DFF #(.INIT(1)) flops [0:1] (.CK(clk), .D(a[2:1]), .Q(q));
+  FILL spare [1:0] ();
+endmodule

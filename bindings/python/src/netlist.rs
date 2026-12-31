@@ -245,8 +245,8 @@ impl NetlistModule {
         self.get().rename_module(self.id, name).map_err(refused)
     }
 
-    /// Whether the module is held as text, because it does more than connect
-    /// instances and nets. It has ports only and cannot be edited.
+    /// Whether the module is held as text as a whole, because it has interface
+    /// ports, for example. It has ports only and cannot be edited.
     #[getter]
     fn is_text(&self) -> bool {
         self.get()[self.id].is_text()
@@ -304,6 +304,13 @@ impl NetlistModule {
         let assigns = self.get()[self.id].assigns().to_vec();
         let one = |a: nl::Assign| Ok((self.bits(py, &a.target)?, self.bits(py, &a.value)?));
         assigns.into_iter().map(one).collect()
+    }
+
+    /// What the module does besides connecting nets and instances, each item as
+    /// Verilog: assignments that compute something, `always` blocks and so on.
+    #[getter]
+    fn logic(&self) -> Vec<String> {
+        self.get()[self.id].logic().collect()
     }
 
     /// The net named `name`. Raises `KeyError` when there is none.
@@ -374,8 +381,10 @@ impl NetlistModule {
         self.get().remove_assign(self.id, index).map_err(refused)
     }
 
-    /// Replaces every instance by what is in it, down to the cells and the
-    /// modules held as text. The net `n` in the instance `u` becomes `u.n`.
+    /// Replaces every instance by what is in it, down to the cells. The net `n`
+    /// in the instance `u` becomes `u.n`. An instance stays when its module is
+    /// held as text, or when logic in it names something by a path or an
+    /// `inout` port that is not connected to one net.
     fn flatten(&self, py: Python<'_>) -> PyResult<()> {
         let (netlist, id) = (self.netlist.get(), self.id);
         py.detach(|| netlist.get().flatten(id)).map_err(refused)
@@ -589,7 +598,7 @@ impl NetlistNet {
     }
 
     /// Pins on the net whose direction is not known, see
-    /// `Netlist.set_direction`.
+    /// `Netlist.set_direction`, and logic that can do both.
     #[getter]
     fn unknown(&self, py: Python<'_>) -> Vec<Endpoint> {
         self.all(py, |t| t.unknown)
@@ -706,7 +715,7 @@ impl NetlistBit {
     }
 
     /// Pins on the bit whose direction is not known, see
-    /// `Netlist.set_direction`.
+    /// `Netlist.set_direction`, and logic that can do both.
     #[getter]
     fn unknown(&self, py: Python<'_>) -> Vec<Endpoint> {
         self.terminals(py, |t| t.unknown)
@@ -715,9 +724,10 @@ impl NetlistBit {
     /// Puts an instance between the bit and its loads, or only those in
     /// `loads`. Its pins `input` and `output` have one bit and are open. Gives
     /// the new net, named after the instance and its output. A port cannot
-    /// move: when one is among the loads, everything else on the bit moves to the new
-    /// net instead. Raises `ValueError` without `loads` when the direction
-    /// of a pin on the bit is not known.
+    /// move, and neither can logic that uses a net of several bits: when one is
+    /// among the loads, everything else on the bit moves to the new net
+    /// instead. Raises `ValueError` without `loads` when the direction of a pin
+    /// on the bit is not known.
     #[pyo3(signature = (buffer, input, output, *, loads = None))]
     fn insert_buffer(
         &self,
@@ -786,10 +796,11 @@ impl NetlistBit {
     }
 }
 
-/// Something that a bit of a net is connected to. `kind` is `pin`, `port` or
-/// `assign`. `name` is that of the pin or port, `instance` the instance of the
-/// pin. `bit` counts in the pin, port or side of the assignment, and
-/// `assign` is its index in `NetlistModule.assigns`.
+/// Something that a bit of a net is connected to. `kind` is `pin`, `port`,
+/// `assign` or `logic`. `name` is that of the pin or port, `instance` the
+/// instance of the pin. `bit` counts in the pin, port or side of the
+/// assignment, and for logic in the net. `assign` is the index in
+/// `NetlistModule.assigns`, `logic` that in `NetlistModule.logic`.
 #[pyclass(name = "NetlistTerminal", module = "verilox", frozen, eq, hash)]
 pub struct Endpoint {
     netlist: Py<Netlist>,
@@ -804,6 +815,7 @@ impl Endpoint {
         match self.terminal {
             Terminal::Pin { .. } => "pin",
             Terminal::Port { .. } => "port",
+            Terminal::Logic { .. } => "logic",
             _ => "assign",
         }
     }
@@ -835,7 +847,8 @@ impl Endpoint {
             Terminal::Pin { bit, .. }
             | Terminal::Port { bit, .. }
             | Terminal::AssignTarget { bit, .. }
-            | Terminal::AssignValue { bit, .. } => bit,
+            | Terminal::AssignValue { bit, .. }
+            | Terminal::Logic { bit, .. } => bit,
             _ => 0,
         }
     }
@@ -846,6 +859,14 @@ impl Endpoint {
             Terminal::AssignTarget { index, .. } | Terminal::AssignValue { index, .. } => {
                 Some(index)
             }
+            _ => None,
+        }
+    }
+
+    #[getter]
+    fn logic(&self) -> Option<usize> {
+        match self.terminal {
+            Terminal::Logic { index, .. } => Some(index),
             _ => None,
         }
     }
@@ -920,6 +941,14 @@ impl NetlistInstance {
     fn set_name(&self, name: &str) -> PyResult<()> {
         let done = self.get().rename_instance(self.module, self.id, name);
         done.map_err(refused)
+    }
+
+    /// The range of an array of cells that the design does not define, else
+    /// `None`. The pins of an array have the bits of all elements, or those
+    /// that the elements share.
+    #[getter]
+    fn range(&self) -> Option<(i64, i64)> {
+        self.get()[self.module][self.id].range()
     }
 
     /// Name of the module, gate or undefined cell that it is an instance of.

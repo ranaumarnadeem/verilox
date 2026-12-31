@@ -663,7 +663,7 @@ pub mod internal {
     use crate::{Design, Instance, InstanceId, Options, Port};
 
     pub use crate::cover::{covers_all, declared_full};
-    pub use crate::elab::MAX_INSTANCES;
+    pub use crate::elab::{item_names, MAX_INSTANCES};
     pub use crate::equal::{interfaces_behind, same_contents};
     pub use crate::lower::{pull, supply};
     pub use crate::nesting::{is_deep, Tree};
@@ -761,6 +761,12 @@ pub mod internal {
     /// Whether a structure or union type is `packed`.
     pub fn is_packed(ty: &crate::Ty) -> bool {
         ty.is_packed
+    }
+
+    /// Whether a type has a queue, dynamic or associative dimension, which
+    /// `unpacked` leaves out.
+    pub fn is_resizable(ty: &crate::Ty) -> bool {
+        ty.resizable
     }
 
     /// Position of an instance in [`Design::instances`].

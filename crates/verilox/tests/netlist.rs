@@ -75,7 +75,7 @@ endmodule
 }
 
 #[test]
-fn a_module_with_a_process_is_text_that_others_instantiate() {
+fn a_module_with_a_process_has_nets_and_logic() {
     let netlist = read(
         "module top(input clk, input d, output q);
   ff #(1) u (.clk, .d, .q);
@@ -87,10 +87,11 @@ endmodule
     )
     .unwrap();
     let ff = netlist.module("ff").unwrap();
-    assert!(netlist[ff].is_text());
-    assert_eq!(netlist[ff].nets().count(), 0);
+    assert!(!netlist[ff].is_text());
+    assert_eq!(netlist[ff].nets().count(), 3);
+    assert_eq!(netlist[ff].logic().len(), 1);
     let q = netlist[ff].port("q").unwrap();
-    assert_eq!((q.width, q.net), (1, None));
+    assert_eq!((q.width, q.net), (1, netlist[ff].net("q")));
     let top = &netlist[netlist.tops()[0]];
     assert!(!top.is_text());
     assert_eq!(top[top.instance("u").unwrap()].cell, Cell::Module(ff));
@@ -173,7 +174,7 @@ endmodule
 }
 
 #[test]
-fn a_parameter_read_by_path_keeps_its_module_as_text() {
+fn a_parameter_read_by_path_stays_in_its_module() {
     let netlist = read(
         "module top(output [3:0] y);
   sub #(5) u ();
@@ -184,7 +185,9 @@ endmodule
 ",
     )
     .unwrap();
-    assert!(netlist[netlist.module("sub").unwrap()].is_text());
+    assert!(netlist
+        .verilog()
+        .contains("localparam logic signed [31:0] W = 5;"));
 }
 
 #[test]

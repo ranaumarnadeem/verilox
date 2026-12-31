@@ -20,6 +20,9 @@ pub(crate) trait Rename {
     fn open(&self, arg: &SyntaxNode) -> Option<&'static str>;
     /// The connections of a `.*` whose signal is not named like the port.
     fn wildcard(&self, arg: &SyntaxNode) -> Vec<(String, String)>;
+    /// Whether these are all its connections, with an empty text for an open
+    /// one.
+    fn lists_all(&self) -> bool;
 }
 
 /// One output token with what the layout needs to know about it.
@@ -250,11 +253,16 @@ impl<'r> Printer<'r> {
                 }
             }
             SyntaxKind::WildcardArg => {
-                for (port, value) in r.wildcard(n) {
+                let listed = r.wildcard(n);
+                let whole = r.lists_all() && !listed.is_empty();
+                let last = listed.len();
+                for (k, (port, value)) in (1..).zip(listed) {
                     self.named_arg(port, value);
-                    self.push(",", SyntaxKind::Comma, SyntaxKind::ArgList);
+                    if !whole || k < last {
+                        self.push(",", SyntaxKind::Comma, SyntaxKind::ArgList);
+                    }
                 }
-                return false;
+                return whole;
             }
             _ => return false,
         }
@@ -508,11 +516,15 @@ fn operator_char(c: char) -> bool {
 /// Lays tokens out: single spaces, a line per statement or declaration,
 /// two-space indentation inside blocks.
 pub(crate) fn layout(toks: &[Tok]) -> String {
+    layout_at(toks, 0)
+}
+
+/// [`layout`] for text inside `indent` blocks.
+pub(crate) fn layout_at(toks: &[Tok], mut indent: usize) -> String {
     use SyntaxKind::*;
     let mut out = String::new();
     // Deeper lines would make the text of a long chain quadratic.
     const MAX_INDENT: usize = 64;
-    let mut indent: usize = 0;
     let mut at_start = true;
     let mut parens: i32 = 0;
     let mut braces: i32 = 0;

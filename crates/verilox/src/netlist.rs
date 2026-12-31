@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The modules of a design as nets and instances, and their Verilog.
 //!
-//! A module that only connects instances and nets is held as a structure.
-//! One that computes something is held as text: it has its ports, and can be
-//! instantiated. Structures can be edited.
+//! A module has its nets, instances and assignments between nets. What else it
+//! does, such as an `always` block, is text that names the nets. The few
+//! modules that cannot be split so, such as one with interface ports, are held
+//! as text: they have their ports, and can be instantiated.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -20,7 +21,10 @@ mod buffer;
 mod build;
 mod edit;
 mod flatten;
+mod logic;
 mod write;
+
+use logic::{Declared, Logic, Role};
 
 pub use edit::EditError;
 
@@ -159,12 +163,14 @@ pub struct Net {
     pub name: Arc<str>,
     /// Number of bits.
     pub width: u32,
-    /// Declared range, `None` for a single bit declared without one.
+    /// Declared range, `None` for a single bit declared without one. A net with
+    /// several dimensions or another type has the range of all its bits.
     pub range: Option<(i64, i64)>,
     /// Whether the net is signed.
     pub signed: bool,
     /// Attributes of the declaration.
     pub attributes: Vec<Attribute>,
+    declared: Option<Box<Declared>>,
 }
 
 /// A port of a module.
@@ -277,6 +283,7 @@ pub struct Instance {
     pub parameters: Vec<Parameter>,
     /// Attributes of the instantiation.
     pub attributes: Vec<Attribute>,
+    range: Option<Box<(i64, i64)>>,
     pins: Vec<PinEnd>,
     /// Those of all pins, the lowest bit of a pin first.
     bits: Vec<NetBit>,
@@ -306,6 +313,12 @@ pub struct Pin<'a> {
 }
 
 impl Instance {
+    /// The range of an array of cells that the design does not define. Its pins
+    /// have the bits of all elements, or those that the elements share.
+    pub fn range(&self) -> Option<(i64, i64)> {
+        self.range.as_deref().copied()
+    }
+
     /// The pins, in the order of the ports of a module.
     pub fn pins(&self) -> impl ExactSizeIterator<Item = Pin<'_>> {
         (0..self.pins.len()).map(|k| self.pin_at(k))
@@ -390,6 +403,15 @@ pub enum Terminal {
         /// Bit of the value, counted from its lowest one.
         bit: u32,
     },
+    /// Logic that uses the bit.
+    Logic {
+        /// Index in [`Module::logic`].
+        index: usize,
+        /// The net.
+        net: NetId,
+        /// Bit of the net, counted from its lowest one.
+        bit: u32,
+    },
 }
 
 /// What a bit of a net is connected to. An `inout` port or pin is a driver and
@@ -401,7 +423,8 @@ pub struct Terminals {
     pub drivers: Vec<Terminal>,
     /// What reads the bit.
     pub loads: Vec<Terminal>,
-    /// Pins whose direction is not known, see [`Netlist::set_direction`].
+    /// Pins whose direction is not known, see [`Netlist::set_direction`], and
+    /// logic that can do both, such as a `tran`.
     pub unknown: Vec<Terminal>,
 }
 
@@ -441,10 +464,11 @@ pub struct Module {
     others: Vec<u32>,
     net_names: HashMap<Arc<str>, NetId>,
     instance_names: HashMap<Arc<str>, InstanceId>,
+    logic: Logic,
     text: Option<Text>,
 }
 
-/// A module that is not a structure.
+/// A module that is held as text.
 #[derive(Clone, Debug)]
 struct Text {
     verilog: String,
@@ -472,8 +496,13 @@ impl Index<InstanceId> for Module {
 impl Module {
     /// What the module instantiates.
     fn cells(&self) -> impl Iterator<Item = &Cell> {
+        let cells = self.instances.iter().map(|(_, i)| &i.cell);
+        cells.chain(self.cells_in_text())
+    }
+
+    fn cells_in_text(&self) -> impl Iterator<Item = &Cell> {
         let text = self.text.iter().flat_map(|t| &t.cells);
-        text.chain(self.instances.iter().map(|(_, i)| &i.cell))
+        text.chain(self.logic.items.iter().flat_map(|p| &p.cells))
     }
 
     /// The module of each instance of one.
@@ -484,10 +513,23 @@ impl Module {
         })
     }
 
-    /// Whether the module is held as text, because it does more than connect
-    /// instances and nets. It has no nets, instances and assignments here.
+    /// Whether the module is held as text as a whole, because it has interface
+    /// ports, for example. It has no nets, instances and assignments here.
     pub fn is_text(&self) -> bool {
         self.text.is_some()
+    }
+
+    /// What the module does besides connecting nets and instances: assignments
+    /// that compute something, `always` blocks and other items, each as
+    /// Verilog. An instance is among them when what it is connected to cannot
+    /// be told by bits of nets, as for an interface.
+    pub fn logic(&self) -> impl ExactSizeIterator<Item = String> + '_ {
+        self.logic.items.iter().map(|p| {
+            let text = self.text_of(&p.parts);
+            let lines = text.trim_end().split('\n');
+            let lines: Vec<&str> = lines.map(|l| l.strip_prefix("  ").unwrap_or(l)).collect();
+            lines.join("\n")
+        })
     }
 
     /// The ports in declaration order.
@@ -570,9 +612,37 @@ impl Module {
                 None => found.unknown.push(terminal),
             }
         }
-        if self.others.get(net.index()).is_none_or(|&count| count == 0) {
-            return found;
+        if self.others.get(net.index()).is_some_and(|&count| count > 0) {
+            self.add_others(net, bit, &mut found);
         }
+        for &item in self.logic.on(net) {
+            let index = item as usize;
+            let uses = self
+                .logic
+                .items
+                .get(index)
+                .into_iter()
+                .flat_map(|p| &p.uses);
+            let uses = uses.filter(|a| a.net == net && (a.low..a.end).contains(&bit));
+            let (mut drives, mut reads, mut unknown) = (false, false, false);
+            for a in uses {
+                match a.role {
+                    Role::Drives => drives = true,
+                    Role::Reads => reads = true,
+                    Role::Unknown => unknown = true,
+                }
+            }
+            let terminal = Terminal::Logic { index, net, bit };
+            match unknown {
+                true => found.unknown.push(terminal),
+                false => found.add(terminal, drives, reads),
+            }
+        }
+        found
+    }
+
+    /// The ports and assignments on a bit.
+    fn add_others(&self, net: NetId, bit: u32, found: &mut Terminals) {
         let ports = self.ports.iter().filter(|p| p.net == Some(net));
         for p in ports.filter(|p| bit < p.width) {
             let name = p.name.clone();
@@ -588,7 +658,6 @@ impl Module {
                 found.add(Terminal::AssignValue { index, bit }, false, true);
             }
         }
-        found
     }
 }
 

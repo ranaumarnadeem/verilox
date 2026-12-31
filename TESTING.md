@@ -56,9 +56,10 @@ VERILOX_SEED=7000 VERILOX_CASES=5000 VERILOX_YOSYS=yosys \
 `tests/hierarchy.rs` writes random designs of several modules: parameters,
 generate blocks, instance arrays, pads, memories, headers in each style and
 names that lead into other modules. Icarus Verilog simulates the source, the
-elaborated Verilog and the RTLIL, and the known bits of the source must be the
-same in all three. It also maps a fifth as many designs to gates, and
-simulates these against the same netlist flattened and made unique.
+elaborated Verilog, the RTLIL and the netlist: as it is, flattened, and made
+unique with a buffer on each net. The known bits of the source must be the same
+in all of them. It also maps a fifth as many designs to gates, and simulates
+these against the same netlist flattened and made unique.
 
 ```sh
 VERILOX_SEED=7000 VERILOX_CASES=400 VERILOX_IVERILOG=iverilog VERILOX_YOSYS=yosys \
@@ -1148,5 +1149,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-28048 | `codegen/emit_netlist_connections` | VLX-NETLIST, 23.3.3, 5.6.1 | 3 | connections of a netlist: wider and narrower than the port, signed, ascending, constant and open; W-PORT-WIDTH |
 | CG-28049 | `codegen/emit_escaped_keywords` | VLX-EMIT, 5.6.1, 5.6.2 | 3 | names that are keywords stay escaped in elaborated output |
 | CG-28050 | `codegen/emit_netlist_gates` | VLX-NETLIST, 28.3, 27.4 | 3 | every built-in gate, with and without a name, several inputs or outputs |
+| CG-28051 | `codegen/emit_escaped_array_paths` | VLX-EMIT, 5.6.1, 23.6, 23.3.3.5 | 3 | elaborated output keeps the blank after the escaped name of an instance array in a path to an element |
+| CG-28052 | `codegen/emit_netlist_logic` | VLX-NETLIST, 23.3.3, 9.2.2.4, 6.19 | 3 | a module with cells and with logic that uses their nets: a memory, an enum, a function, an input that is an expression |
+| CG-28053 | `codegen/emit_netlist_cell_array` | VLX-NETLIST, 23.3.3.5 | 3 | arrays of cells that are not defined, connected to more than one bit and to one that all elements share |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

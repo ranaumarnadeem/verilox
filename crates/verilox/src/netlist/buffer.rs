@@ -6,7 +6,10 @@ use std::collections::HashSet;
 use verilox_elab::Direction;
 
 use super::edit::check_name;
-use super::{Cell, EditError, InstanceId, Module, ModuleId, NetBit, NetId, Netlist, Terminal, Use};
+use super::logic::{Part, Role};
+use super::{
+    Cell, EditError, InstanceId, Module, ModuleId, NetBit, NetId, Netlist, Terminal, Terminals, Use,
+};
 
 impl Module {
     /// What a terminal is connected to.
@@ -28,6 +31,10 @@ impl Module {
                 let assign = self.assigns.get(*index)?;
                 assign.value.get(*bit as usize).copied()
             }
+            Terminal::Logic { net, bit, .. } => {
+                let known = self.terminals(*net, *bit).all().any(|t| t == terminal);
+                known.then_some(NetBit::Net(*net, *bit))
+            }
         }
     }
 
@@ -43,6 +50,27 @@ impl Module {
             }
             Terminal::AssignTarget { .. } => true,
             Terminal::AssignValue { .. } => false,
+            Terminal::Logic { index, net, bit } => {
+                let piece = self.logic.items.get(*index).into_iter();
+                let mut uses = piece.flat_map(|p| &p.uses);
+                uses.any(|a| {
+                    let here = a.net == *net && (a.low..a.end).contains(bit);
+                    here && a.role != Role::Reads
+                })
+            }
+        }
+    }
+
+    /// Makes `new` the variable that `old` was, as the logic that wrote to
+    /// `old` writes to `new` now.
+    fn move_variable(&mut self, old: NetId, new: NetId) {
+        let from = self.nets.get_mut(old.index());
+        let declared = from
+            .filter(|n| n.is_variable())
+            .and_then(|n| n.declared.take());
+        let to = self.nets.get_mut(new.index());
+        if let Some((net, declared)) = to.zip(declared) {
+            net.declared = Some(declared);
         }
     }
 
@@ -58,6 +86,7 @@ impl Module {
             Terminal::AssignTarget { index, .. } | Terminal::AssignValue { index, .. } => {
                 format!("assign {index}")
             }
+            Terminal::Logic { index, .. } => format!("logic {index}"),
         }
     }
 
@@ -103,6 +132,19 @@ impl Module {
                     let assign = self.assigns.get_mut(*index);
                     assign.and_then(|a| a.value.get_mut(*bit as usize))
                 }
+                Terminal::Logic { index, .. } => {
+                    let NetBit::Net(new, bit) = to else { continue };
+                    let name = match self[new].width {
+                        1 => Part::Net(new),
+                        _ => Part::Bit(new, bit),
+                    };
+                    let writes = self.can_drive(t) && self[from.0].is_variable();
+                    self.logic.move_item(*index as u32, from.0, &name);
+                    if writes {
+                        self.move_variable(from.0, new);
+                    }
+                    continue;
+                }
             };
             if let Some(b) = bit.filter(|b| **b == old) {
                 *b = to;
@@ -126,11 +168,42 @@ fn is_of(terminal: &Terminal, id: InstanceId) -> bool {
     matches!(terminal, Terminal::Pin { instance, .. } if *instance == id)
 }
 
-fn is_port(terminal: &Terminal) -> bool {
-    matches!(terminal, Terminal::Port { .. })
+impl Terminals {
+    fn all(&self) -> impl Iterator<Item = &Terminal> {
+        self.drivers.iter().chain(&self.loads).chain(&self.unknown)
+    }
 }
 
 impl Netlist {
+    /// Whether a terminal can be connected to another net: to `new`, or to one
+    /// of its own. A port cannot, and logic only when it names a net of one
+    /// bit and nothing else has to know.
+    fn can_move(&self, module: ModuleId, terminal: &Terminal, new: Option<NetId>) -> bool {
+        let m = &self[module];
+        let (index, net) = match terminal {
+            Terminal::Port { .. } => return false,
+            Terminal::Pin { instance, pin, .. } => {
+                let port = match m[*instance].cell {
+                    Cell::Module(cell) => self[cell].port(pin),
+                    _ => None,
+                };
+                return port.is_none_or(|p| p.is_vector);
+            }
+            Terminal::AssignTarget { .. } | Terminal::AssignValue { .. } => return true,
+            Terminal::Logic { index, net, .. } => (index, *net),
+        };
+        let is_named = m.logic.items.get(*index).is_some_and(|p| p.names(net));
+        let fits = new.is_none_or(|new| {
+            let is_wire = m[new].is_plain() && m[new].width == 1;
+            let takes = is_wire || !m[net].is_variable() || !m.can_drive(terminal);
+            let piece = m.logic.items.get(*index);
+            takes && !piece.is_some_and(|p| p.hides(&m[new].name))
+        });
+        // `y[0]` of a net with a range cannot get another name.
+        let is_scalar = m[net].range.is_none();
+        is_scalar && is_named && !m.logic.named.contains(&net) && fits
+    }
+
     /// What a pin of one bit is connected to, when it can have `direction`.
     fn buffer_pin(
         &self,
@@ -167,7 +240,10 @@ impl Netlist {
         input: &str,
         output: &str,
     ) -> Result<(NetBit, NetBit), EditError> {
-        self.instance_name(module, buffer)?;
+        let name = self.instance_name(module, buffer)?;
+        if self.structure(module)?[buffer].range.is_some() {
+            return Err(EditError::Array(name.to_string()));
+        }
         let from = self.buffer_pin(module, buffer, input, Direction::In)?;
         let to = self.buffer_pin(module, buffer, output, Direction::Out)?;
         match input == output {
@@ -179,8 +255,9 @@ impl Netlist {
     /// Puts an instance between a bit of a net and some of its loads, which
     /// [`Module::terminals`] lists. The pins `input` and `output` have one bit
     /// and are open. The loads move to a new net, named after the instance and
-    /// its output. A port cannot move: when one is among the loads, everything
-    /// else on the bit moves instead.
+    /// its output. A port cannot move, and neither can logic that uses a net of
+    /// several bits: when one is among the loads, everything else on the bit
+    /// moves instead.
     pub fn insert_buffer(
         &mut self,
         module: ModuleId,
@@ -209,13 +286,17 @@ impl Netlist {
         let NetBit::Net(net, bit) = place else {
             return Err(EditError::OtherNet(m.describe(first)));
         };
-        let has_port = loads.iter().any(is_port);
-        let moved = match has_port {
+        let stays = |t: &Terminal| !self.can_move(module, t, None);
+        let has_fixed = loads.iter().any(stays);
+        let moved = match has_fixed {
             true => {
                 self.check_unnamed(&m[net].name)?;
                 let stay: HashSet<&Terminal> = loads.iter().collect();
                 let mut all = m.others_on(net, bit, buffer);
                 all.retain(|t| !stay.contains(t));
+                if let Some(t) = all.iter().find(|t| stays(t)) {
+                    return Err(EditError::Logic(m.describe(t)));
+                }
                 all
             }
             false => loads.to_vec(),
@@ -225,7 +306,7 @@ impl Netlist {
         let new_bit = NetBit::Net(new, 0);
         let m = self.structure_mut(module)?;
         m.move_terminals(&moved, (net, bit), new_bit);
-        let (from, to) = match has_port {
+        let (from, to) = match has_fixed {
             true => (new_bit, place),
             false => (place, new_bit),
         };
@@ -266,17 +347,24 @@ impl Netlist {
         if let Some(driver) = loads.iter().find(|t| m.can_drive(t)) {
             return Err(EditError::Driver(m.describe(driver)));
         }
-        let stays = |net: NetId, on: &[Terminal]| {
-            on.iter().any(is_port) || self.check_unnamed(&m[net].name).is_err()
+        let stays = |net: NetId, on: &[Terminal], new: NetBit| {
+            let new = match new {
+                NetBit::Net(net, _) => Some(net),
+                _ => None,
+            };
+            let is_logic = |t: &Terminal| matches!(t, Terminal::Logic { .. });
+            let fixed =
+                |t: &Terminal| !self.can_move(module, t, new) || new.is_none() && is_logic(t);
+            on.iter().any(fixed) || self.check_unnamed(&m[net].name).is_err()
         };
         if from == to || from == NetBit::Open {
             return self.remove_instance(module, buffer);
         }
         let moves = match from {
-            _ if !stays(net, &loads) => Some((loads, (net, bit), from)),
+            _ if !stays(net, &loads, from) => Some((loads, (net, bit), from)),
             NetBit::Net(source, source_bit) => {
                 let on = m.others_on(source, source_bit, buffer);
-                (!stays(source, &on)).then_some((on, (source, source_bit), to))
+                (!stays(source, &on, to)).then_some((on, (source, source_bit), to))
             }
             _ => None,
         };

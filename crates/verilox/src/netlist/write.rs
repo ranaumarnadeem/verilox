@@ -6,6 +6,7 @@ use std::fmt::Write;
 use verilox_codegen::internal::closed_ident as name;
 use verilox_elab::Direction;
 
+use super::logic::Piece;
 use super::{Attribute, Cell, Instance, Module, Net, NetBit, NetId, Netlist};
 
 pub(super) fn verilog(netlist: &Netlist) -> String {
@@ -42,11 +43,56 @@ fn padded(n: &str) -> String {
     text
 }
 
-/// Sign, range and name of a declaration.
-fn declared(net: &Net) -> String {
+/// Type and name of a declaration, with the value of a variable. For a port the
+/// direction is in front.
+fn declared(m: &Module, net: &Net, port: Option<Direction>) -> String {
     let sign = if net.signed { "signed " } else { "" };
     let range = net.range.map(|(l, r)| format!("[{l}:{r}] "));
-    format!("{sign}{}{}", range.unwrap_or_default(), name(&net.name))
+    let plain = format!("{sign}{}", range.unwrap_or_default());
+    let wire = if port.is_some() { "" } else { "wire " };
+    let Some(d) = &net.declared else {
+        return format!("{wire}{plain}{}", name(&net.name));
+    };
+    let wired = d.wired.map(|or| if or { "wor " } else { "wand " });
+    // An input is a net without the keyword, and LRM 6.7.1 takes it only with a
+    // type of four states.
+    let is_output = port.is_none_or(|d| d == Direction::Out);
+    let typed = d.ty.as_ref().map(|ty| match is_output && ty.is_four_state {
+        true => "wire ",
+        false => "",
+    });
+    let kind = match d.variable {
+        Some(_) => "",
+        None => wired.or(typed).unwrap_or(wire),
+    };
+    let (ty, after) = match &d.ty {
+        Some(ty) => (
+            format!("{} ", m.text_of(&ty.text).trim_end()),
+            ty.after.as_str(),
+        ),
+        None => {
+            let keyword = d.variable.map(|k| format!("{k} "));
+            (format!("{}{plain}", keyword.unwrap_or_default()), "")
+        }
+    };
+    let mut text = format!("{kind}{ty}{}", name(&net.name));
+    let mut push = |part: &str| {
+        if !part.is_empty() {
+            if !text.ends_with(' ') {
+                text.push(' ');
+            }
+            text.push_str(part);
+        }
+    };
+    push(after);
+    push(&m.text_of(&d.initial));
+    text
+}
+
+fn pieces(out: &mut String, m: &Module, list: &[Piece]) {
+    for piece in list {
+        out.push_str(&m.text_of(&piece.parts));
+    }
 }
 
 fn module(out: &mut String, netlist: &Netlist, m: &Module) {
@@ -59,27 +105,61 @@ fn module(out: &mut String, netlist: &Netlist, m: &Module) {
         out.push_str(if k > 0 { ",\n" } else { "\n" });
         let net = &m[net];
         attributes(out, &net.attributes, "  ");
-        let _ = write!(out, "  {} {}", port.direction.as_str(), declared(net));
+        let direction = port.direction;
+        let text = declared(m, net, Some(direction));
+        let _ = write!(out, "  {} {text}", direction.as_str());
     }
     out.push_str(if m.ports.is_empty() { ");\n" } else { "\n);\n" });
+    pieces(out, m, &m.logic.head);
     for (_, net) in m.nets.iter().filter(|(k, _)| !is_port[*k]) {
         attributes(out, &net.attributes, "  ");
-        let _ = writeln!(out, "  wire {};", declared(net));
+        let _ = writeln!(out, "  {};", declared(m, net, None));
     }
     let mut unused = Unused::new(m);
     let mut body = String::new();
     for a in &m.assigns {
         if !a.target.is_empty() {
-            let target = bits(m, &a.target);
-            let _ = writeln!(body, "  assign {target} = {};", bits(m, &a.value));
+            let (target, value) = match object(m, &a.target).zip(object(m, &a.value)) {
+                // An unpacked array is assigned as a whole.
+                Some((t, v)) if t.ty() == v.ty() || t.dims().1 > 0 => {
+                    (name(&t.name), name(&v.name))
+                }
+                _ => (driven(m, &a.target, bits(m, &a.target)), bits(m, &a.value)),
+            };
+            let _ = writeln!(body, "  assign {} = {value};", target.trim_end());
         }
     }
     for (_, i) in m.instances.iter() {
         instance(&mut body, netlist, m, i, &mut unused);
     }
     out.push_str(&unused.declarations);
+    pieces(out, m, &m.logic.declarations);
     out.push_str(&body);
+    pieces(out, m, &m.logic.items);
     out.push_str("endmodule\n");
+}
+
+/// The net that `bits` are all of, when it has a type of its own.
+fn object<'m>(m: &'m Module, bits: &[NetBit]) -> Option<&'m Net> {
+    let Some(NetBit::Net(net, _)) = bits.first() else {
+        return None;
+    };
+    let net = &m[*net];
+    let whole = bits.len() == net.width as usize && bits.chunk_by(follows).count() == 1;
+    net.ty().filter(|ty| whole && !ty.is_vector).map(|_| net)
+}
+
+/// The text of what is driven by bits. Only in a concatenation can those be
+/// assigned to an enum (LRM 6.19.3).
+fn driven(m: &Module, bits: &[NetBit], text: String) -> String {
+    let is_enum = |b: &NetBit| match b {
+        NetBit::Net(net, _) => m[*net].ty().is_some_and(|ty| ty.is_enum),
+        _ => false,
+    };
+    match bits.iter().any(is_enum) && !text.starts_with('{') {
+        true => format!("{{{text}}}"),
+        false => text,
+    }
 }
 
 /// Wires for the open bits between connected ones.
@@ -128,16 +208,28 @@ fn instance(out: &mut String, netlist: &Netlist, m: &Module, i: &Instance, unuse
         let list: Vec<String> = i.parameters.iter().map(one).collect();
         let _ = write!(out, "#({}) ", list.join(", "));
     }
-    let _ = write!(out, "{}(", name(&i.name));
+    let _ = write!(out, "{}", name(&i.name));
+    if let Some((left, right)) = i.range() {
+        let gap = if out.ends_with(' ') { "" } else { " " };
+        let _ = write!(out, "{gap}[{left}:{right}] ");
+    }
+    out.push('(');
     let unknown = matches!(i.cell, Cell::Undefined(_));
     let by_position = gate || unknown && (0..).zip(i.pins()).all(|(k, p)| p.name.parse() == Ok(k));
     for (k, pin) in i.pins().enumerate() {
-        let value = match pin.direction {
-            Some(Direction::In) if gate => bits(m, pin.bits),
-            Some(Direction::In) | None => input(m, pin.bits),
+        let port = match i.cell {
+            Cell::Module(cell) => netlist[cell].port(pin.name),
+            _ => None,
+        };
+        // A port with a type of its own takes a net of the type.
+        let net = object(m, pin.bits).filter(|_| port.is_some_and(|p| !p.is_vector));
+        let value = match (net, pin.direction) {
+            (Some(net), _) => name(&net.name),
+            (None, Some(Direction::In)) if gate => bits(m, pin.bits),
+            (None, Some(Direction::In) | None) => input(m, pin.bits),
             // A gate has no open terminals (LRM 28.3).
             _ if gate && pin.bits.iter().all(is_open) => unused.wire(1),
-            _ => output(m, pin.bits, unused),
+            _ => driven(m, pin.bits, output(m, pin.bits, unused)),
         };
         if by_position {
             let _ = write!(out, "{}{value}", if k > 0 { ", " } else { "" });
@@ -176,7 +268,7 @@ fn output(m: &Module, list: &[NetBit], unused: &mut Unused) -> String {
 }
 
 /// The bits as an expression, the open ones as z.
-fn bits(m: &Module, list: &[NetBit]) -> String {
+pub(super) fn bits(m: &Module, list: &[NetBit]) -> String {
     let mut parts = Vec::new();
     runs(m, list, &mut parts);
     joined(parts)
@@ -205,30 +297,67 @@ fn follows(a: &NetBit, b: &NetBit) -> bool {
 
 fn runs(m: &Module, list: &[NetBit], parts: &mut Vec<String>) {
     for run in list.chunk_by(follows) {
-        let text = match run {
-            [NetBit::Net(net, low), ..] => select(&m[*net], *low, run.len() as u32),
-            _ => {
-                let digit = |b: &NetBit| match b {
-                    NetBit::Const(bit) => bit.to_char(),
-                    _ => 'z',
-                };
-                let digits: String = run.iter().rev().map(digit).collect();
-                format!("{}'b{digits}", run.len())
-            }
+        if let [NetBit::Net(net, low), ..] = run {
+            m[*net].select(*low, run.len() as u32, parts);
+            continue;
+        }
+        let digit = |b: &NetBit| match b {
+            NetBit::Const(bit) => bit.to_char(),
+            _ => 'z',
         };
-        parts.push(text);
+        let digits: String = run.iter().rev().map(digit).collect();
+        parts.push(format!("{}'b{digits}", run.len()));
     }
 }
 
-fn select(net: &Net, low: u32, width: u32) -> String {
-    let name = name(&net.name);
-    let Some(range) = net.range.filter(|_| width < net.width) else {
-        return name;
+impl Net {
+    /// The dimensions down to a bit and how many of them are unpacked.
+    fn dims(&self) -> (&[(i64, i64)], usize) {
+        match self.ty() {
+            Some(ty) => (&ty.dims, ty.unpacked),
+            None => (self.range.as_slice(), 0),
+        }
+    }
+
+    /// The text of `width` bits from `low` on, the lowest part first.
+    fn select(&self, low: u32, width: u32, parts: &mut Vec<String>) {
+        let name = name(&self.name);
+        let (dims, unpacked) = self.dims();
+        if width >= self.width && unpacked == 0 {
+            return parts.push(name);
+        }
+        select(name, dims, unpacked, (low, low + width), parts);
+    }
+}
+
+/// The bits `low..end` of what `prefix` names, which has the dimensions
+/// `dims`, the first `unpacked` ones unpacked.
+fn select(
+    prefix: String,
+    dims: &[(i64, i64)],
+    unpacked: usize,
+    (low, end): (u32, u32),
+    parts: &mut Vec<String>,
+) {
+    let Some((&range, inner)) = dims.split_first() else {
+        return parts.push(prefix);
     };
-    let right = index(range, low);
-    match width {
-        1 => format!("{name}[{right}]"),
-        _ => format!("{name}[{}:{right}]", index(range, low + width - 1)),
+    let size = |(l, r): &(i64, i64)| u32::try_from(l.abs_diff(*r) + 1).unwrap_or(u32::MAX);
+    let element = inner.iter().map(size).fold(1, u32::saturating_mul).max(1);
+    let whole = low.is_multiple_of(element) && end.is_multiple_of(element);
+    let (first, last) = (low / element, (end - 1) / element);
+    if whole && first < last && unpacked == 0 {
+        let (left, right) = (index(range, last), index(range, first));
+        return parts.push(format!("{prefix}[{left}:{right}]"));
+    }
+    for k in first..=last {
+        let prefix = format!("{prefix}[{}]", index(range, k));
+        let start = k * element;
+        let bits = (low.max(start) - start, end.min(start + element) - start);
+        match bits == (0, element) {
+            true => parts.push(prefix),
+            false => select(prefix, inner, unpacked.saturating_sub(1), bits, parts),
+        }
     }
 }
 
@@ -257,9 +386,15 @@ impl Module {
     #[doc(hidden)]
     pub fn bit_name(&self, net: NetId, bit: u32) -> String {
         let net = &self[net];
-        match net.range {
-            Some(range) => format!("{}[{}]", net.name, index(range, bit)),
-            None => net.name.to_string(),
-        }
+        let (dims, unpacked) = net.dims();
+        let mut parts = Vec::new();
+        select(
+            net.name.to_string(),
+            dims,
+            unpacked,
+            (bit, bit + 1),
+            &mut parts,
+        );
+        parts.pop().unwrap_or_default()
     }
 }

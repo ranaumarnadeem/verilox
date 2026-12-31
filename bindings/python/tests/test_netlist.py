@@ -35,13 +35,55 @@ def names(items):
     return sorted(str(i) for i in items)
 
 
+class Logic(unittest.TestCase):
+    TEXT = """\
+module top (input clk, input [1:0] d, output reg q, output [1:0] y);
+  wire n;
+  INV u (.A(d[0]), .Y(n));
+  BUF b[1:0] (.A(d), .Y(y));
+  always @(posedge clk) q <= n & d[1];
+endmodule
+"""
+
+    def test_terminals_and_edits_reach_logic(self):
+        top = netlist(self.TEXT).module("top")
+        (load,) = top.net("n").loads
+        self.assertEqual((load.kind, load.logic, load.assign, load.bit), ("logic", 0, None, 0))
+        self.assertEqual(str(load), "logic 0")
+        self.assertIsNone(load.instance)
+        top.net("n").name = "x"
+        self.assertEqual(top.logic, ["always @(posedge clk) q <= x & d[1];"])
+        with self.assertRaisesRegex(ValueError, "still connected"):
+            top.net("x").remove()
+
+    def test_an_array_of_cells_has_a_range(self):
+        top = netlist(self.TEXT).module("top")
+        array = top.instance("b")
+        self.assertEqual(array.range, (1, 0))
+        self.assertIsNone(top.instance("u").range)
+        self.assertEqual(names(array.pin("A").bits), ["d[0]", "d[1]"])
+        with self.assertRaisesRegex(ValueError, "array of instances"):
+            array.cell = "buf"
+
+    def test_a_module_with_a_default_port_is_text(self):
+        text = "module top (input logic a = 1'b1, output y); assign y = a; endmodule"
+        top = netlist(text).module("top")
+        self.assertTrue(top.is_text)
+        self.assertIsNone(top.ports[0].net)
+        self.assertEqual((top.nets, top.logic), ([], []))
+        with self.assertRaisesRegex(ValueError, "held as text"):
+            top.add_net("x")
+
+
 class Reading(unittest.TestCase):
     def test_modules_nets_and_instances(self):
         n = netlist()
         self.assertEqual(sorted(m.name for m in n.modules), ["half", "logic_inside", "top"])
         self.assertEqual({m.name for m in n.tops}, {"top", "logic_inside"})
-        self.assertTrue(n.module("logic_inside").is_text)
-        self.assertIsNone(n.module("logic_inside").ports[0].net)
+        inside = n.module("logic_inside")
+        self.assertFalse(inside.is_text)
+        self.assertEqual(inside.logic, ["assign y = ~a;"])
+        self.assertEqual(n.module("top").logic, [])
         self.assertEqual(n.diagnostics, [])
         top = n.module("top")
         self.assertEqual(
@@ -240,7 +282,6 @@ class Editing(unittest.TestCase):
             (ValueError, "only a net can be driven", lambda: g.connect("0", 1)),
             (ValueError, "no port 'C'", lambda: setattr(r1, "cell", "nand")),
             (ValueError, "contain itself", lambda: half.add_instance("top", "x")),
-            (ValueError, "held as text", lambda: n.module("logic_inside").add_net("x")),
             (ValueError, "not a value", lambda: r0.set_parameter("P", "1)")),
             (ValueError, "another netlist", lambda: u0.connect("a", other.net("clk"))),
             (ValueError, "another netlist", lambda: n.keep_only([other])),

@@ -95,8 +95,8 @@ what each answers.
 In Python see [Change a gate-level netlist](recipes/edit-netlist.md).
 
 `Compiled::netlist` gives the design as a `Netlist`: its modules, each held
-once for all its instances, with their nets, instances and assignments between
-nets.
+once for all its instances, with their nets, instances, assignments between
+nets, and what else they do as logic.
 
 ```rust,ignore
 let netlist = compiled.netlist()?;
@@ -115,12 +115,18 @@ constant or nothing.
 A built-in gate such as `nand` is an instance with the pins `0`, `1` and so on.
 One without a name gets one, such as `gate_1`.
 
-A module that computes something is held as text: one with an operator, a
-process, a function, or a net or port that is not a plain vector. Text also
-keeps a drive strength or a delay. `Module::is_text` tells, and such a
-module has its ports only. When a module names something by a path into another
-instance, modules with parameters stay text as well, since the path can be to a
-parameter.
+`Module::logic` gives what a module does besides connecting instances and nets,
+each item as Verilog: an assignment with an operator, a process, a gate with a
+delay. The text follows its nets: it has the new name of a renamed net, and
+moves with the module when that is flattened. An input that is connected to an
+expression, as in `.A(~n)`, gets a net such as `u1_A` and an assignment in the
+logic. An instance with an interface is logic too.
+
+An array of a cell that the design does not define is one instance with a
+`range()`, since the width of its ports is not known.
+
+A module with interface ports or default values of ports is held as text as a
+whole: `Module::is_text` tells, and it has its ports only.
 
 Generate blocks are gone, their nets and instances are named by the path, as in
 `\g[0].u `, and a module with several sets of parameters is one module for each.
@@ -139,10 +145,10 @@ netlist.insert_buffer(top, &loads, buffer, "A", "Y")?;
 netlist.set_cell(top, buffer, "BUF_X4")?;
 ```
 
-`Module::terminals` lists the drivers and the loads of a bit: ports, pins and
-assignments. The direction of a pin of an undefined cell is not known, so it is
-in the list `unknown` until `Netlist::set_direction` tells it, once for all
-instances of the cell:
+`Module::terminals` lists the drivers and the loads of a bit: ports, pins,
+assignments and logic. The direction of a pin of an undefined cell is not known,
+so it is in the list `unknown` until `Netlist::set_direction` tells it, once for
+all instances of the cell:
 
 ```rust,ignore
 netlist.set_direction("DFF", "D", Direction::In)?;
@@ -151,11 +157,13 @@ netlist.set_direction("DFF", "Q", Direction::Out)?;
 
 `insert_buffer` can take some of the loads only, and any cell that has an input
 and an output. `remove_buffer` takes one out again. It does not look at what the
-cell does.
+cell does. Logic can only change to another net where it uses a net of one bit.
 
 `flatten` puts what is in the instances of a module in their place, down to the
-cells and the modules held as text. A net `n` in the instance `u` becomes
-`\u.n `. `flatten_instance` does it for one instance.
+cells. A net `n` in the instance `u` becomes `\u.n `, and so do parameters,
+types and functions. An instance stays when its module is held as text, or when
+logic in it names something by a path, or an `inout` port that is not connected
+to one net. `flatten_instance` does it for one instance.
 
 `uniquify` gives every instance below a module a module of its own, with names
 such as `half_1`, and `make_unique` one instance, to edit it alone. `keep_only`
@@ -169,8 +177,8 @@ netlist.keep_only(&[top])?;
 An edit that does not fit is refused with an `EditError`, and the netlist stays
 as it was: a name that is in use, a pin of another width, a net that is removed
 while something is connected to it, a module that would contain itself. So is a
-new name for something that a module held as text refers to. IDs stay valid
-until the thing itself is removed.
+new name for something that a path in the logic of a module leads to. IDs stay
+valid until the thing itself is removed.
 
 ## Examples
 

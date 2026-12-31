@@ -9,7 +9,7 @@ use verilox_elab::internal::{
 };
 use verilox_elab::{
     Attribute, Base, Design, Direction, Instance, InstanceId, InstanceKind, Param, ParamValue,
-    SignalKind, Ty, Value,
+    Signal, SignalKind, Ty, Value,
 };
 use verilox_hir::internal as ast;
 use verilox_hir::{DefKind, Library};
@@ -17,8 +17,8 @@ use verilox_span::Span;
 use verilox_syntax::internal::SyntaxNodePtr;
 use verilox_syntax::{KeywordVersion, SyntaxKind, SyntaxNode};
 
-use crate::names::{candidates, labels, ItemNames, Known};
-use crate::printer::{layout, Printer, Tok};
+use crate::names::{candidates, labels, own_text, ItemNames, Known, MARKS};
+use crate::printer::{layout, layout_at, Printer, Tok};
 use crate::rtlil::same_modules;
 use crate::unsupported;
 
@@ -109,6 +109,7 @@ pub(crate) struct Types<'a> {
     /// Declared by generate blocks, relative to the instance.
     blocks: &'a HashSet<String>,
     scope: &'a str,
+    marked: bool,
 }
 
 impl<'a> Types<'a> {
@@ -122,6 +123,7 @@ impl<'a> Types<'a> {
             module,
             blocks,
             scope: "",
+            marked: false,
         }
     }
 
@@ -170,7 +172,7 @@ impl<'a> Types<'a> {
         candidates(self.scope, last)
             .find(|c| self.blocks.contains(c))
             .or_else(|| self.module.contains(last).then(|| last.to_string()))
-            .map(|n| ident(&n))
+            .map(|n| own_text(&n, self.marked))
     }
 }
 
@@ -421,6 +423,7 @@ fn words(text: &str) -> Vec<&str> {
             }
             // An escaped identifier may contain a quote.
             '\\' => escaped = true,
+            c if c == MARKS[0] => escaped = true,
             '"' if !escaped => quoted = !quoted,
             c if c.is_whitespace() && !quoted => {
                 out.push(&text[start..i]);
@@ -474,7 +477,7 @@ fn localparam(p: &mut Printer, name: &str, v: &Value, ty: &Ty, types: &Types) {
     let (t, u) = type_text(ty, types);
     let text = format!(
         "localparam {t} {} {u} = {} ;",
-        ident(name),
+        own_text(name, types.marked),
         typed_value(v, ty, types)
     );
     push_text(p, &text, SyntaxKind::ParamDecl);
@@ -546,7 +549,7 @@ fn param_decls(p: &mut Printer, params: Vec<&Param>, types: &Types) {
             ParamValue::Type(t) => {
                 let text = format!(
                     "localparam type {} = {} ;",
-                    ident(&param.name),
+                    own_text(&param.name, types.marked),
                     type_text(t, types).0
                 );
                 push_text(p, &text, SyntaxKind::ParamDecl);
@@ -684,10 +687,36 @@ fn overrides(p: &mut Printer, params: &[Param], types: &Types) {
 #[derive(Default)]
 struct Body {
     /// Assignments, procedural blocks and instances.
-    toks: Vec<Tok>,
+    items: Vec<BodyItem>,
     /// `= value` of the variables declared with one.
     initial: HashMap<String, Vec<Tok>>,
 }
+
+/// One item, or one instance of an instantiation.
+struct BodyItem {
+    /// Its number among the items of the module.
+    number: usize,
+    toks: Vec<Tok>,
+    has_paths: bool,
+    /// What it instantiates: the elements of an array.
+    children: Vec<InstanceId>,
+    values: Vec<PortValue>,
+}
+
+/// What a port of an instance is connected to.
+pub struct PortValue {
+    /// Name of the port, or its position from 0 for a cell that is not in the
+    /// design.
+    pub port: String,
+    /// The expression.
+    pub text: String,
+    /// The type of the port and the unpacked dimensions after a name, unless
+    /// the type has no name in the module.
+    pub ty: Option<(String, String)>,
+}
+
+/// Whether the text of what a port is connected to is of use.
+pub type Wanted<'a> = &'a dyn Fn(InstanceId, &str) -> bool;
 
 fn is_primitive(lib: &Library, name: &str) -> bool {
     lib.find(name).is_some_and(|d| d.kind == DefKind::Primitive)
@@ -707,19 +736,15 @@ fn primitives(design: &Design, lib: &Library, specs: &[Spec]) -> HashSet<String>
     used
 }
 
-fn body(
-    design: &Design,
-    lib: &Library,
-    inst: &Instance,
-    names: &HashMap<InstanceId, String>,
-    known: &Known,
-    types: &Types,
-) -> Body {
+fn body(source: &Source, wanted: Wanted) -> Body {
+    let (design, lib, inst) = (source.design, source.lib, source.inst);
+    let (names, known, types) = (source.names, source.known, &source.types);
     let mut out = Body::default();
-    for item in items(inst) {
+    for (number, item) in items(inst).iter().enumerate() {
         let Some(node) = item.node(lib) else {
             continue;
         };
+        known.has_paths.set(false);
         if node.kind() == SyntaxKind::Instantiation {
             for h in ast::children(&node, SyntaxKind::HierInstance) {
                 let child = known.child(&item.scope, &h);
@@ -751,7 +776,21 @@ fn body(
                 sub.node(&h);
                 close_open_inputs(&mut sub, &h, &rename);
                 sub.push(";", SyntaxKind::Semi, SyntaxKind::Instantiation);
-                out.toks.extend(sub.toks);
+                let children = match known.marked.is_some() {
+                    true => known.created(&item.scope, &h),
+                    false => Vec::new(),
+                };
+                let values = match children.as_slice() {
+                    [c] => port_values(design, *c, &h, &rename, types, wanted),
+                    _ => Vec::new(),
+                };
+                out.items.push(BodyItem {
+                    number,
+                    toks: sub.toks,
+                    has_paths: known.has_paths.take(),
+                    children,
+                    values,
+                });
             }
             continue;
         }
@@ -764,6 +803,7 @@ fn body(
                     .is_some_and(|p| p.kind() == SyntaxKind::NetDecl);
                 let name = ast::name_of(&node).unwrap_or_default();
                 let target = rename.object(&name).unwrap_or(name);
+                let own = known.own(&target);
                 let value = ast::last_expr(&node);
                 // Parameters are declared after the ports.
                 let closed = |e: &SyntaxNode| names_in(e).next().is_none();
@@ -789,7 +829,7 @@ fn body(
                         SyntaxKind::InitialConstruct,
                     ),
                 }
-                sub.ident(ident(&target), SyntaxKind::NameExpr);
+                sub.ident(own, SyntaxKind::NameExpr);
                 sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
                 if let Some(e) = value {
                     sub.expr(&e, 0);
@@ -806,12 +846,13 @@ fn body(
                 let (Some(x), Some(dir)) = (inner, port) else {
                     continue;
                 };
-                let own = |p: &mut Printer| p.ident(ident(&name), SyntaxKind::NameExpr);
+                let own = |p: &mut Printer| p.ident(known.own(&name), SyntaxKind::NameExpr);
                 if dir == Direction::InOut {
                     let width = inst.signal(&name).map_or(1, |s| s.ty.width());
                     sub.push("tran", SyntaxKind::KwTran, SyntaxKind::GateInstantiation);
                     if width > 1 {
-                        sub.ident(ident(&format!("{name}$net")), SyntaxKind::GateInstance);
+                        let name = known.own(&format!("{name}$net"));
+                        sub.ident(name, SyntaxKind::GateInstance);
                         let range = format!("[{}:0]", width - 1);
                         sub.push(range, SyntaxKind::LBracket, SyntaxKind::PackedDim);
                     }
@@ -839,9 +880,67 @@ fn body(
             SyntaxKind::ContinuousAssign => sub.node(&node),
             _ => annotated(&mut sub, &node),
         }
-        out.toks.extend(sub.toks);
+        out.items.push(BodyItem {
+            number,
+            toks: sub.toks,
+            has_paths: known.has_paths.take(),
+            children: Vec::new(),
+            values: Vec::new(),
+        });
     }
     out
+}
+
+/// What the ports of `child` that are `wanted` are connected to by `h`.
+fn port_values(
+    design: &Design,
+    child: InstanceId,
+    h: &SyntaxNode,
+    names: &ItemNames,
+    types: &Types,
+    wanted: Wanted,
+) -> Vec<PortValue> {
+    let list = ast::child(h, SyntaxKind::ArgList);
+    let args = list.iter().flat_map(|l| l.children()).enumerate();
+    let known = design[child].kind != InstanceKind::Blackbox;
+    let value = |(k, arg): (usize, SyntaxNode)| {
+        let at = || match known {
+            true => names.ports.get(k).cloned(),
+            false => Some(k.to_string()),
+        };
+        let port = ast::name_of(&arg).or_else(at)?;
+        let e = ast::first_expr(&arg).filter(|_| wanted(child, &port))?;
+        let mut p = Printer::new(Some(names));
+        p.expr(&e, 0);
+        let ty = design[child].port(&port).and_then(|p| p.ty.as_ref());
+        let unnamed = |ty: &Ty| {
+            matches!(
+                ty.base,
+                Base::Enum | Base::Struct | Base::Union | Base::Other
+            )
+        };
+        let ty = ty.filter(|ty| types.names(ty) || !unnamed(ty)).map(|ty| {
+            let (t, u) = type_text(ty, types);
+            (laid_out(&t), laid_out(&u))
+        });
+        Some(PortValue {
+            port,
+            text: line(&p.toks),
+            ty,
+        })
+    };
+    args.filter_map(value).collect()
+}
+
+fn line(toks: &[Tok]) -> String {
+    layout(toks).trim_end().to_string()
+}
+
+/// The text of a type as it is written in a declaration.
+fn laid_out(text: &str) -> String {
+    let mut p = Printer::new(None);
+    push_text(&mut p, text, SyntaxKind::DataDecl);
+    line(&p.toks)
 }
 
 /// The input ports that a directive pulls to a value when they are open.
@@ -896,17 +995,28 @@ fn close_open_inputs(sub: &mut Printer, h: &SyntaxNode, names: &ItemNames) {
     sub.toks.extend(close);
 }
 
-fn module(
-    p: &mut Printer,
+/// What the text of a module is made from.
+struct Source<'a> {
+    design: &'a Design,
+    lib: &'a Library,
+    spec: &'a Spec,
+    names: &'a HashMap<InstanceId, String>,
+    inst: &'a Instance,
+    decl: Option<&'a SyntaxNode>,
+    known: &'a Known<'a>,
+    types: Types<'a>,
+}
+
+fn with_source<R>(
     design: &Design,
     lib: &Library,
     spec: &Spec,
     names: &HashMap<InstanceId, String>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
+    marked: bool,
+    f: impl FnOnce(&Source) -> R,
+) -> R {
     let inst = &design[spec.inst];
-    let def = inst.definition.as_str();
-    let decl = lib.find(def).map(|d| d.node.clone());
+    let decl = lib.find(&inst.definition).map(|d| d.node.clone());
     let mut known = known_names(design, lib, spec.inst, names);
     for &c in &inst.children {
         if interface_ports(inst).iter().any(|p| p.interface == c) {
@@ -921,154 +1031,318 @@ fn module(
             known.children.insert(rel.to_string(), c);
         }
     }
+    known.marked = marked.then(|| declared_names(lib, inst, decl.as_ref()));
     let module_types = module_types(decl.as_ref(), &inst.params);
-    let types = Types::new(def, &module_types, &known.declared);
-    unsupported::paths(lib, inst, &known, diagnostics);
-    unsupported::arrays(lib, inst, &known, names, design, diagnostics);
-    unsupported::connections(design, lib, inst, &types, diagnostics);
-    unsupported::copies(design, lib, inst, &types, diagnostics);
-    unsupported::enum_methods(lib, inst, &known, &types, diagnostics);
-    let mut body = body(design, lib, inst, names, &known, &types);
-    let blocks = block_decls_text(inst, lib, &known, &types);
-    let (open, close) = if inst.kind == InstanceKind::Interface {
-        (SyntaxKind::KwInterface, SyntaxKind::KwEndinterface)
-    } else {
-        (SyntaxKind::KwModule, SyntaxKind::KwEndmodule)
+    let types = Types {
+        marked,
+        ..Types::new(&inst.definition, &module_types, &known.declared)
     };
-    // Yosys takes no attributes on interfaces.
-    if open == SyntaxKind::KwModule {
-        attributes(p, &inst.module_attributes);
-    }
-    p.push(
-        if open == SyntaxKind::KwModule {
-            "module"
-        } else {
-            "interface"
-        },
-        open,
-        SyntaxKind::ModuleDecl,
-    );
-    p.push(
-        ident(&spec.name),
-        ident_kind(&ident(&spec.name)),
-        SyntaxKind::Name,
-    );
-    p.push("(", SyntaxKind::LParen, SyntaxKind::PortList);
-    for (i, port) in inst.ports.iter().enumerate() {
-        if i > 0 {
-            p.push(",", SyntaxKind::Comma, SyntaxKind::PortList);
+    f(&Source {
+        design,
+        lib,
+        spec,
+        names,
+        inst,
+        decl: decl.as_ref(),
+        known: &known,
+        types,
+    })
+}
+
+/// The names that a module declares outside generate blocks, without its
+/// signals and the instances of modules.
+fn declared_names(lib: &Library, inst: &Instance, decl: Option<&SyntaxNode>) -> HashSet<String> {
+    let mut names: HashSet<String> = inst.params.iter().map(|p| p.name.clone()).collect();
+    let mut todo: Vec<SyntaxNode> = decl.iter().flat_map(|d| d.children()).collect();
+    while let Some(node) = todo.pop() {
+        match node.kind() {
+            SyntaxKind::GenerateRegion => todo.extend(node.children()),
+            SyntaxKind::FunctionDecl | SyntaxKind::TaskDecl | SyntaxKind::LetDecl => {
+                names.extend(ast::name_of(&node));
+            }
+            SyntaxKind::TypedefDecl
+            | SyntaxKind::DataDecl
+            | SyntaxKind::NetDecl
+            | SyntaxKind::PortDecl
+            | SyntaxKind::PortList
+            | SyntaxKind::ParamDecl
+            | SyntaxKind::ParamPortList => {
+                let types = [SyntaxKind::TypedefDecl, SyntaxKind::Enumerator];
+                let found = node.descendants().filter(|n| types.contains(&n.kind()));
+                names.extend(found.filter_map(|n| ast::name_of(&n)));
+            }
+            _ => {}
         }
-        let name = ident(&port.name);
-        let decl = match (&port.ty, port.direction) {
-            (_, Direction::Interface) | (None, _) => {
-                let mut elements = interface_ports(inst).iter().filter(|p| p.port == port.name);
-                match elements.next() {
-                    Some(first) => {
-                        let last = elements.next_back().unwrap_or(first);
-                        let dims = first.index.iter().zip(&last.index);
-                        let dims: String = dims.map(|(l, r)| format!("[{l}:{r}]")).collect();
-                        let bound = names.get(&first.interface);
-                        let ty = ident(bound.unwrap_or(&design[first.interface].definition));
-                        let gap = if ty.starts_with('\\') { " " } else { "" };
-                        let modport = first.modport.iter().map(|m| format!("{gap}.{}", ident(m)));
-                        format!("{ty}{} {name} {dims}", modport.collect::<String>())
+    }
+    for item in items(inst).iter().filter(|i| i.scope.is_empty()) {
+        let Some(node) = item.node(lib) else { continue };
+        names.extend(labels(&node));
+        let instances = [SyntaxKind::HierInstance, SyntaxKind::GateInstance];
+        let found = node.children().filter(|n| instances.contains(&n.kind()));
+        names.extend(found.filter_map(|n| ast::name_of(&n)));
+    }
+    names
+}
+
+impl Source<'_> {
+    fn report(&self, diagnostics: &mut Vec<Diagnostic>) {
+        let (design, lib, inst) = (self.design, self.lib, self.inst);
+        let (known, types) = (self.known, &self.types);
+        unsupported::paths(lib, inst, known, diagnostics);
+        unsupported::arrays(lib, inst, known, self.names, design, diagnostics);
+        unsupported::connections(design, lib, inst, types, diagnostics);
+        unsupported::copies(design, lib, inst, types, diagnostics);
+        unsupported::enum_methods(lib, inst, known, types, diagnostics);
+    }
+
+    fn header(&self, p: &mut Printer, is_module: bool, initial: &mut HashMap<String, Vec<Tok>>) {
+        let (design, inst, types) = (self.design, self.inst, &self.types);
+        // Yosys takes no attributes on interfaces.
+        if is_module {
+            attributes(p, &inst.module_attributes);
+        }
+        let (word, open) = match is_module {
+            true => ("module", SyntaxKind::KwModule),
+            false => ("interface", SyntaxKind::KwInterface),
+        };
+        p.push(word, open, SyntaxKind::ModuleDecl);
+        let name = ident(&self.spec.name);
+        let kind = ident_kind(&name);
+        p.push(name, kind, SyntaxKind::Name);
+        p.push("(", SyntaxKind::LParen, SyntaxKind::PortList);
+        for (i, port) in inst.ports.iter().enumerate() {
+            if i > 0 {
+                p.push(",", SyntaxKind::Comma, SyntaxKind::PortList);
+            }
+            let name = ident(&port.name);
+            let decl = match (&port.ty, port.direction) {
+                (_, Direction::Interface) | (None, _) => {
+                    let mut elements = interface_ports(inst).iter().filter(|p| p.port == port.name);
+                    match elements.next() {
+                        Some(first) => {
+                            let last = elements.next_back().unwrap_or(first);
+                            let dims = first.index.iter().zip(&last.index);
+                            let dims: String = dims.map(|(l, r)| format!("[{l}:{r}]")).collect();
+                            let bound = self.names.get(&first.interface);
+                            let ty = ident(bound.unwrap_or(&design[first.interface].definition));
+                            let gap = if ty.starts_with('\\') { " " } else { "" };
+                            let modport =
+                                first.modport.iter().map(|m| format!("{gap}.{}", ident(m)));
+                            format!("{ty}{} {name} {dims}", modport.collect::<String>())
+                        }
+                        None => format!("interface {name}"),
                     }
-                    None => format!("interface {name}"),
+                }
+                (Some(ty), dir) => {
+                    let (t, u) = type_text(ty, types);
+                    let net = inst
+                        .signal(&port.name)
+                        .is_some_and(|s| s.kind == SignalKind::Net && dir == Direction::Out);
+                    let d = dir.as_str();
+                    let w = if net { " wire" } else { "" };
+                    let default = port_default(inst, &port.name)
+                        .map(|v| format!(" = {}", typed_value(&Value::Logic(v.clone()), ty, types)))
+                        .unwrap_or_default();
+                    format!("{d}{w} {t} {name} {u}{default}")
+                }
+            };
+            attributes(p, &port.attributes);
+            push_text(p, &decl, SyntaxKind::AnsiPort);
+            p.toks
+                .extend(initial.remove(&port.name).unwrap_or_default());
+        }
+        p.push(")", SyntaxKind::RParen, SyntaxKind::PortList);
+        p.push(";", SyntaxKind::Semi, SyntaxKind::ModuleDecl);
+    }
+
+    /// Imports, types, parameters and functions. Gives the functions that read
+    /// signals, which are declared before them.
+    fn declarations(&self, p: &mut Printer, blocks: Vec<BlockDecl>) -> Vec<Tok> {
+        let (inst, known, types) = (self.inst, self.known, &self.types);
+        // Source order: types use parameters and parameters use types.
+        let mut params: Vec<&Param> = inst.params.iter().collect();
+        let (mut after_signals, mut imports) = (Vec::new(), Vec::new());
+        let first = |path: &str| path.split(['.', '[']).next().unwrap_or(path).to_string();
+        let mut read: HashSet<String> = known.objects.iter().map(|o| first(o)).collect();
+        read.extend(known.objects.iter().cloned());
+        let own = self.decl.map(|d| Item {
+            node: SyntaxNodePtr::new(d),
+            unit: 0,
+            scope: String::new(),
+            consts: Vec::new(),
+        });
+        let renamed = |own: &Item, c: &SyntaxNode| {
+            let rename = ItemNames::new(known, own, c, types);
+            let mut sub = Printer::new(Some(&rename));
+            sub.node(c);
+            sub.toks
+        };
+        for c in self.decl.iter().flat_map(|d| d.children()) {
+            if let Some(own) = own.as_ref().filter(|_| is_function(c.kind())) {
+                let toks = renamed(own, &c);
+                if names_in(&c).any(|n| read.contains(&n)) {
+                    after_signals.extend(toks);
+                } else {
+                    p.toks.extend(toks);
+                }
+            } else if matches!(c.kind(), SyntaxKind::ImportDecl | SyntaxKind::TypedefDecl) {
+                match own.as_ref().filter(|_| known.marked.is_some()) {
+                    Some(own) if c.kind() == SyntaxKind::ImportDecl => {
+                        imports.extend(renamed(own, &c));
+                    }
+                    Some(own) => p.toks.extend(renamed(own, &c)),
+                    None => p.node(&c),
+                }
+            } else if matches!(c.kind(), SyntaxKind::ParamDecl | SyntaxKind::ParamPortList) {
+                let nodes = c.descendants();
+                let spans: HashSet<Span> = nodes.filter_map(|n| self.lib.span(&n)).collect();
+                let (here, rest) = params.into_iter().partition(|q| spans.contains(&q.span));
+                params = rest;
+                param_decls(p, here, types);
+            }
+        }
+        param_decls(p, params, types);
+        let mut members = HashSet::new();
+        let port_types = inst.ports.iter().filter_map(|q| q.ty.as_ref());
+        let own_signals = inst.signals.iter().filter(|s| !s.name.contains('.'));
+        for ty in port_types.chain(own_signals.map(|s| &s.ty)) {
+            if !unnamed_enum(ty) {
+                continue;
+            }
+            for (n, v) in ty.enum_values.iter() {
+                if members.insert(n) {
+                    let ty = Ty::logic(v.width(), v.is_signed());
+                    localparam(p, n, &Value::Logic(v.clone()), &ty, types);
                 }
             }
-            (Some(ty), dir) => {
-                let (t, u) = type_text(ty, &types);
-                let net = inst
-                    .signal(&port.name)
-                    .is_some_and(|s| s.kind == SignalKind::Net && dir == Direction::Out);
-                let d = dir.as_str();
-                let w = if net { " wire" } else { "" };
-                let default = port_default(inst, &port.name)
-                    .map(|v| format!(" = {}", typed_value(&Value::Logic(v.clone()), ty, &types)))
-                    .unwrap_or_default();
-                format!("{d}{w} {t} {name} {u}{default}")
+        }
+        let used = known.used.borrow();
+        for d in blocks {
+            match d {
+                BlockDecl::Text(toks) => p.toks.extend(toks),
+                BlockDecl::Constant(name) => {
+                    let value = known.constants.get(&name);
+                    if let Some((v, t)) = value.filter(|_| used.contains(&name)) {
+                        localparam(p, &name, v, t, &types.around(&name));
+                    }
+                }
+            }
+        }
+        if known.needs_imports.get() {
+            p.toks.splice(0..0, imports);
+        }
+        after_signals
+    }
+
+    fn module(&self, p: &mut Printer) {
+        let (inst, types) = (self.inst, &self.types);
+        let mut body = body(self, &|_, _| false);
+        let blocks = block_decls_text(inst, self.lib, self.known, types);
+        let is_module = inst.kind != InstanceKind::Interface;
+        self.header(p, is_module, &mut body.initial);
+        let after_signals = self.declarations(p, blocks.types);
+        signals(p, inst, types, &mut body.initial);
+        p.toks.extend(after_signals);
+        p.toks.extend(blocks.functions);
+        for d in self.decl.iter() {
+            ast::children(d, SyntaxKind::ModportDecl).for_each(|m| p.node(&m));
+        }
+        p.toks.extend(body.items.into_iter().flat_map(|i| i.toks));
+        let (word, close) = match is_module {
+            true => ("endmodule", SyntaxKind::KwEndmodule),
+            false => ("endinterface", SyntaxKind::KwEndinterface),
+        };
+        p.push(word, close, SyntaxKind::ModuleDecl);
+    }
+
+    fn parts(&self, wanted: Wanted) -> Parts {
+        let (inst, types) = (self.inst, &self.types);
+        let mut body = body(self, wanted);
+        let blocks = block_decls_text(inst, self.lib, self.known, types);
+        let mut head = Printer::new(None);
+        self.known.has_paths.set(false);
+        let is_import = |i: &Item| {
+            let node = i.node(self.lib);
+            node.is_some_and(|n| n.kind() == SyntaxKind::ImportDecl)
+        };
+        if block_decls(inst).iter().any(is_import) {
+            self.known.needs_imports.set(true);
+        }
+        let mut functions = self.declarations(&mut head, blocks.types);
+        functions.extend(blocks.functions);
+        let signal = |s: &Signal| {
+            let types = types.around(&s.name);
+            let (ty, dims) = type_text(&s.ty, &types);
+            SignalText {
+                is_named: types.names(&s.ty),
+                ty: laid_out(&ty),
+                dims: laid_out(&dims),
+                initial: body.initial.remove(&s.name).map(|toks| line(&toks)),
             }
         };
-        attributes(p, &port.attributes);
-        push_text(p, &decl, SyntaxKind::AnsiPort);
-        p.toks
-            .extend(body.initial.remove(&port.name).unwrap_or_default());
-    }
-    p.push(")", SyntaxKind::RParen, SyntaxKind::PortList);
-    p.push(";", SyntaxKind::Semi, SyntaxKind::ModuleDecl);
-    // Source order: types use parameters and parameters use types.
-    let mut params: Vec<&Param> = inst.params.iter().collect();
-    let mut after_signals = Vec::new();
-    let first = |path: &str| path.split(['.', '[']).next().unwrap_or(path).to_string();
-    let mut read: HashSet<String> = known.objects.iter().map(|o| first(o)).collect();
-    read.extend(known.objects.iter().cloned());
-    let own = decl.as_ref().map(|d| Item {
-        node: SyntaxNodePtr::new(d),
-        unit: 0,
-        scope: String::new(),
-        consts: Vec::new(),
-    });
-    for c in decl.iter().flat_map(|d| d.children()) {
-        if let Some(own) = own.as_ref().filter(|_| is_function(c.kind())) {
-            let rename = ItemNames::new(&known, own, &c, &types);
-            let mut sub = Printer::new(Some(&rename));
-            sub.node(&c);
-            if names_in(&c).any(|n| read.contains(&n)) {
-                after_signals.extend(sub.toks);
-            } else {
-                p.toks.extend(sub.toks);
-            }
-        } else if matches!(c.kind(), SyntaxKind::ImportDecl | SyntaxKind::TypedefDecl) {
-            p.node(&c);
-        } else if matches!(c.kind(), SyntaxKind::ParamDecl | SyntaxKind::ParamPortList) {
-            let spans: HashSet<Span> = c.descendants().filter_map(|n| lib.span(&n)).collect();
-            let (here, rest) = params.into_iter().partition(|q| spans.contains(&q.span));
-            params = rest;
-            param_decls(p, here, &types);
+        let signals = inst.signals.iter().map(signal).collect();
+        let item = |i: BodyItem| ItemText {
+            number: i.number,
+            text: layout_at(&i.toks, 1),
+            has_paths: i.has_paths,
+            children: i.children,
+            values: i.values,
+        };
+        Parts {
+            head: layout_at(&head.toks, 1),
+            functions: layout_at(&functions, 1),
+            has_paths: self.known.has_paths.get(),
+            has_imports: self.known.needs_imports.get(),
+            outside: self.known.outside.borrow().iter().cloned().collect(),
+            signals,
+            items: body.items.into_iter().map(item).collect(),
         }
     }
-    param_decls(p, params, &types);
-    let mut members = HashSet::new();
-    let port_types = inst.ports.iter().filter_map(|q| q.ty.as_ref());
-    let own_signals = inst.signals.iter().filter(|s| !s.name.contains('.'));
-    for ty in port_types.chain(own_signals.map(|s| &s.ty)) {
-        if !unnamed_enum(ty) {
-            continue;
-        }
-        for (n, v) in ty.enum_values.iter() {
-            if members.insert(n) {
-                let ty = Ty::logic(v.width(), v.is_signed());
-                localparam(p, n, &Value::Logic(v.clone()), &ty, &types);
-            }
-        }
-    }
-    let used = known.used.borrow();
-    for d in blocks.types {
-        match d {
-            BlockDecl::Text(toks) => p.toks.extend(toks),
-            BlockDecl::Constant(name) => {
-                if let Some((v, t)) = known.constants.get(&name).filter(|_| used.contains(&name)) {
-                    localparam(p, &name, v, t, &types.around(&name));
-                }
-            }
-        }
-    }
-    signals(p, inst, &types, &mut body.initial);
-    p.toks.extend(after_signals);
-    p.toks.extend(blocks.functions);
-    for d in decl.iter() {
-        ast::children(d, SyntaxKind::ModportDecl).for_each(|m| p.node(&m));
-    }
-    p.toks.extend(body.toks);
-    p.push(
-        if close == SyntaxKind::KwEndmodule {
-            "endmodule"
-        } else {
-            "endinterface"
-        },
-        close,
-        SyntaxKind::ModuleDecl,
-    );
+}
+
+/// A module of the elaborated Verilog in parts. The names of what the module
+/// holds stand between [`MARKS`] in them.
+pub struct Parts {
+    /// Types, parameters and functions, after the imports that the text needs.
+    pub head: String,
+    /// Whether it needs any. Most names of a package have it in front.
+    pub has_imports: bool,
+    /// The names that something outside the module declares.
+    pub outside: Vec<String>,
+    /// Functions that are declared after the signals.
+    pub functions: String,
+    /// Whether one of these names something by a path.
+    pub has_paths: bool,
+    /// The signals, in the order of the instance.
+    pub signals: Vec<SignalText>,
+    /// The items, an instantiation of several instances as one for each.
+    pub items: Vec<ItemText>,
+}
+
+/// The declaration of a signal.
+pub struct SignalText {
+    /// Whether the type is written by its name.
+    pub is_named: bool,
+    /// Type.
+    pub ty: String,
+    /// Unpacked dimensions.
+    pub dims: String,
+    /// `= value` of a variable.
+    pub initial: Option<String>,
+}
+
+/// An item of a module.
+pub struct ItemText {
+    /// Its number in [`items`].
+    pub number: usize,
+    /// The item, on lines of its own.
+    pub text: String,
+    /// Whether it names something by a path.
+    pub has_paths: bool,
+    /// What it instantiates: the elements of an array, the leftmost first.
+    pub children: Vec<InstanceId>,
+    /// What the wanted ports of a single instance are connected to.
+    pub values: Vec<PortValue>,
 }
 
 /// Verilog output and what it could not represent.
@@ -1098,7 +1372,10 @@ fn elaborated(design: &Design, lib: &Library) -> Verilog {
     shared(&mut p, design, lib, &specs);
     let mut diagnostics = Vec::new();
     for spec in &specs {
-        module(&mut p, design, lib, spec, &names, &mut diagnostics);
+        with_source(design, lib, spec, &names, false, |source| {
+            source.report(&mut diagnostics);
+            source.module(&mut p);
+        });
     }
     Verilog {
         text: layout(&p.toks),
@@ -1172,13 +1449,26 @@ impl<'a> Modules<'a> {
         let mut p = Printer::new(None);
         let mut diagnostics = Vec::new();
         if let Some(spec) = self.specs.get(number) {
-            let (design, lib) = (self.design, self.lib);
-            module(&mut p, design, lib, spec, &self.names, &mut diagnostics);
+            with_source(self.design, self.lib, spec, &self.names, false, |source| {
+                source.report(&mut diagnostics);
+                source.module(&mut p);
+            });
         }
         Verilog {
             text: layout(&p.toks),
             diagnostics: distinct(diagnostics),
         }
+    }
+
+    /// The same in parts, and what these cannot represent.
+    pub fn parts(&self, number: usize, wanted: Wanted) -> Option<(Parts, Vec<Diagnostic>)> {
+        let spec = self.specs.get(number)?;
+        let mut diagnostics = Vec::new();
+        let parts = with_source(self.design, self.lib, spec, &self.names, true, |source| {
+            source.report(&mut diagnostics);
+            source.parts(wanted)
+        });
+        Some((parts, distinct(diagnostics)))
     }
 }
 

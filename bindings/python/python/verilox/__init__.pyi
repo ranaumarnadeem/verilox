@@ -829,8 +829,8 @@ class NetlistModule:
 
     @property
     def is_text(self) -> bool:
-        """Whether the module is held as text, because it does more than connect
-        instances and nets. It has ports only and cannot be edited."""
+        """Whether the module is held as text as a whole, because it has interface
+        ports, for example. It has ports only and cannot be edited."""
 
     @property
     def attributes(self) -> dict[str, Optional[str]]:
@@ -852,6 +852,11 @@ class NetlistModule:
     def assigns(self) -> list[tuple[list[_Bit], list[_Bit]]]:
         """The assignments between nets: what is driven and what drives it, the lowest
         bit first."""
+
+    @property
+    def logic(self) -> list[str]:
+        """What the module does besides connecting nets and instances, each item as
+        Verilog: assignments that compute something, `always` blocks and so on."""
 
     def net(self, name: str) -> NetlistNet:
         """The net named `name`. Raises `KeyError` when there is none."""
@@ -886,8 +891,10 @@ class NetlistModule:
         """Removes the assignment at `index` of `assigns`."""
 
     def flatten(self) -> None:
-        """Replaces every instance by what is in it, down to the cells and the modules
-        held as text. The net `n` in the instance `u` becomes `u.n`."""
+        """Replaces every instance by what is in it, down to the cells. The net `n` in
+        the instance `u` becomes `u.n`. An instance stays when its module is held as
+        text, or when logic in it names something by a path or an `inout` port that is
+        not connected to one net."""
 
     def uniquify(self) -> None:
         """Gives every instance below the module a module of its own. The others than
@@ -909,6 +916,12 @@ class NetlistInstance:
 
     @name.setter
     def name(self, value: str, /) -> None: ...
+
+    @property
+    def range(self) -> Optional[tuple[int, int]]:
+        """The range of an array of cells that the design does not define, else `None`.
+        The pins of an array have the bits of all elements, or those that the
+        elements share."""
 
     @property
     def cell(self) -> str:
@@ -1033,7 +1046,8 @@ class NetlistNet:
 
     @property
     def unknown(self) -> list[NetlistTerminal]:
-        """Pins on the net whose direction is not known, see `Netlist.set_direction`."""
+        """Pins on the net whose direction is not known, see `Netlist.set_direction`,
+        and logic that can do both."""
 
     def insert_buffer(
         self,
@@ -1077,7 +1091,8 @@ class NetlistBit:
 
     @property
     def unknown(self) -> list[NetlistTerminal]:
-        """Pins on the bit whose direction is not known, see `Netlist.set_direction`."""
+        """Pins on the bit whose direction is not known, see `Netlist.set_direction`,
+        and logic that can do both."""
 
     def insert_buffer(
         self,
@@ -1089,24 +1104,26 @@ class NetlistBit:
     ) -> NetlistNet:
         """Puts an instance between the bit and its loads, or only those in `loads`.
         Its pins `input` and `output` have one bit and are open. Gives the new net,
-        named after the instance and its output. A port cannot move: when one is
-        among the loads, everything else on the bit moves to the new net instead.
-        Raises `ValueError` without `loads` when the direction of a pin on the bit
-        is not known."""
+        named after the instance and its output. A port cannot move, and neither can
+        logic that uses a net of several bits: when one is among the loads,
+        everything else on the bit moves to the new net instead. Raises `ValueError`
+        without `loads` when the direction of a pin on the bit is not known."""
     def __eq__(self, other: object, /) -> bool: ...
     def __hash__(self) -> int: ...
 
 @final
 class NetlistTerminal:
-    """Something that a bit of a net is connected to. `kind` is `pin`, `port` or
-    `assign`. `name` is that of the pin or port, `instance` the instance of the
-    pin. `bit` counts in the pin, port or side of the assignment, and `assign`
-    is its index in `NetlistModule.assigns`."""
+    """Something that a bit of a net is connected to. `kind` is `pin`, `port`,
+    `assign` or `logic`. `name` is that of the pin or port, `instance` the
+    instance of the pin. `bit` counts in the pin, port or side of the assignment,
+    and for logic in the net. `assign` is the index in `NetlistModule.assigns`,
+    `logic` that in `NetlistModule.logic`."""
 
-    kind: Literal["pin", "port", "assign"]
+    kind: Literal["pin", "port", "assign", "logic"]
     name: Optional[str]
     instance: Optional[NetlistInstance]
     bit: int
     assign: Optional[int]
+    logic: Optional[int]
     def __eq__(self, other: object, /) -> bool: ...
     def __hash__(self) -> int: ...

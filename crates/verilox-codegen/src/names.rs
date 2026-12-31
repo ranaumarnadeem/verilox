@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use verilox_elab::internal::{
-    around, block_decls, block_path, interface_ports, items, position, Item,
+    around, block_decls, block_path, interface_ports, item_names, items, position, Item,
 };
 use verilox_elab::{Design, InstanceId, ParamValue, Ty, Value};
 use verilox_hir::internal as ast;
@@ -32,14 +32,93 @@ pub(crate) struct Known<'a> {
     pub(crate) constants: HashMap<String, (Value, Ty)>,
     /// The constants that some reference needs as a name.
     pub(crate) used: RefCell<BTreeSet<String>>,
+    /// What the module declares outside generate blocks besides signals and
+    /// instances, when the names of the module are marked.
+    pub(crate) marked: Option<HashSet<String>>,
+    /// Whether some reference is a path that leads out of the module or into a
+    /// block of a procedure.
+    pub(crate) has_paths: Cell<bool>,
+    imports: OnceCell<Imports>,
+    /// Whether a name that is written needs the imports of the module.
+    pub(crate) needs_imports: Cell<bool>,
+    /// The names that something outside the module declares.
+    pub(crate) outside: RefCell<BTreeSet<String>>,
+}
+
+/// What a module imports from packages.
+#[derive(Default)]
+struct Imports {
+    /// The package of each name that is imported by itself.
+    names: HashMap<String, String>,
+    /// The packages that are imported as a whole, with their own names.
+    packages: Vec<(String, HashSet<String>)>,
+    /// Whether one of them offers names of others too.
+    has_exports: bool,
+}
+
+impl Imports {
+    fn new(lib: &Library, module: &str) -> Imports {
+        let mut out = Imports::default();
+        let module = lib.find(module);
+        let decls = module.into_iter().flat_map(|d| d.node.children());
+        let decls = decls.filter(|n| n.kind() == SyntaxKind::ImportDecl);
+        let items =
+            decls.flat_map(|d| ast::children(&d, SyntaxKind::ImportItem).collect::<Vec<_>>());
+        for item in items {
+            let (Some(package), name) = item_names(&item) else {
+                continue;
+            };
+            if let Some(name) = name {
+                out.names.insert(name, package);
+                continue;
+            }
+            let nodes = lib.find_package(&package).into_iter();
+            let mut names = HashSet::new();
+            for n in nodes.flat_map(|d| d.node.children()) {
+                out.has_exports |= n.kind() == SyntaxKind::ExportDecl;
+                names.extend(ast::name_of(&n));
+                if !is_function(&n) {
+                    let declared = n.descendants().filter(declares_in_package);
+                    names.extend(declared.filter_map(|n| ast::name_of(&n)));
+                }
+            }
+            if out.packages.iter().all(|(p, _)| *p != package) {
+                out.packages.push((package, names));
+            }
+        }
+        out
+    }
+}
+
+/// Before and after a marked name, which is not escaped.
+pub const MARKS: [char; 2] = ['\u{1}', '\u{2}'];
+
+/// The name of something that the module holds.
+pub(crate) fn own_text(name: &str, marked: bool) -> String {
+    match marked {
+        true => format!("{}{name}{}", MARKS[0], MARKS[1]),
+        false => ident(name),
+    }
 }
 
 /// What a hierarchical path is written as.
 enum Path {
+    /// A signal of this module.
+    Own(String),
     Name(String),
     /// A constant of a generate block, which is not written with a name, or
     /// of an instance above, which can have another name for each reader.
     Value(Value),
+}
+
+impl Path {
+    /// The path as another module writes it.
+    fn into_name(self) -> Path {
+        match self {
+            Path::Own(name) => Path::Name(ident(&name)),
+            other => other,
+        }
+    }
 }
 
 /// Text for a constant that takes the place of its name.
@@ -82,17 +161,59 @@ impl<'a> Known<'a> {
             declared: HashSet::new(),
             constants: HashMap::new(),
             used: RefCell::default(),
+            marked: None,
+            has_paths: Cell::new(false),
+            imports: OnceCell::new(),
+            needs_imports: Cell::new(false),
+            outside: RefCell::default(),
         }
+    }
+
+    /// The name of something that a package declares with the package in front,
+    /// so that it does not need the imports of the module.
+    fn imported(&self, name: &str) -> Option<String> {
+        let imports = self.imports.get_or_init(|| {
+            let inst = &self.design[self.inst];
+            Imports::new(self.lib, &inst.definition)
+        });
+        let packages = imports.packages.iter();
+        let mut found = packages.filter(|(_, names)| names.contains(name));
+        let package = match (imports.names.get(name), found.next(), found.next()) {
+            (Some(package), ..) | (None, Some((package, _)), None) => package,
+            (None, None, _) if !imports.has_exports => return None,
+            _ => {
+                self.needs_imports.set(true);
+                return None;
+            }
+        };
+        Some(format!("{}::{}", ident(package), ident(name)))
+    }
+
+    /// The text for a name that the module does not declare, unless it stays.
+    fn outside(&self, name: &str) -> Option<String> {
+        self.marked.as_ref()?;
+        let imported = self.imported(name);
+        if imported.is_none() {
+            self.outside.borrow_mut().insert(name.to_string());
+        }
+        imported
+    }
+
+    /// The text for a name of this module.
+    pub(crate) fn own(&self, name: &str) -> String {
+        own_text(name, self.marked.is_some())
+    }
+
+    /// Whether `name` is marked and only the declaration of the module tells
+    /// that it is one of its names.
+    fn is_marked(&self, name: &str) -> bool {
+        self.marked.as_ref().is_some_and(|m| m.contains(name))
     }
 
     /// The child that the instance `hier` creates in `scope`, the first one
     /// of an array.
     pub(crate) fn child(&self, scope: &str, hier: &SyntaxNode) -> Option<InstanceId> {
-        let name = ast::name_of(hier)?;
-        let full = match scope {
-            "" => name,
-            s => format!("{s}.{name}"),
-        };
+        let full = name_in(scope, ast::name_of(hier)?);
         if let Some(id) = self.children.get(&full) {
             return Some(*id);
         }
@@ -106,21 +227,37 @@ impl<'a> Known<'a> {
         elements.filter_map(move |(k, id)| k.starts_with(&start).then_some(*id))
     }
 
-    /// Whether `inst` creates an instance array named `rel`.
-    fn is_array(&self, inst: InstanceId, rel: &str) -> bool {
-        let (scope, name) = rel.rsplit_once('.').unwrap_or(("", rel));
-        items(&self.design[inst])
-            .iter()
-            .filter(|i| i.scope == scope)
-            .filter_map(|i| i.node(self.lib))
-            .flat_map(|n| ast::children(&n, SyntaxKind::HierInstance).collect::<Vec<_>>())
-            .any(|h| {
-                ast::child(&h, SyntaxKind::UnpackedDim).is_some()
-                    && ast::name_of(&h).as_deref() == Some(name)
-            })
+    /// What the instance `hier` creates in `scope`, the leftmost element of an
+    /// array first.
+    pub(crate) fn created(&self, scope: &str, hier: &SyntaxNode) -> Vec<InstanceId> {
+        if ast::child(hier, SyntaxKind::UnpackedDim).is_none() {
+            return self.child(scope, hier).into_iter().collect();
+        }
+        let full = name_in(scope, ast::name_of(hier).unwrap_or_default());
+        let mut all: Vec<InstanceId> = self.elements(&full).collect();
+        all.sort_by_key(|id| position(*id));
+        all
     }
 
-    /// The child `rel` of `inst` as the output names it.
+    /// Whether `inst` creates an instance array named `rel`.
+    fn is_array(&self, inst: InstanceId, rel: &str) -> bool {
+        items(&self.design[inst]).iter().any(|item| {
+            // An escaped name can have periods.
+            let name = match item.scope.as_str() {
+                "" => Some(rel),
+                scope => rel.strip_prefix(scope).and_then(|r| r.strip_prefix('.')),
+            };
+            let node = name.and_then(|_| item.node(self.lib));
+            let array = |h: SyntaxNode| {
+                ast::child(&h, SyntaxKind::UnpackedDim).is_some()
+                    && ast::name_of(&h).as_deref() == name
+            };
+            node.is_some_and(|n| ast::children(&n, SyntaxKind::HierInstance).any(array))
+        })
+    }
+
+    /// The child `rel` of `inst` as the output names it, with the blank that
+    /// ends an escaped name.
     fn child_text(&self, inst: InstanceId, rel: &str) -> String {
         let indexes = rel.match_indices('[').map(|(i, _)| i);
         let last_name = rel.rfind('.').unwrap_or(0);
@@ -129,7 +266,7 @@ impl<'a> Known<'a> {
                 return format!("{}{}", closed_ident(&rel[..i]), &rel[i..]);
             }
         }
-        ident(rel)
+        closed_ident(rel)
     }
 
     fn child_of(&self, inst: InstanceId, rel: &str) -> Option<InstanceId> {
@@ -159,7 +296,7 @@ impl<'a> Known<'a> {
                 if called && self.nearest_function(&full) == Some(id) {
                     return Some(Path::Name(ident(&full)));
                 }
-                match self.path_text(id, &full) {
+                match self.path_text(id, &full).map(Path::into_name) {
                     Some(Path::Name(below)) => {
                         let module = self.modules.get(&id)?;
                         return Some(Path::Name(format!("{}.{below}", closed_ident(module))));
@@ -195,7 +332,8 @@ impl<'a> Known<'a> {
             }
             // What a module declares outside generate blocks keeps its name.
             let own = || (!rest.contains(['.', '['])).then(|| Path::Name(ident(rest)));
-            return Some(match self.path_text(id, rest).or_else(own)? {
+            let found = self.path_text(id, rest).map(Path::into_name);
+            return Some(match found.or_else(own)? {
                 Path::Name(rest) => Path::Name(format!("{}.{rest}", closed_ident(first))),
                 value => value,
             });
@@ -331,10 +469,14 @@ impl<'a> Known<'a> {
             return into_block(block, below);
         }
         if signal.is_some() {
-            return Some(Path::Name(ident(rel)));
+            return Some(match own {
+                true => Path::Own(rel.to_string()),
+                false => Path::Name(ident(rel)),
+            });
         }
         if self.child_of(inst, rel).is_some() {
-            return Some(Path::Name(self.child_text(inst, rel)));
+            let text = self.child_text(inst, rel);
+            return Some(Path::Name(text.trim_end().to_string()));
         }
         if let Some((scope, name)) = rel.rsplit_once('.').filter(|_| !own) {
             let decls = block_decls(&self.design[inst]).iter();
@@ -349,11 +491,8 @@ impl<'a> Known<'a> {
         }
         let below = rel.match_indices('.').find_map(|(i, _)| {
             let child = self.child_of(inst, &rel[..i])?;
-            let below = self.path_text(child, &rel[i + 1..])?;
-            let mut head = self.child_text(inst, &rel[..i]);
-            if head.starts_with('\\') && !head.ends_with(']') {
-                head.push(' ');
-            }
+            let below = self.path_text(child, &rel[i + 1..])?.into_name();
+            let head = self.child_text(inst, &rel[..i]);
             Some(match below {
                 Path::Name(below) => Path::Name(format!("{head}.{below}")),
                 value => value,
@@ -363,6 +502,14 @@ impl<'a> Known<'a> {
             let (block, below) = self.block_in_scope(inst, rel).filter(|_| !own)?;
             into_block(block, below)
         })
+    }
+}
+
+/// The name of something declared in a generate scope, or outside all of them.
+fn name_in(scope: &str, name: String) -> String {
+    match scope {
+        "" => name,
+        _ => format!("{scope}.{name}"),
     }
 }
 
@@ -378,6 +525,19 @@ pub(crate) fn candidates<'a>(scope: &'a str, name: &'a str) -> impl Iterator<Ite
         next = Some(scope.rfind('.').map_or("", |i| &scope[..i]));
         Some(format!("{scope}.{name}"))
     })
+}
+
+/// Whether a node in a declaration of a package names something in the package.
+fn declares_in_package(n: &SyntaxNode) -> bool {
+    let of_member = || {
+        let parent = n.parent();
+        parent.is_some_and(|p| p.kind() == SyntaxKind::StructMember)
+    };
+    match n.kind() {
+        SyntaxKind::Enumerator | SyntaxKind::ParamAssign => true,
+        SyntaxKind::Declarator => !of_member(),
+        _ => false,
+    }
 }
 
 fn is_function(n: &SyntaxNode) -> bool {
@@ -533,7 +693,7 @@ impl<'a> ItemNames<'a> {
         let found =
             candidates(&self.item.scope, name).find(|c| self.known.constants.contains_key(c))?;
         self.known.used.borrow_mut().insert(found.clone());
-        Some(ident(&found))
+        Some(self.known.own(&found))
     }
 
     /// Whether `name` is a signal, an instance, an interface port or a constant
@@ -556,7 +716,7 @@ impl<'a> ItemNames<'a> {
             return None;
         }
         if let Some(found) = self.declared_name(name) {
-            return Some(ident(&found));
+            return Some(self.known.own(&found));
         }
         if let Some((_, v, ty)) = self.constant(name) {
             // Selecting from an array or a structure takes a name.
@@ -575,8 +735,22 @@ impl<'a> ItemNames<'a> {
             });
         }
         let found = candidates(&self.item.scope, name)
-            .find(|c| self.known.objects.contains(c) || self.known.children.contains_key(c))?;
-        (found != name || !simple_name(name)).then(|| ident(&found))
+            .find(|c| self.known.objects.contains(c) || self.known.children.contains_key(c));
+        let found = found.or_else(|| self.known.is_marked(name).then(|| name.to_string()))?;
+        let written = found == name && simple_name(name) && self.known.marked.is_none();
+        (!written).then(|| self.known.own(&found))
+    }
+
+    /// The key of a pattern, unless it stays as it is.
+    fn key(&self, name: &str, key: &SyntaxNode) -> Option<String> {
+        let index = self.known.is_marked(name)
+            && self.object(name).is_none()
+            && !self.is_local(name, key)
+            && !self.is_member_key(key);
+        if !index && self.known.marked.is_some() && self.known.imported(name).is_some() {
+            self.known.needs_imports.set(true);
+        }
+        index.then(|| self.known.own(name))
     }
 
     fn param(&self, name: &str) -> Option<i64> {
@@ -670,18 +844,39 @@ impl Rename for ItemNames<'_> {
     fn reference(&self, e: &SyntaxNode) -> Option<String> {
         match e.kind() {
             SyntaxKind::TypeName => match ast::path_segments(e).as_slice() {
-                [n] if !self.is_local(n, e) => self.declared_name(n).map(|t| ident(&t)),
+                [n] if !self.is_local(n, e) => {
+                    let marked = || self.known.is_marked(n).then(|| n.clone());
+                    let found = self.declared_name(n).or_else(marked);
+                    let found = found.map(|t| self.known.own(&t));
+                    found.or_else(|| self.known.outside(n))
+                }
                 _ => None,
             },
             SyntaxKind::NameExpr => match ast::path_segments(e).as_slice() {
                 [n] if ast::is_pattern_key(e)
                     && (self.constant(n).is_none() || self.is_member_key(e)) =>
                 {
-                    None
+                    self.key(n, e)
                 }
                 [n] => self.simple(n, e, is_selected(e)).or_else(|| {
-                    let called = is_called(e) && !self.is_local(n, e);
-                    called.then(|| self.known.function_above(n))?
+                    if self.is_local(n, e) {
+                        return None;
+                    }
+                    let above = is_called(e).then(|| self.known.function_above(n));
+                    if let Some(above) = above.flatten() {
+                        self.known.has_paths.set(true);
+                        return Some(above);
+                    }
+                    let imported = self.known.outside(n);
+                    let is_marked = self.known.marked.is_some();
+                    if is_marked && is_called(e) && imported.is_none() {
+                        // Else a module above declares it.
+                        let known = self.known.outside_modules(n);
+                        self.known
+                            .has_paths
+                            .set(self.known.has_paths.get() || !known);
+                    }
+                    imported
                 }),
                 _ => None,
             },
@@ -697,11 +892,25 @@ impl Rename for ItemNames<'_> {
                 object
                     .or_else(above)
                     .map(|path| match path {
-                        Path::Name(text) => text,
+                        Path::Own(name) => self.known.own(&name),
+                        Path::Name(text) => {
+                            self.known.has_paths.set(true);
+                            text
+                        }
                         Path::Value(value) => constant_text(&value, is_selected(e)),
                     })
-                    .or_else(|| self.declared_name(&text).map(|t| ident(&t)))
+                    .or_else(|| self.declared_name(&text).map(|t| self.known.own(&t)))
                     .or_else(|| self.named_constant(&text))
+                    .or_else(|| {
+                        let into_child = candidates(&self.item.scope, first)
+                            .any(|c| self.known.children.contains_key(&c));
+                        let inside = self.declares(first) || self.known.is_marked(first);
+                        let known = || inside || self.known.imported(first).is_some();
+                        if into_child || !known() {
+                            self.known.has_paths.set(true);
+                        }
+                        None
+                    })
             }
             _ => None,
         }
@@ -710,7 +919,7 @@ impl Rename for ItemNames<'_> {
     fn declared(&self, name: &SyntaxNode) -> Option<String> {
         use SyntaxKind::*;
         let owner = name.parent()?;
-        if self.item.scope.is_empty() {
+        if self.item.scope.is_empty() && self.known.marked.is_none() {
             return None;
         }
         let renamed = match owner.kind() {
@@ -720,11 +929,8 @@ impl Rename for ItemNames<'_> {
             _ => false,
         };
         renamed.then(|| {
-            ident(&format!(
-                "{}.{}",
-                self.item.scope,
-                ast::name_text(name).unwrap_or_default()
-            ))
+            let name = ast::name_text(name).unwrap_or_default();
+            self.known.own(&name_in(&self.item.scope, name))
         })
     }
 
@@ -748,10 +954,16 @@ impl Rename for ItemNames<'_> {
             .flat_map(|p| p.children())
             .filter_map(|a| ast::name_of(&a))
             .collect();
+        let all = self.known.marked.is_some();
+        let value = |p: &String| self.simple(p, arg, false).or(all.then(String::new));
         self.ports
             .iter()
             .filter(|p| !given.contains(*p))
-            .filter_map(|p| Some((ident(p), self.simple(p, arg, false)?)))
+            .filter_map(|p| Some((ident(p), value(p)?)))
             .collect()
+    }
+
+    fn lists_all(&self) -> bool {
+        self.known.marked.is_some()
     }
 }

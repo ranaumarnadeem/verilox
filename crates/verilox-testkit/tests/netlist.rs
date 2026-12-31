@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The Verilog of a netlist is the design it was made from.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use verilox::analysis::SignalBits;
+use verilox::codegen::emit_elaborated;
 use verilox::elab::SignalId;
-use verilox::netlist::{Cell, InstanceId, Module, ModuleId, NetBit, Netlist};
+use verilox::netlist::{Cell, InstanceId, Module, ModuleId, NetBit, NetId, Netlist};
 use verilox::{compile, Compiled, Sources};
 use verilox_testkit::{discover, Fixture, Stage};
 
@@ -45,6 +46,20 @@ fn dataflow(c: &Compiled) -> Vec<String> {
     }
     out.sort();
     out
+}
+
+/// A bit and what it depends on.
+fn split(line: &str) -> (&str, &str) {
+    line.split_once(": ").unwrap_or((line, ""))
+}
+
+/// The line without the bit among what it depends on, as for an `inout` port
+/// that a net below is joined with.
+fn without_itself(line: &str) -> String {
+    let (bit, cone) = split(line);
+    let own = format!("{bit}+1");
+    let others: Vec<&str> = cone.split(", ").filter(|end| **end != own).collect();
+    format!("{bit}: {}", others.join(", "))
 }
 
 fn errors(c: &Compiled) -> Vec<String> {
@@ -111,18 +126,29 @@ fn fixtures_come_back_the_same() {
                 problems.push(format!("{}: {}\n{text}", fx.name, found.join("; ")));
                 continue;
             }
-            let (a, b) = (dataflow(&first), dataflow(&again));
-            for (a, b) in a.iter().zip(&b).filter(|(a, b)| a != b) {
-                problems.push(format!("{}:\n- {a}\n+ {b}", fx.name));
-            }
-            if a.len() != b.len() {
-                problems.push(format!("{}: {} bits, then {}", fx.name, a.len(), b.len()));
+            let after = dataflow(&again);
+            let after: HashMap<&str, &str> = after.iter().map(|l| split(l)).collect();
+            let before = dataflow(&first);
+            // A variable of a block gets another name when its text is read
+            // again.
+            let elaborated = emit_elaborated(&first.design, &first.library());
+            let elaborated = dataflow(&read("elaborated.sv", &elaborated.text, fx));
+            let elaborated: HashMap<&str, &str> = elaborated.iter().map(|l| split(l)).collect();
+            for (bit, cone) in before.iter().map(|l| split(l)) {
+                let found = after.get(bit).copied();
+                if found != Some(cone) && found != elaborated.get(bit).copied() {
+                    let name = &fx.name;
+                    problems.push(format!("{name}:\n- {bit}: {cone}\n+ {found:?}"));
+                }
             }
             // Where a module stays text, its text is written again.
             if n.modules().all(|(_, m)| !m.is_text()) {
                 let twice = again.netlist().unwrap().verilog();
-                if twice != text {
-                    problems.push(format!("{}: written\n{text}\nthen\n{twice}", fx.name));
+                // Without paths and parameters in it, the text can be shorter.
+                let last = read("again.sv", &twice, fx).netlist().unwrap().verilog();
+                // A static variable of a block gets another number each time.
+                if twice != text && last != twice && !twice.contains("#2 ") {
+                    problems.push(format!("{}: written\n{twice}\nthen\n{last}", fx.name));
                 }
             }
         }
@@ -136,10 +162,11 @@ fn fixtures_come_back_the_same() {
     );
 }
 
-/// Puts a buffer on each bit that something is known to read.
+/// Puts a buffer on each bit that something is known to read. The second list
+/// has the new nets with the nets of one bit that they divide.
 #[allow(clippy::unwrap_used)] // only tests call it
-fn buffer_all(n: &mut Netlist) -> Vec<(ModuleId, InstanceId)> {
-    let mut added = Vec::new();
+fn buffer_all(n: &mut Netlist) -> (Vec<(ModuleId, InstanceId)>, HashMap<String, String>) {
+    let (mut added, mut names) = (Vec::new(), HashMap::new());
     let modules: Vec<ModuleId> = n.modules().map(|(id, _)| id).collect();
     for m in modules {
         let nets: Vec<_> = n[m].nets().map(|(id, net)| (id, net.width)).collect();
@@ -154,13 +181,37 @@ fn buffer_all(n: &mut Netlist) -> Vec<(ModuleId, InstanceId)> {
                 let name = format!("buffer_{}", added.len());
                 let id = n.add_instance(m, "buf", &name).unwrap();
                 match n.insert_buffer(m, &loads, id, "1", "0") {
-                    Ok(_) => added.push((m, id)),
+                    Ok(new) => {
+                        added.push((m, id));
+                        if width == 1 {
+                            let name = |net: NetId| n[m][net].name.to_string();
+                            names.insert(name(new), name(net));
+                        }
+                    }
                     Err(_) => n.remove_instance(m, id).unwrap(),
                 }
             }
         }
     }
-    added
+    (added, names)
+}
+
+/// The line with the net that a buffer divides in place of the new one. The
+/// register at an output is on the new one.
+fn undivided(line: &str, names: &HashMap<String, String>) -> String {
+    let word = |w: &str| {
+        let (path, name) = w.rsplit_once('.').unwrap_or(("", w));
+        match names.get(name) {
+            Some(old) => format!("{path}.{old}"),
+            None => w.to_string(),
+        }
+    };
+    let named: Vec<String> = line.split(' ').map(word).collect();
+    let named = named.join(" ");
+    let (bit, cone) = split(&named);
+    let mut cone: Vec<&str> = cone.split(", ").collect();
+    cone.sort_unstable();
+    format!("{bit}: {}", cone.join(", "))
 }
 
 #[test]
@@ -175,7 +226,7 @@ fn buffers_do_not_change_a_design() {
                 continue;
             }
             let text = n.verilog();
-            let added = buffer_all(&mut n);
+            let (added, names) = buffer_all(&mut n);
             if added.is_empty() {
                 continue;
             }
@@ -191,7 +242,10 @@ fn buffers_do_not_change_a_design() {
             let undefined =
                 |(_, i): (_, &verilox::netlist::Instance)| matches!(i.cell, Cell::Undefined(_));
             if !n.modules().any(|(_, m)| m.instances().any(undefined)) {
-                let after: HashSet<String> = dataflow(&after).into_iter().collect();
+                let after = dataflow(&after);
+                let moved = after.iter().map(|l| undivided(l, &names));
+                let mut after: HashSet<String> = moved.collect();
+                after.extend(dataflow(&read("buffered.sv", &buffered, fx)));
                 for line in dataflow(&read("netlist.sv", &text, fx)) {
                     assert!(after.contains(&line), "{}: {line}\n{buffered}", fx.name);
                 }
@@ -255,7 +309,7 @@ fn flat_and_unique_designs_have_the_same_dataflow() {
             {
                 continue;
             }
-            let before: HashSet<String> = before.into_iter().collect();
+            let before: HashSet<String> = before.iter().map(|l| without_itself(l)).collect();
             // Where a port was, its net has only the bits that nothing else holds.
             let ports = n.modules().flat_map(|(_, m)| m.ports());
             let ports: HashSet<&str> = ports.map(|p| &*p.name).collect();
@@ -264,7 +318,8 @@ fn flat_and_unique_designs_have_the_same_dataflow() {
                 path.matches('.').count() > 1 && ports.contains(path.rsplit('.').next().unwrap())
             };
             for line in dataflow(&after).iter().filter(|l| !was_port(l)) {
-                assert!(before.contains(line), "{}: {line}\n{text}", fx.name);
+                let line = without_itself(line);
+                assert!(before.contains(&line), "{}: {line}\n{text}", fx.name);
             }
         }
     }

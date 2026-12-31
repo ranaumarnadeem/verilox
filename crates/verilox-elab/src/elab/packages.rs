@@ -31,7 +31,7 @@ pub(super) struct Offers {
 
 /// The package and the name of an import or export item, without what `*`
 /// stands for.
-fn item_names(item: &SyntaxNode) -> (Option<String>, Option<String>) {
+pub fn item_names(item: &SyntaxNode) -> (Option<String>, Option<String>) {
     let star_first = ast::first_token(item).is_some_and(|t| t.kind() == SyntaxKind::Star);
     let mut names = ast::children(item, SyntaxKind::Name).filter_map(|n| ast::name_text(&n));
     let package = if star_first { None } else { names.next() };

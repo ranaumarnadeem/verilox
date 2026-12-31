@@ -1,0 +1,17 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: elaborated output keeps the blank after the escaped name of an instance array in a path to an element
+input_file: tests/fixtures/codegen/emit_escaped_array_paths.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [1:0] a, output logic y);
+  leaf \cells.v [1:0] (.i(a));
+  assign y = \cells.v [0].n ^ \cells.v [1].n ;
+endmodule
+
+module leaf (input logic i);
+  logic n;
+  assign n = ~i;
+endmodule

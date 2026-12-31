@@ -151,11 +151,42 @@ print([f"{i.name}: {i.cell}" for i in pair.instances() if i.cell.startswith("INV
 ['low.u3: INV', 'high.u3: INV_X2']
 ```
 
+## Modules with logic
+
+A module can have more than cells. What it computes is in `logic`, item by item
+as Verilog. Its nets and instances can be edited as before, and the text follows
+them:
+
+```python
+text = """
+module top (input clk, d, en, output reg q);
+  wire n, load;
+  INV u1 (.A(d), .Y(n));
+  assign load = en & ~q;
+  always @(posedge clk) if (load) q <= n;
+endmodule
+"""
+design = verilox.compile(texts={"top.v": text}, blackbox_unknown=True)
+top = design.netlist().module("top")
+top.instance("u1").cell = "INV_X2"
+top.net("n").name = "d_n"
+print([str(t) for t in top.net("load").loads])
+print(top.logic[1])
+```
+
+```text
+['logic 1']
+always @(posedge clk) if (load) q <= d_n;
+```
+
+The text itself cannot be edited. To change RTL, see
+[Change code with a script](edit.md).
+
 ## What cannot be edited
 
-A module that computes something, with an operator or an `always` block, is held
-as text: `is_text` is `True`, and it has its ports only. It can be instantiated,
-and its instances stay when a module is flattened.
+A module with interface ports or default values of ports is held as text:
+`is_text` is `True`, and it has its ports only. It can be instantiated, and its
+instances stay when a module is flattened.
 
 An edit that breaks a rule raises `ValueError` and changes nothing:
 

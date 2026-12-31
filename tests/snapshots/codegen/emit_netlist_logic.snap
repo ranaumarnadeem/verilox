@@ -1,0 +1,41 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a module with cells and with logic that uses their nets: a memory, an enum, a function, an input that is an expression"
+input_file: tests/fixtures/codegen/emit_netlist_logic.sv
+---
+== diagnostics ==
+(none)
+== output ==
+package p;
+  typedef enum logic [1:0] {IDLE, RUN} state_t;
+endpackage
+
+module top (input logic clk, input logic [3:0] a, inout logic pad, output logic [3:0] y, output logic busy);
+  import p:: *;
+  localparam int W = 4;
+  function automatic logic [W - 1:0] swap(input logic [W - 1:0] v);
+    for (int i = 0; i < W; i++) swap[i] = v[W - 1 - i];
+  endfunction
+  logic [3:0] inverted;
+  logic [3:0] stored;
+  logic [3:0] mem [0:3];
+  p::state_t state;
+  not \g[0].n (inverted[0], a[0]);
+  not \g[1].n (inverted[1], a[1]);
+  not \g[2].n (inverted[2], a[2]);
+  not \g[3].n (inverted[3], a[3]);
+  always_ff @(posedge clk) begin
+    state <= state == IDLE ? RUN : IDLE;
+    mem[a[1:0]] <= inverted;
+  end
+  assign stored = mem[y[1:0]];
+  stage s (.clk, .d(swap(stored) & {W {pad}}), .state(state), .pad(pad), .q(y));
+  assign busy = state != IDLE;
+endmodule
+
+module stage (input logic clk, input logic [3:0] d, input p::state_t state, inout logic pad, output logic [3:0] q);
+  import p:: *;
+  localparam int W = 4;
+  always_ff @(posedge clk) q <= d;
+  assign pad = state == RUN ? q[0] : 1'bz;
+endmodule

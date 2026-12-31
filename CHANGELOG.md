@@ -10,9 +10,9 @@ lists its deprecations, removals, breaking changes and behavior changes.
 ### Added
 
 - `Compiled::netlist` gives the design as modules of nets and instances, to look
-  around in and to write as Verilog. A module that does more than connect
-  instances and nets is held as text. `Design.netlist()` in Python, with the
-  edits below as methods of modules, nets and instances.
+  around in and to write as Verilog. What else a module does, such as an `always`
+  block, is in `Module::logic` as text that follows its nets. `Design.netlist()`
+  in Python, with the edits below as methods of modules, nets and instances.
 - `Netlist` can be edited: modules, ports, nets and instances added, removed and
   renamed, pins connected and disconnected, cells swapped, parameters and
   assignments set. An edit that breaks a rule is refused with an `EditError`.
@@ -51,6 +51,8 @@ lists its deprecations, removals, breaking changes and behavior changes.
 
 - Elaborated Verilog declared a name that is a keyword, such as `\begin `, without
   its backslash.
+- Elaborated Verilog left out the blank that ends an escaped name in a path to an
+  element of an instance array, such as `\cells.v [0].n`.
 - Valid headers with port expressions or empty ports gave errors, and the ports
   after them were connected one place off.
 - `emit` wrote headers with port expressions, or with widths from a parameter in

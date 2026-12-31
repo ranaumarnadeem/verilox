@@ -69,7 +69,7 @@ fn outline(n: &Netlist) -> BTreeMap<String, Vec<String>> {
     out
 }
 
-/// The terminals of all bits are all pins, ports and assignments.
+/// The terminals of all bits are all pins, ports and assignments, and logic.
 fn check_terminals(m: &Module) {
     let bits = |list: &[NetBit]| list.iter().filter(|b| matches!(b, NetBit::Net(..))).count();
     let pins = m.instances().flat_map(|(_, i)| i.pins());
@@ -84,8 +84,9 @@ fn check_terminals(m: &Module) {
     for (net, n) in m.nets() {
         for bit in 0..n.width {
             let t = m.terminals(net, bit);
-            let both = t.loads.iter().filter(|l| t.drivers.contains(l)).count();
-            found += t.drivers.len() + t.loads.len() + t.unknown.len() - both;
+            let loads = t.loads.iter().filter(|l| !t.drivers.contains(l));
+            let all = t.drivers.iter().chain(loads).chain(&t.unknown);
+            found += all.filter(|t| !matches!(t, Terminal::Logic { .. })).count();
         }
     }
     assert_eq!(found, expected, "{}", m.name);
@@ -181,13 +182,14 @@ module leaf #(parameter P = 1) (input a, output y); (* size = P *) not (y, a); e
         let line = format!("  (* src = \"a.v:1\", keep = 8'h0f *)\n  not {gate};\n");
         assert!(text.contains(&line), "{text}");
     }
-    assert!(n
-        .modules()
-        .any(|(_, m)| m.is_text() && m.name.starts_with("leaf")));
+    // The value names a parameter.
+    let leaf = &n[n.module("leaf").unwrap()];
+    let logic: Vec<String> = leaf.logic().collect();
+    assert_eq!(logic, ["(* size = P *) not (y, a);"]);
 }
 
 #[test]
-fn gates_with_a_strength_or_a_delay_stay_text() {
+fn gates_with_a_strength_or_a_delay_are_logic() {
     for gate in [
         "and #2 (y, a, b)",
         "and (strong0, weak1) (y, a, b)",
@@ -196,7 +198,9 @@ fn gates_with_a_strength_or_a_delay_stay_text() {
         let n = read(&format!(
             "module top(input a, b, output y); {gate}; endmodule"
         ));
-        assert!(n[n.tops()[0]].is_text(), "{gate}");
+        let top = &n[n.tops()[0]];
+        assert_eq!(top.instances().count(), 0, "{gate}");
+        assert_eq!(top.logic().len(), 1, "{gate}");
     }
 }
 
@@ -431,7 +435,7 @@ fn removed_things_stay_removed() {
 #[test]
 fn what_text_names_keeps_its_name() {
     let mut n = read(
-        "module top(input clk, output reg y, output z);
+        "module top(input clk, input logic more = 1'b1, output reg y, output z);
   sub u (.a(clk), .b());
   always @(posedge clk) y <= u.inner;
   other v (.a(clk), .z(z));
@@ -812,7 +816,7 @@ module sub(inout p, output y); buf b (y, p); BIDI i (.P(p)); endmodule",
     n.flatten(top).unwrap();
     check(&n);
     let text = n.verilog();
-    for line in ["  assign \\u.p  = 1'b1;", "  buf \\u.b (y, \\u.p );"] {
+    for line in ["  assign \\u.p = 1'b1;", "  buf \\u.b (y, \\u.p );"] {
         assert!(text.contains(line), "{line}\n{text}");
     }
 }
@@ -892,7 +896,7 @@ module other(input a, output y); assign y = ~PATH & a; endmodule
         let mut n = read(&design.replace("PATH", path));
         if n.flatten(top).is_ok() {
             let text = n.verilog();
-            assert!(text.contains("  other \\u.o ("), "{text}");
+            assert!(text.contains("  assign y = ~a & a;"), "{text}");
             check(&read(&text));
         }
     }
@@ -901,8 +905,10 @@ module other(input a, output y); assign y = ~PATH & a; endmodule
 #[test]
 fn only_instances_of_structures_are_flattened() {
     let mut n = read(
-        "module top(input a, output x, y, z); t u (.a(a), .y(x)); C c (.A(a), .Y(y)); not g (z, a); endmodule
-module t(input a, output y); assign y = ~a; endmodule",
+        "module top(input a, output x, y, z);
+  t u (.a(a), .b(a), .y(x)); C c (.A(a), .Y(y)); not g (z, a);
+endmodule
+module t(input a, input logic b = 1'b1, output y); assign y = ~a & b; endmodule",
     );
     let top = n.module("top").unwrap();
     let [u, c, g] = ["u", "c", "g"].map(|i| n[top].instance(i).unwrap());

@@ -35,6 +35,7 @@ use crate::{
 };
 use interfaces::{Bindings, Declared};
 use modules::{Interface, Module, Open};
+pub use packages::item_names;
 use packages::{Exports, Offers};
 pub(crate) use share::Copied;
 use share::{inputs_key, Context, Finished};

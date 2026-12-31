@@ -10,6 +10,7 @@ use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
 use super::build::gate;
+use super::logic::Logic;
 use super::{
     Assign, Cell, Gate, Instance, InstanceId, Module, ModuleId, Net, NetBit, NetId, Netlist,
     Parameter, PinEnd, Port, Slots, Use,
@@ -60,6 +61,11 @@ pub enum EditError {
     Undefined(String),
     /// There would be more instances than a design can have.
     TooLarge(String),
+    /// It is an array of instances.
+    Array(String),
+    /// Logic keeps it in its place: it names something by a path, or a part of
+    /// a net.
+    Logic(String),
 }
 
 impl fmt::Display for EditError {
@@ -84,6 +90,8 @@ impl fmt::Display for EditError {
             EditError::Driver(n) => write!(f, "'{n}' drives the net"),
             EditError::Undefined(n) => write!(f, "'{n}' is not an instance of a module"),
             EditError::TooLarge(n) => write!(f, "module '{n}' has too many instances"),
+            EditError::Array(n) => write!(f, "'{n}' is an array of instances"),
+            EditError::Logic(n) => write!(f, "logic keeps '{n}' where it is"),
         }
     }
 }
@@ -133,13 +141,16 @@ impl Module {
             others: Vec::new(),
             net_names: HashMap::new(),
             instance_names: HashMap::new(),
+            logic: Logic::default(),
             text: None,
         }
     }
 
-    /// Whether a net or an instance has the name.
+    /// Whether a net or an instance has the name, or logic uses it.
     pub(super) fn is_taken(&self, name: &str) -> bool {
-        self.net_names.contains_key(name) || self.instance_names.contains_key(name)
+        self.net_names.contains_key(name)
+            || self.instance_names.contains_key(name)
+            || self.logic.is_taken(name)
     }
 
     /// Whether `name` can be given to a net or an instance.
@@ -379,8 +390,8 @@ impl Netlist {
     }
 
     fn is_in_text(&self, module: ModuleId) -> bool {
-        let mut texts = self.modules().filter_map(|(_, m)| m.text.as_ref());
-        texts.any(|t| t.cells.contains(&Cell::Module(module)))
+        let mut cells = self.modules().flat_map(|(_, m)| m.cells_in_text());
+        cells.any(|c| *c == Cell::Module(module))
     }
 
     /// What `name` is an instance of, when `module` has one.
@@ -466,6 +477,7 @@ impl Netlist {
             range: (width > 1).then(|| (i64::from(width) - 1, 0)),
             signed: false,
             attributes: Vec::new(),
+            declared: None,
         }))
     }
 
@@ -476,7 +488,8 @@ impl Netlist {
         let name = name.name.clone();
         self.check_unnamed(&name)?;
         let used = m.uses.get(net.index()).is_some_and(|u| !u.is_empty())
-            || m.others.get(net.index()).is_some_and(|&count| count > 0);
+            || m.others.get(net.index()).is_some_and(|&count| count > 0)
+            || m.logic.uses(net);
         if used {
             return Err(EditError::InUse(name.to_string()));
         }
@@ -650,6 +663,7 @@ impl Netlist {
             Cell::Gate(kind) => gate(kind, name, vec![NetBit::Open; Gate::MIN_PINS]),
             cell => Instance {
                 name,
+                range: None,
                 cell,
                 parameters: Vec::new(),
                 attributes: Vec::new(),
@@ -727,6 +741,10 @@ impl Netlist {
         let old = &self.structure(module)?[instance];
         if !matches!(cell, Cell::Undefined(_)) && !old.parameters.is_empty() {
             return Err(EditError::Parameters(old.name.to_string()));
+        }
+        // The elements of a known cell split its pins by the width of its ports.
+        if !matches!(cell, Cell::Undefined(_)) && old.range.is_some() {
+            return Err(EditError::Array(old.name.to_string()));
         }
         let is_connected = |p: &super::Pin| p.bits.iter().any(|b| *b != NetBit::Open);
         let (pins, bits) = match &cell {
@@ -832,6 +850,12 @@ impl Netlist {
                 expected,
                 found: bits.len(),
             });
+        }
+        if let Cell::Module(cell) = i.cell {
+            let takes_nets = self[cell].port(pin).is_none_or(|p| p.is_vector);
+            if !takes_nets && bits.iter().any(|b| *b != NetBit::Open) {
+                return Err(missing());
+            }
         }
         if let Some(at) = at.filter(|&at| i.pin_at(at).bits.len() == bits.len()) {
             check_driven(i.pins[at].direction, bits)?;

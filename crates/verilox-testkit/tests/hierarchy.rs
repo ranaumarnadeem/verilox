@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Random designs of several modules, simulated by Icarus Verilog: the source
-//! against the elaborated Verilog and the RTLIL, and their gates against the
-//! same gates flattened. `TESTING.md` says how to run
-//! other seeds.
+//! against the elaborated Verilog, the RTLIL and edited netlists, and their
+//! gates against the same gates flattened. `TESTING.md` says how to run other
+//! seeds.
 
 #![allow(clippy::unwrap_used, clippy::panic)] // every function here is test code
 
@@ -11,6 +11,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use verilox::netlist::{ModuleId, Netlist};
 use verilox_testkit::evaluate::{number, Built, Random};
 
 type Named = (String, u32);
@@ -589,6 +590,50 @@ fn random_case(r: &mut Random, start: &str) -> Case {
     Case { modules }
 }
 
+/// The Verilog of the netlist of a design, as it is and after edits that do not
+/// change what it does.
+fn netlists(text: &str) -> Vec<(&'static str, String)> {
+    let mut sources = verilox::Sources::default();
+    sources.texts.push(("design.sv".into(), text.into()));
+    let netlist = verilox::compile(&sources).unwrap().netlist().unwrap();
+    assert!(netlist.modules().all(|(_, m)| !m.is_text()));
+    let (mut unique, mut flat) = (netlist.clone(), netlist.clone());
+    for top in netlist.tops() {
+        // A design in which a path names an instance is not flattened.
+        let _ = unique.uniquify(top);
+        let _ = flat.flatten(top);
+    }
+    flat.keep_only(&netlist.tops()).unwrap();
+    let ids: Vec<ModuleId> = unique.modules().map(|(id, _)| id).collect();
+    for m in ids {
+        put_buffers(&mut unique, m);
+    }
+    vec![
+        ("netlist", netlist.verilog()),
+        ("flat", flat.verilog()),
+        ("buffered", unique.verilog()),
+    ]
+}
+
+/// Puts a buffer on each bit of a module that something is known to read.
+fn put_buffers(n: &mut Netlist, m: ModuleId) {
+    let nets: Vec<_> = n[m].nets().map(|(id, net)| (id, net.width)).collect();
+    for (net, bit) in nets
+        .iter()
+        .flat_map(|&(id, w)| (0..w).map(move |k| (id, k)))
+    {
+        let on = n[m].terminals(net, bit);
+        let loads = on.loads.into_iter().filter(|l| !on.drivers.contains(l));
+        let loads: Vec<_> = loads.collect();
+        let name = format!("fix_{}_{bit}", n[m].instances().count());
+        let buffer = n.add_instance(m, "buf", &name).unwrap();
+        let known = !on.drivers.is_empty() && on.unknown.is_empty();
+        if !known || n.insert_buffer(m, &loads, buffer, "1", "0").is_err() {
+            n.remove_instance(m, buffer).unwrap();
+        }
+    }
+}
+
 struct Tools {
     iverilog: OsString,
     vvp: OsString,
@@ -690,10 +735,15 @@ impl Tools {
         let rtlil = std::fs::read_to_string(self.folder.join("rtlil.v")).unwrap();
         let rtlil = self.simulate(cases, &rtlil);
         let rtlil = rtlil.map_err(|e| format!("rtlil: {e}"))?;
+        let mut outputs = vec![("elaborated", elaborated), ("rtlil", rtlil)];
+        for (what, text) in netlists(&text) {
+            let found = self.simulate(cases, &text);
+            outputs.push((what, found.map_err(|e| format!("{what}: {e}"))?));
+        }
         let mut known = 0;
         for i in 0..cases.len() {
-            for (what, found) in [("elaborated", &elaborated[i]), ("rtlil", &rtlil[i])] {
-                for (step, (a, b)) in source[i].iter().zip(found).enumerate() {
+            for (what, found) in &outputs {
+                for (step, (a, b)) in source[i].iter().zip(&found[i]).enumerate() {
                     let differs = |(x, y): (u8, u8)| matches!(x, b'0' | b'1') && x != y;
                     if a.bytes().zip(b.bytes()).any(differs) {
                         return Err(format!("{what}: step {step} has {b} instead of {a}"));
