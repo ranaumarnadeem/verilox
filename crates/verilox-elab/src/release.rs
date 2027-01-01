@@ -3,10 +3,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use std::ops::Index;
+
 use verilox_const::Bit;
-use verilox_elab::internal::joined;
-use verilox_elab::ir::{Expr, ExprKind, Stmt};
-use verilox_elab::{Design, Direction, InstanceId, SignalId};
+
+use crate::ir::{Expr, ExprKind, Stmt};
+use crate::{Direction, Instance, InstanceId, SignalId};
+
+/// A design, or its instances while it is made.
+pub trait ById: Index<InstanceId, Output = Instance> {}
+
+impl<D: Index<InstanceId, Output = Instance>> ById for D {}
 
 /// What a signal gets unchanged: z, and the values of other signals.
 #[derive(Default)]
@@ -38,12 +45,12 @@ impl Passed {
 
 /// What the drivers in each instance pass on, found when it is asked for.
 #[derive(Default)]
-pub(super) struct Releases {
+pub struct Releases {
     known: HashMap<InstanceId, HashMap<SignalId, Passed>>,
 }
 
 impl Releases {
-    fn of(&mut self, design: &Design, id: InstanceId, signal: SignalId) -> Option<&Passed> {
+    fn of<D: ById>(&mut self, design: &D, id: InstanceId, signal: SignalId) -> Option<&Passed> {
         let at = contents(design, id);
         let found = self.known.entry(at).or_insert_with(|| passed(design, at));
         match signal.instance() == id {
@@ -53,9 +60,9 @@ impl Releases {
     }
 
     /// Whether what one of the instances drives of a signal can be z.
-    pub fn can_be_z(
+    pub fn can_be_z<D: ById>(
         &mut self,
-        design: &Design,
+        design: &D,
         instances: impl IntoIterator<Item = InstanceId>,
         signal: SignalId,
     ) -> bool {
@@ -84,9 +91,20 @@ impl Releases {
     }
 
     /// Whether a value has bits of a signal that can be z.
-    pub fn passes_z(&mut self, design: &Design, e: &Expr) -> bool {
+    pub fn passes_z<D: ById>(&mut self, design: &D, e: &Expr) -> bool {
         let mut value = Passed::default();
         value.add(e);
+        self.signals_can_be_z(design, value)
+    }
+
+    /// Whether a value has bits that can be z.
+    pub(crate) fn has_z<D: ById>(&mut self, design: &D, e: &Expr) -> bool {
+        let mut value = Passed::default();
+        value.add(e);
+        value.z || self.signals_can_be_z(design, value)
+    }
+
+    fn signals_can_be_z<D: ById>(&mut self, design: &D, value: Passed) -> bool {
         let mut signals = value.from.into_iter();
         signals.any(|s| self.can_be_z(design, [s.instance()], s))
     }
@@ -94,12 +112,12 @@ impl Releases {
 
 /// Where the contents of an instance are: in its module when the design is
 /// not expanded.
-pub(super) fn contents(design: &Design, id: InstanceId) -> InstanceId {
+pub fn contents<D: ById>(design: &D, id: InstanceId) -> InstanceId {
     design[id].module.unwrap_or(id)
 }
 
 /// An instance and all below it.
-pub(super) fn subtree(design: &Design, id: InstanceId) -> impl Iterator<Item = InstanceId> + '_ {
+pub fn subtree<D: ById>(design: &D, id: InstanceId) -> impl Iterator<Item = InstanceId> + '_ {
     let mut todo = vec![id];
     let mut seen = HashSet::new();
     std::iter::from_fn(move || loop {
@@ -112,7 +130,7 @@ pub(super) fn subtree(design: &Design, id: InstanceId) -> impl Iterator<Item = I
     })
 }
 
-fn passed(design: &Design, id: InstanceId) -> HashMap<SignalId, Passed> {
+fn passed<D: ById>(design: &D, id: InstanceId) -> HashMap<SignalId, Passed> {
     let inst = &design[id];
     let mut found = HashMap::new();
     for p in &inst.processes {
@@ -124,7 +142,7 @@ fn passed(design: &Design, id: InstanceId) -> HashMap<SignalId, Passed> {
         let index = i.signals.iter().position(|s| *s.name == *name)?;
         Some((direction, SignalId::new(id, index)))
     };
-    for j in joined(inst) {
+    for j in inst.joined.iter() {
         let nets = j.sides.each_ref().map(|side| {
             let mut nets = Vec::new();
             side.iter().for_each(|e| targets(e, &mut |s| nets.push(s)));
@@ -150,6 +168,9 @@ fn passed(design: &Design, id: InstanceId) -> HashMap<SignalId, Passed> {
         if let (Some((Direction::In | Direction::InOut, to)), Some(e)) = (to, &conn.expr) {
             found.entry(to).or_default().add(e);
         }
+    }
+    for &net in inst.held.iter() {
+        found.remove(&SignalId::new(id, net));
     }
     found
 }

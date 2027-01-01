@@ -220,7 +220,14 @@ const FORMS: &[(&str, Outcome)] = &[
     ("always_comb deassign q;", Says("W-UNFOLLOWED")),
     ("pullup (q);", Drives("1'b1")),
     ("pulldown (q);", Drives("1'b0")),
-    ("pullup (q); bufif1 (q, a, b);", Says("W-UNFOLLOWED")),
+    (
+        "pullup (q); bufif1 (q, a, b);",
+        Drives("top.b ? 1'bz : 1'b1"),
+    ),
+    (
+        "assign (strong0, weak1) q = a; bufif1 (q, b, clk);",
+        Says("W-UNFOLLOWED"),
+    ),
     ("tran (q, a);", Drives("top.a")),
     ("tranif1 (q, a, b);", Says("W-UNFOLLOWED")),
     ("rtran (q, a);", Drives("top.a")),
@@ -242,10 +249,7 @@ const FORMS: &[(&str, Outcome)] = &[
     ),
     ("odd p (q, a, b);", Says("W-UNFOLLOWED")),
     ("tri1 x; assign q = x;", Drives("top.x")),
-    (
-        "tri0 x; bufif1 (x, a, b); assign q = x;",
-        Says("W-UNFOLLOWED"),
-    ),
+    ("tri0 x; bufif1 (x, a, b); assign q = x;", Drives("top.x")),
     (
         "trireg x; bufif1 (x, a, b); assign q = x;",
         Says("W-UNFOLLOWED"),

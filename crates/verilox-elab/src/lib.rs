@@ -16,8 +16,10 @@ mod lower;
 mod methods;
 mod nesting;
 mod pattern;
+mod pulls;
 mod range;
 mod readmem;
+mod release;
 mod repeat;
 mod scope;
 mod statics;
@@ -451,6 +453,8 @@ pub struct Instance {
     pub(crate) joined: Vec<Joined>,
     /// Nets whose drivers combine: `wor`/`trior` (true) and `wand`/`triand`.
     pub(crate) wired: List<(String, bool)>,
+    /// The numbers of the nets that a pull keeps from being z.
+    pub(crate) held: List<usize>,
     /// Continuous assignments and procedural blocks, references resolved.
     pub processes: Vec<ir::Process>,
     /// The functions the processes call, each lowered once.
@@ -502,6 +506,7 @@ impl Instance {
             interface_ports: List::default(),
             joined: Vec::new(),
             wired: List::default(),
+            held: List::default(),
             processes: Vec::new(),
             functions: Vec::new(),
             connections: Vec::new(),
@@ -685,6 +690,7 @@ pub mod internal {
     pub use crate::lower::{pull, supply};
     pub use crate::nesting::{is_deep, Tree};
     pub use crate::range::Range;
+    pub use crate::release::{contents, subtree, Releases};
     pub use crate::ty::{logic_text, quoted};
     pub use crate::{BoundPort, Item, Joined};
 

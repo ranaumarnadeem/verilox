@@ -1,13 +1,10 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: "pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED"
+description: "pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, the pull counts where that is z, and on an inout port it is unknown; W-UNFOLLOWED"
 input_file: tests/fixtures/dataflow/pull_weak.sv
 ---
 == diagnostics ==
 W-UNFOLLOWED 15:18 pull on a net with other drivers is not followed, what the net is without them is unknown
-W-UNFOLLOWED 17:10 pull on a net with other drivers is not followed, what the net is without them is unknown
-W-UNFOLLOWED 19:12 pull on a net with other drivers is not followed, what the net is without them is unknown
-W-UNFOLLOWED 24:8 pull on a net with other drivers is not followed, what the net is without them is unknown
 N-UNUSED 26:8 'top.given' is driven but never read
 == output ==
 -- signals --
@@ -25,10 +22,9 @@ top.high
 top.low
   comb assign @16:12 <- 1'b0
 top.shared
-  comb assign @17:10 <- unknown(1'bz)
+  comb assign @17:10 <- (top.en ? 1'bz : 1'b1)
   comb assign @18:10 <- (top.en ? top.a : 1'bz)
 top.from_child
-  comb assign @19:12 <- unknown(1'bz)
   comb connection @20:23 <- top.u_buffer.y
 top.bits
   [0] comb assign @21:10 <- 1'b1
@@ -41,7 +37,7 @@ top.one
   comb assign @23:8 <- 1'b1
   read by top.undriven
 top.zero
-  comb assign @24:8 <- unknown(1'bz)
+  comb assign @24:8 <- (top.en ? 1'b0 : 1'bz)
   comb assign @25:10 <- (top.en ? 1'bz : top.a)
   read by top.driven
 top.given
@@ -60,10 +56,9 @@ top.bits[0] = 1'b1
 top.one = 1'b1
 -- tristate --
 top.pad <- unknown(1'bz)
-top.shared <- unknown(1'bz)
+top.shared <- (top.en ? 1'bz : 1'b1)
 top.shared <- (top.en ? top.a : 1'bz)
-top.from_child <- unknown(1'bz)
-top.zero <- unknown(1'bz)
+top.zero <- (top.en ? 1'b0 : 1'bz)
 top.zero <- (top.en ? 1'bz : top.a)
 top.given <- (top.en ? top.a : 1'bz)
 -- cones --

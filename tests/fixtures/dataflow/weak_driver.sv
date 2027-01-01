@@ -1,5 +1,5 @@
 // @test: dataflow
-// @desc: a drive strength below strong matters only on a net with other drivers, and is reported there
+// @desc: a driver weaker than strong counts while the other drivers of its net are z, and one that is strong with one of its values is reported
 // @expect: warning
 // @lrm: VLX-DATAFLOW, 28.3, 10.3
 // @diag: W-UNFOLLOWED

@@ -1,0 +1,88 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a pull counts where the other drivers of the net are z: assignments, gates, other bits, an instance, two equal pulls, and nets declared with a value"
+input_file: tests/fixtures/dataflow/pull_behind_z.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.one, top.zero, top.bus, top.part, top.always_driven, top.light, top.u_drives.a
+top.s
+  comb input
+  read by top.one, top.zero, top.bus, top.always_driven, top.light
+top.t
+  comb input
+  read by top.bus, top.part, top.light
+top.y
+  comb assign @26:10 <- top.one
+top.z
+  comb assign @26:19 <- top.zero
+top.v
+  comb assign @26:29 <- top.part
+top.w
+  comb assign @26:39 <- top.light
+top.u
+  comb assign @27:10 <- top.bus
+top.q
+  comb assign @27:19 <- top.always_driven
+top.r
+  comb assign @27:38 <- top.from_below
+top.one
+  comb assign @10:14 <- (top.s ? 2'bzz : 2'b11)
+  comb assign @11:10 <- (top.s ? top.a : 2'bzz)
+  read by top.y
+top.zero
+  comb assign @12:14 <- (top.s ? top.a : 2'bzz)
+  comb assign @12:3 <- (top.s ? 2'bzz : 2'b0)
+  read by top.z
+top.bus
+  comb assign @14:10 <- (top.t ? (top.s ? 1'bz : 1'b1) : 1'bz)
+  comb assign @15:10 <- (top.s ? top.a[0] : 1'bz)
+  comb assign @16:10 <- (top.t ? 1'bz : top.a[1])
+  read by top.u
+top.part
+  comb assign @17:14 <- {1'b1, (top.t ? 1'b1 : 1'bz)}
+  [0] comb assign @18:10 <- (top.t ? 1'bz : top.a[0])
+  read by top.v
+top.always_driven
+  comb assign @20:10 <- (top.a[0] & top.s)
+  read by top.q
+top.from_below
+  comb connection @22:26 <- top.u_drives.y
+  read by top.r
+top.light
+  comb assign @24:25 <- (top.t ? 2'bzz : {top.s, top.t})
+  comb assign @25:10 <- (top.t ? top.a : 2'bzz)
+  read by top.w
+top.u_drives.a
+  comb connection @22:20 <- top.a[0]
+  read by top.u_drives.y
+top.u_drives.y
+  comb assign @6:10 <- ~top.u_drives.a
+  read by top.from_below
+-- tristate --
+top.one <- (top.s ? 2'bzz : 2'b11)
+top.one <- (top.s ? top.a : 2'bzz)
+top.zero <- (top.s ? top.a : 2'bzz)
+top.zero <- (top.s ? 2'bzz : 2'b0)
+top.bus <- (top.t ? (top.s ? 1'bz : 1'b1) : 1'bz)
+top.bus <- (top.s ? top.a[0] : 1'bz)
+top.bus <- (top.t ? 1'bz : top.a[1])
+top.part <- {1'b1, (top.t ? 1'b1 : 1'bz)}
+top.part[0] <- (top.t ? 1'bz : top.a[0])
+top.light <- (top.t ? 2'bzz : {top.s, top.t})
+top.light <- (top.t ? top.a : 2'bzz)
+-- cones --
+fan-out of top.a: top.y, top.z, top.v, top.w, top.u, top.q, top.r
+fan-out of top.s: top.y, top.z, top.w, top.u, top.q
+fan-out of top.t: top.v, top.w, top.u
+fan-in of top.y: top.a, top.s
+fan-in of top.z: top.a, top.s
+fan-in of top.v: top.a, top.t
+fan-in of top.w: top.a, top.s, top.t
+fan-in of top.u: top.a, top.s, top.t
+fan-in of top.q: top.a, top.s
+fan-in of top.r: top.a

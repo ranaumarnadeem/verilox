@@ -26,6 +26,7 @@ use crate::inline::Header;
 use crate::ir::{CaseKind, SignalId};
 use crate::list::List;
 use crate::lower::{flatten, is_relation, pull, pull_name, pull_type, supply, total_width};
+use crate::pulls::Pull;
 use crate::scope::{Env, Frame, FrameId, Sym};
 use crate::ty::{Base, Ty, Value};
 use crate::unroll::{INITIAL_NODES, UNROLL_NODES};
@@ -383,8 +384,7 @@ pub(crate) struct Elab<'a> {
     /// The last names of every hierarchical name in the sources, collected
     /// when a named block declares a variable.
     pub(crate) paths: Option<Rc<HashSet<Vec<String>>>>,
-    /// Instance and position of each `pullup` and `pulldown`.
-    pub(crate) pulls: Vec<(InstanceId, Span)>,
+    pub(crate) pulls: Vec<Pull>,
     pub(crate) primitives: HashMap<SyntaxNode, Rc<crate::udp::Primitive>>,
     instance_limit_reported: bool,
     fallback: Option<Span>,

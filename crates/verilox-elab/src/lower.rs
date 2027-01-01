@@ -19,6 +19,7 @@ use crate::ir::{
     ProcessKind, Qualifier, SignalId, Stmt, UnaryOp,
 };
 use crate::pattern::target_pattern;
+use crate::pulls::{filled, Pull, PullKind};
 use crate::range::Range;
 use crate::scope::{Env, Frame, FrameId, ItemUse, Sym};
 use crate::ty::{dim_size, place, Base, Ty, Value, MAX_ELEMENTS};
@@ -1157,17 +1158,19 @@ fn open_value(child: &Instance, port: &Port) -> Option<LogicVec> {
     Some(LogicVec::fill(width.max(1), bit))
 }
 
-/// Whether an assignment, net declaration or gate has a drive strength below
-/// `strong`, so that other drivers win (LRM 28.12).
-fn is_weak(node: &SyntaxNode) -> bool {
+/// How an assignment, net declaration or gate with a drive strength below
+/// `strong` gives way to other drivers (LRM 28.12).
+fn weakness(node: &SyntaxNode) -> Option<PullKind> {
     use SyntaxKind::*;
-    let strength = ast::child(node, Strength);
-    let mut tokens = strength.iter().flat_map(ast::tokens);
-    tokens.any(|t| {
-        matches!(
-            t.kind(),
-            KwPull0 | KwPull1 | KwWeak0 | KwWeak1 | KwHighz0 | KwHighz1
-        )
+    let strength = ast::child(node, Strength)?;
+    let is_weak = |k| matches!(k, KwPull0 | KwPull1 | KwWeak0 | KwWeak1);
+    let is_z = |k| matches!(k, KwHighz0 | KwHighz1);
+    let kinds: Vec<SyntaxKind> = ast::tokens(&strength).map(|t| t.kind()).collect();
+    let kinds: Vec<SyntaxKind> = kinds.into_iter().filter(|k| k.is_keyword()).collect();
+    let gives_way = kinds.iter().any(|&k| is_weak(k) || is_z(k));
+    gives_way.then(|| match kinds.iter().all(|&k| is_weak(k)) {
+        true => PullKind::Always,
+        false => PullKind::OneValue,
     })
 }
 
@@ -2723,9 +2726,8 @@ impl Elab<'_> {
                     let span = self.span_or(&ai, dflt);
                     let lhs = self.lower_lhs(env, l, span);
                     let rhs = self.lower_rhs(env, l, r, &lhs, span);
-                    if is_weak(node) {
-                        self.pulls.push((cur, span));
-                    }
+                    let weak = weakness(node).map(|kind| Pull::new(cur, span, kind));
+                    self.pulls.extend(weak);
                     Some(continuous(
                         Stmt::Assign {
                             lhs,
@@ -2762,27 +2764,34 @@ impl Elab<'_> {
                     signed: ty.signed,
                     span: dflt,
                 }];
-                let level = supply(node).or_else(|| pull(node));
-                let weak =
-                    kind == ProcessKind::Continuous && node.parent().is_some_and(|d| is_weak(&d));
-                if weak || pull(node).is_some() && !ast::has_expr(node) {
-                    self.pulls.push((cur, dflt));
+                let decl = node.parent().filter(|_| kind == ProcessKind::Continuous);
+                let weak = decl.and_then(|d| weakness(&d));
+                self.pulls
+                    .extend(weak.map(|kind| Pull::new(cur, dflt, kind)));
+                // The type of the net pulls it beside the value that it has.
+                let pulled = pull(node).map(|high| {
+                    // The value of the net has the place of its name.
+                    let decl = node.parent().filter(|_| ast::has_expr(node));
+                    let span = decl.map_or(dflt, |d| self.span_or(&d, dflt));
+                    self.pulls.push(Pull::new(cur, span, PullKind::Always));
+                    let value = filled(total_width(&ty).max(1), Bit::from(high), span);
+                    let body = Stmt::Assign {
+                        lhs: lhs.clone(),
+                        rhs: value,
+                        blocking: true,
+                        span,
+                    };
+                    continuous(body, span)
+                });
+                if pulled.is_some() && !ast::has_expr(node) {
+                    return Vec::from_iter(pulled);
                 }
-                let rhs = match (ast::last_expr(node).as_ref(), level) {
+                let rhs = match (ast::last_expr(node).as_ref(), supply(node)) {
                     (Some(r), _) if takes_type(r, &ty) || kind == ProcessKind::Initial => {
                         self.lower_to(env, r, &ty, dflt)
                     }
                     (Some(r), _) => self.lower_sized(env, r, dflt, total_width(&ty)),
-                    (None, Some(level)) => {
-                        let width = total_width(&ty).max(1);
-                        let bit = if level { Bit::One } else { Bit::Zero };
-                        Expr {
-                            kind: ExprKind::Const(LogicVec::fill(width, bit)),
-                            width,
-                            signed: false,
-                            span: dflt,
-                        }
-                    }
+                    (None, Some(high)) => filled(total_width(&ty).max(1), Bit::from(high), dflt),
                     (None, None) => {
                         let mut parts = Vec::new();
                         defaults(&ty, 0, &mut parts);
@@ -2815,7 +2824,8 @@ impl Elab<'_> {
                     },
                     dflt,
                 );
-                vec![Process { kind, ..assign }]
+                let assign = Process { kind, ..assign };
+                [assign].into_iter().chain(pulled).collect()
             }
             GateInstantiation => self.lower_gates(env, node, dflt, &scope),
             HierInstance => self.lower_primitive(env, node, dflt, &scope),
@@ -3134,13 +3144,10 @@ impl Elab<'_> {
             if matches!(kw, KwPullup | KwPulldown) {
                 let level = Bit::from(kw == KwPullup);
                 for o in outs {
-                    self.pulls.extend(self.current().map(|id| (id, span)));
-                    let value = Expr {
-                        kind: ExprKind::Const(LogicVec::fill(o.width, level)),
-                        width: o.width,
-                        signed: false,
-                        span,
-                    };
+                    let kind = weakness(node).unwrap_or(PullKind::Always);
+                    let id = self.current();
+                    self.pulls.extend(id.map(|id| Pull::new(id, span, kind)));
+                    let value = filled(o.width, level, span);
                     out.push(driver(o, value, span, scope));
                 }
                 continue;
@@ -3156,9 +3163,9 @@ impl Elab<'_> {
                 );
                 self.diag(Code::Unfollowed, Some(span), message);
             }
-            if is_weak(node) {
-                self.pulls.extend(self.current().map(|id| (id, span)));
-            }
+            let weak = self.current().zip(weakness(node));
+            self.pulls
+                .extend(weak.map(|(id, kind)| Pull::new(id, span, kind)));
             let gates = self.array_indices(env, &gi).map_or(1, |v| v.len());
             let count = gates.max(1) as u32;
             let terminals = || outs.iter().chain(&ins);

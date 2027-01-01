@@ -4,7 +4,6 @@ description: "elaborated output keeps the pull of tri0 and tri1 nets as an assig
 input_file: tests/fixtures/codegen/emit_pulled_net.sv
 ---
 == diagnostics ==
-W-UNFOLLOWED 8:8 pull on a net with other drivers is not followed, what the net is without them is unknown
 W-UNFOLLOWED 16:24 event trigger is not followed, when what waits for the event runs is unknown
 == output ==
 module top (input logic a, input logic en, output wire logic y, output wire logic [1:0] z, output wire logic [1:0] joined);

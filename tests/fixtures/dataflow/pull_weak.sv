@@ -1,5 +1,5 @@
 // @test: dataflow
-// @desc: pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED
+// @desc: pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, the pull counts where that is z, and on an inout port it is unknown; W-UNFOLLOWED
 // @lrm: VLX-DATAFLOW, 28.10, 6.6.5
 // @top: top
 // @expect: warning

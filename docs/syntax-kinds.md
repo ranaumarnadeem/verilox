@@ -40,7 +40,7 @@
 | `EventControl` | `@(posedge clk iff !rst)` | expressions |
 | `EventExpr` | `posedge clk iff rst == 0` | expressions |
 | `ContinuousAssign` | `assign addr = a[AW-1:0];` | AssignItem, DelayControl, Strength |
-| `AssignItem` | `bad[6] = 16 > {1'b0, st}` | expressions |
+| `AssignItem` | `always_driven = a[0] & s` | expressions |
 | `AlwaysConstruct` | `always @(v[3:2]) y = ^v;` | statements |
 | `InitialConstruct` | `initial set[7:4] = 4'd9;` | statements |
 | `FinalConstruct` | `final $display("x=%b", x);` | statements |

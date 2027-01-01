@@ -74,7 +74,7 @@ signals had before the process ran.
   other table, such as a toggle flip-flop, is unknown over its inputs.
 - `iff` after a clock edge is the register's enable.
 - `pullup`, `pulldown`, `tri0` and `tri1` give a constant, and a driver weaker
-  than `strong` its value, to a net that has no other driver.
+  than `strong` its value, to a net while its other drivers are z.
 - An input that an instance leaves open has its default, unless the instance
   writes `.p()`. Without one it has the value of its net type, `tri0` or `tri1`,
   or that of `` `unconnected_drive``. The pull of an input that is connected is
@@ -90,11 +90,11 @@ signals had before the process ran.
 - Every other expression that is not followed has an unknown value with
   `W-UNFOLLOWED`, such as a call in a continuous assignment of a function that
   writes a variable of the module.
-- These have an unknown value or condition, with `W-UNFOLLOWED`: a pull or
-  weak driver on a net with other drivers, `force` and procedural `assign`,
-  `iff` in a list of
-  events, and an event control or `wait` after the start of an `always`
-  block. `tranif` gates are followed one way.
+- These have an unknown value or condition, with `W-UNFOLLOWED`: a pull or weak
+  driver on an `inout` port, or on a net where it is not known when the other
+  drivers are z, `force` and procedural `assign`, `iff` in a list of events,
+  and an event control or `wait` after the start of an `always` block. `tranif`
+  gates are followed one way.
 - A port of an old-style header that stands for `inout` ports, or for ports of
   different directions, is one net with them, as an `inout` connection is. A
   variable among ports of different directions is not followed, with

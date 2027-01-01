@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use verilox_elab::internal::{connected, joined, Range};
+use verilox_elab::internal::{connected, contents, joined, Range};
 use verilox_elab::ir::{Expr, ExprKind, Process, ProcessKind, Stmt};
 use verilox_elab::{Design, Direction, Instance, InstanceId, InstanceKind, SignalId};
 
 use super::outside::above;
 use super::total_width;
-use super::tristate::contents;
 
 /// A flag for each bit of a signal.
 pub(super) type Bits = Vec<bool>;

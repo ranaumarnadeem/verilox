@@ -1,12 +1,10 @@
 ---
 source: crates/verilox-testkit/src/lib.rs
-description: "a drive strength below strong matters only on a net with other drivers, and is reported there"
+description: "a driver weaker than strong counts while the other drivers of its net are z, and one that is strong with one of its values is reported"
 input_file: tests/fixtures/dataflow/weak_driver.sv
 ---
 == diagnostics ==
-W-UNFOLLOWED 9:25 pull on a net with other drivers is not followed, what the net is without them is unknown
 W-UNFOLLOWED 12:25 weak driver on a net with other drivers is not followed, what the net is without them is unknown
-W-UNFOLLOWED 14:22 weak driver on a net with other drivers is not followed, what the net is without them is unknown
 == output ==
 -- signals --
 top.en
@@ -30,14 +28,14 @@ top.v
 top.w
   comb assign @16:31 <- top.p
 top.n
-  comb assign @9:25 <- unknown(1'bz)
+  comb assign @9:25 <- (top.en ? 1'bz : 1'b1)
   comb assign @10:10 <- (top.en ? top.d : 1'bz)
   read by top.y
 top.m
   comb assign @11:25 <- top.a
   read by top.z
 top.p
-  comb assign @14:22 <- unknown(1'bz, top.a)
+  comb assign @14:22 <- (top.en ? 1'bz : top.a)
   comb assign @15:29 <- (top.en ? top.b : 1'bz)
   read by top.w
 top.k
@@ -45,11 +43,11 @@ top.k
   comb assign @13:10 <- (top.en ? top.d : 1'bz)
   read by top.v
 -- tristate --
-top.n <- unknown(1'bz)
+top.n <- (top.en ? 1'bz : 1'b1)
 top.n <- (top.en ? top.d : 1'bz)
 top.k <- unknown(1'bz, top.a)
 top.k <- (top.en ? top.d : 1'bz)
-top.p <- unknown(1'bz, top.a)
+top.p <- (top.en ? 1'bz : top.a)
 top.p <- (top.en ? top.b : 1'bz)
 -- cones --
 fan-out of top.en: top.y, top.v, top.w

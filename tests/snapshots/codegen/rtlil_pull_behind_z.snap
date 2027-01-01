@@ -1,0 +1,211 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: rtlil drives a pulled net with its pull where the other drivers are z
+input_file: tests/fixtures/codegen/rtlil_pull_behind_z.sv
+---
+== diagnostics ==
+(none)
+== output ==
+autoidx 1
+attribute \top 1
+module \top
+  wire width 2 input 1 \a
+  wire input 2 \s
+  wire input 3 \t
+  wire width 2 output 4 \y
+  wire width 2 output 5 \z
+  wire width 2 output 6 \v
+  wire width 2 output 7 \w
+  wire output 8 \u
+  wire output 9 \q
+  wire output 10 \r
+  wire width 2 \one
+  wire width 2 \zero
+  wire \bus
+  wire width 2 \part
+  wire \always_driven
+  wire \from_below
+  wire width 2 \light
+  wire width 2 $mux$1_Y
+  wire $not$2_Y
+  wire width 2 $mux$4_Y
+  wire width 2 $mux$6_Y
+  wire width 2 $mux$8_Y
+  wire $not$9_Y
+  wire $mux$11_Y
+  wire $mux$12_Y
+  wire $not$13_Y
+  wire $mux$14_Y
+  wire $mux$16_Y
+  wire $mux$18_Y
+  wire $not$19_Y
+  wire $mux$21_Y
+  wire $mux$23_Y
+  wire $not$24_Y
+  wire $and$26_Y
+  wire width 2 $mux$27_Y
+  wire $not$28_Y
+  wire width 2 $mux$30_Y
+  cell $not $not$2
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \Y $not$2_Y
+  end
+  cell $tribuf $tribuf$3
+    parameter \WIDTH 2
+    connect \A 2'11
+    connect \EN $not$2_Y
+    connect \Y \one
+  end
+  cell $tribuf $tribuf$5
+    parameter \WIDTH 2
+    connect \A \a
+    connect \EN \s
+    connect \Y \one
+  end
+  cell $tribuf $tribuf$7
+    parameter \WIDTH 2
+    connect \A \a
+    connect \EN \s
+    connect \Y \zero
+  end
+  cell $not $not$9
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \Y $not$9_Y
+  end
+  cell $tribuf $tribuf$10
+    parameter \WIDTH 2
+    connect \A 2'00
+    connect \EN $not$9_Y
+    connect \Y \zero
+  end
+  cell $not $not$13
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \s
+    connect \Y $not$13_Y
+  end
+  cell $mux $mux$14
+    parameter \WIDTH 1
+    connect \A 1'0
+    connect \B $not$13_Y
+    connect \S \t
+    connect \Y $mux$14_Y
+  end
+  cell $tribuf $tribuf$15
+    parameter \WIDTH 1
+    connect \A 1'1
+    connect \EN $mux$14_Y
+    connect \Y \bus
+  end
+  cell $tribuf $tribuf$17
+    parameter \WIDTH 1
+    connect \A \a [0]
+    connect \EN \s
+    connect \Y \bus
+  end
+  cell $not $not$19
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \t
+    connect \Y $not$19_Y
+  end
+  cell $tribuf $tribuf$20
+    parameter \WIDTH 1
+    connect \A \a [1]
+    connect \EN $not$19_Y
+    connect \Y \bus
+  end
+  cell $tribuf $tribuf$22
+    parameter \WIDTH 1
+    connect \A 1'1
+    connect \EN \t
+    connect \Y \part [0]
+  end
+  cell $not $not$24
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \t
+    connect \Y $not$24_Y
+  end
+  cell $tribuf $tribuf$25
+    parameter \WIDTH 1
+    connect \A \a [0]
+    connect \EN $not$24_Y
+    connect \Y \part [0]
+  end
+  cell $and $and$26
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a [0]
+    connect \B \s
+    connect \Y $and$26_Y
+  end
+  cell $not $not$28
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \t
+    connect \Y $not$28_Y
+  end
+  cell $tribuf $tribuf$29
+    parameter \WIDTH 2
+    connect \A { \s \t }
+    connect \EN $not$28_Y
+    connect \Y \light
+  end
+  cell $tribuf $tribuf$31
+    parameter \WIDTH 2
+    connect \A \a
+    connect \EN \t
+    connect \Y \light
+  end
+  cell \drives \u_drives
+    connect \a \a [0]
+    connect \y \from_below
+  end
+  connect $mux$1_Y \one
+  connect $mux$4_Y \one
+  connect $mux$6_Y \zero
+  connect $mux$8_Y \zero
+  connect $mux$12_Y \bus
+  connect $mux$16_Y \bus
+  connect $mux$18_Y \bus
+  connect $mux$21_Y \part [0]
+  connect \part [1] 1'1
+  connect $mux$23_Y \part [0]
+  connect \always_driven $and$26_Y
+  connect $mux$27_Y \light
+  connect $mux$30_Y \light
+  connect \y \one
+  connect \z \zero
+  connect \v \part
+  connect \w \light
+  connect \u \bus
+  connect \q \always_driven
+  connect \r \from_below
+end
+module \drives
+  wire input 1 \a
+  wire output 2 \y
+  wire $not$1_Y
+  cell $not $not$1
+    parameter \A_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \a
+    connect \Y $not$1_Y
+  end
+  connect \y $not$1_Y
+end

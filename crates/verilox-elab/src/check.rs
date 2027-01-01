@@ -71,7 +71,7 @@ fn push_names(env: &mut Env, names: Vec<(String, Ty)>) {
 
 /// The bits an assignment target writes, by its longest static prefix
 /// (LRM 6.5): a run-time select writes all of the signal.
-fn written(e: &Expr, width: &impl Fn(SignalId) -> u32) -> Option<(SignalId, u32, u32)> {
+pub(crate) fn written(e: &Expr, width: &impl Fn(SignalId) -> u32) -> Option<(SignalId, u32, u32)> {
     match &e.kind {
         ExprKind::Signal { signal, lsb } => Some((*signal, *lsb, e.width)),
         ExprKind::Dynamic { signal, .. } => Some((*signal, 0, width(*signal))),
@@ -84,7 +84,7 @@ fn written(e: &Expr, width: &impl Fn(SignalId) -> u32) -> Option<(SignalId, u32,
     }
 }
 
-fn targets<'s>(s: &'s Stmt, out: &mut Vec<(&'s Expr, verilox_span::Span)>) {
+pub(crate) fn targets<'s>(s: &'s Stmt, out: &mut Vec<(&'s Expr, verilox_span::Span)>) {
     match s {
         Stmt::Assign { lhs, span, .. } => out.extend(lhs.iter().map(|e| (e, *span))),
         Stmt::If {
@@ -142,7 +142,7 @@ fn first_member(e: &SyntaxNode) -> Option<String> {
     name
 }
 
-fn concat_parts(e: &Expr) -> Vec<&Expr> {
+pub(crate) fn concat_parts(e: &Expr) -> Vec<&Expr> {
     match &e.kind {
         ExprKind::Concat(parts) => parts.iter().flat_map(concat_parts).collect(),
         _ => vec![e],
@@ -1558,94 +1558,6 @@ impl Elab<'_> {
         for (span, name) in found {
             let message = format!("variable '{name}' has a continuous driver and another driver");
             self.diag(Code::VarDrivers, Some(span), message);
-        }
-    }
-
-    /// LRM 28.10, 28.12: a `pullup`, `pulldown` or weak driver gives way to
-    /// any other driver, so its value counts only on a net that has none.
-    pub(crate) fn weak_pulls(&mut self, id: InstanceId) {
-        let here = |p: &(InstanceId, Span)| p.0 == id;
-        if !self.pulls.iter().any(here) {
-            return;
-        }
-        let pulls: Vec<Span> = self.pulls.iter().filter(|p| here(p)).map(|p| p.1).collect();
-        self.pulls.retain(|p| !here(p));
-        let inst = &self.instances[id];
-        let width = |s: SignalId| {
-            self.instances[s.instance()]
-                .signals
-                .get(s.index())
-                .map_or(0, |x| x.ty.width())
-        };
-        // (source, signal, low bit, high bit)
-        let mut driven: Vec<(usize, SignalId, u32, u32)> = Vec::new();
-        let mut add = |k: usize, e: &Expr| {
-            for part in concat_parts(e) {
-                driven
-                    .extend(written(part, &width).map(|(s, l, w)| (k, s, l, l.saturating_add(w))));
-            }
-        };
-        for (k, p) in inst.processes.iter().enumerate() {
-            let mut out = Vec::new();
-            targets(&p.body, &mut out);
-            out.into_iter().for_each(|(e, _)| add(k, e));
-        }
-        for &c in &inst.children {
-            let child = &self.instances[c];
-            for (conn, port, _) in connected(child) {
-                let input = port.is_some_and(|p| p.direction == Direction::In)
-                    && child.kind != InstanceKind::Blackbox;
-                if let Some(e) = conn.expr.as_ref().filter(|_| !input) {
-                    add(usize::MAX, e);
-                }
-            }
-        }
-        let joined = |s: SignalId| {
-            let mut nets = inst.joined.iter().flat_map(|j| j.sides.iter().flatten());
-            nets.any(|e| written(e, &width).is_some_and(|w| w.0 == s))
-        };
-        let outside = |s: SignalId| {
-            let name = inst.signals.get(s.index()).map(|x| &x.name);
-            name.and_then(|n| inst.port(n))
-                .is_some_and(|p| matches!(p.direction, Direction::In | Direction::InOut))
-                || joined(s)
-        };
-        let weak: Vec<usize> = (0..inst.processes.len())
-            .filter(|&k| pulls.contains(&inst.processes[k].span))
-            .filter(|&k| {
-                driven.iter().filter(|d| d.0 == k).any(|own| {
-                    let clash = |d: &(usize, SignalId, u32, u32)| {
-                        d.0 != k && d.1 == own.1 && d.2 < own.3 && own.2 < d.3
-                    };
-                    outside(own.1) || driven.iter().any(clash)
-                })
-            })
-            .collect();
-        for k in weak {
-            let p = &mut self.instances[id].processes[k];
-            let span = p.span;
-            let mut what = "pull";
-            if let Stmt::Assign { rhs, .. } = &mut p.body {
-                let off = Expr {
-                    kind: ExprKind::Const(LogicVec::fill(rhs.width, Bit::Z)),
-                    ..rhs.clone()
-                };
-                let value = Expr {
-                    kind: std::mem::replace(&mut rhs.kind, ExprKind::Opaque(Vec::new())),
-                    ..rhs.clone()
-                };
-                let mut parts = vec![off];
-                if !matches!(value.kind, ExprKind::Const(_)) {
-                    what = "weak driver";
-                    parts.push(value);
-                }
-                rhs.kind = ExprKind::Opaque(parts);
-            }
-            let message = format!(
-                "{what} on a net with other drivers is not followed, \
-                 what the net is without them is unknown"
-            );
-            self.diag(Code::Unfollowed, Some(span), message);
         }
     }
 

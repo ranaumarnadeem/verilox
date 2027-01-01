@@ -8,7 +8,6 @@ mod iface;
 mod memory;
 mod outside;
 mod shared;
-mod tristate;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -19,8 +18,8 @@ use std::sync::Arc;
 use verilox_const::{Bit, LogicVec};
 use verilox_diag::{Code, Diagnostic};
 use verilox_elab::internal::{
-    cell_arrays, connected, covers_all, declared_full, definition_span, interfaces_behind, joined,
-    path_below, quoted, wired, Joined, Range,
+    cell_arrays, connected, contents, covers_all, declared_full, definition_span,
+    interfaces_behind, joined, path_below, quoted, subtree, wired, Joined, Range, Releases,
 };
 use verilox_elab::ir::{
     BinaryOp, CaseKind, Connection, Edge, Event, Expr, ExprKind, Function, Process, ProcessKind,
@@ -37,7 +36,6 @@ use iface::{own_interfaces, Ifaces};
 use memory::Memory;
 pub(crate) use outside::same_modules;
 use shared::{can_start, driven_outside, drives, drives_itself, started, starters, Bits};
-use tristate::{contents, subtree, Releases};
 
 /// Deepest a recursive function or task is expanded (LRM 13.4.2).
 const MAX_RECURSION: usize = 64;

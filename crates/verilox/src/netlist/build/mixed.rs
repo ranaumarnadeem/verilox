@@ -169,6 +169,13 @@ impl Module {
     }
 }
 
+/// Whether the item only pulls nets.
+fn is_pull(node: &SyntaxNode) -> bool {
+    let pulls = |k| matches!(k, SyntaxKind::KwPullup | SyntaxKind::KwPulldown);
+    let gate = ast::first_token(node).filter(|_| node.kind() == SyntaxKind::GateInstantiation);
+    pull(node).is_some() || gate.is_some_and(|t| pulls(t.kind()))
+}
+
 /// The items that make up the item at `node`, each with a place of its own.
 fn places(node: &SyntaxNode) -> Vec<SyntaxNode> {
     let kind = match node.kind() {
@@ -464,7 +471,12 @@ impl<'r> Builder<'r, '_> {
             self.process(p, &mut ranges);
         }
         let known = processes.is_some() || !text.children.is_empty();
-        let other = if known { Role::Reads } else { Role::Unknown };
+        let other = match known {
+            true => Role::Reads,
+            // A pull that never counts has no process.
+            false if is_pull(node) => Role::Drives,
+            false => Role::Unknown,
+        };
         let continuous = |p: &&Process| p.kind == ProcessKind::Continuous;
         let is_procedure = processes.iter().flatten().any(|p| !continuous(p));
         let writes = |role: Role| match role {

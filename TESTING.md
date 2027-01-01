@@ -719,7 +719,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-104 | `dataflow/udp_not_followed` | VLX-DATAFLOW, 29.6 | 3 | a table that is neither logic, a latch nor a register with a known next value: the output is unknown and reads the inputs; W-UNFOLLOWED |
 | DF-105 | `dataflow/clock_iff` | VLX-DATAFLOW, 9.4.2, 9.4.2.3 | 3 | the condition after iff enables the register, and an event control that starts the block of an always is its clock |
 | DF-106 | `dataflow/event_not_followed` | VLX-DATAFLOW, 9.4.2.3, 9.4.3, 15.5.1 | 3 | iff in a list of events, a second event control or a wait in an always block, and an event trigger give an unknown condition or value; W-UNFOLLOWED |
-| DF-107 | `dataflow/pull_weak` | VLX-DATAFLOW, 28.10, 6.6.5 | 3 | pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, or on an inout port, the pull is unknown and is not a second driver; W-UNFOLLOWED |
+| DF-107 | `dataflow/pull_weak` | VLX-DATAFLOW, 28.10, 6.6.5 | 3 | pullup, pulldown, tri0 and tri1 are constants on a net without another driver, per bit; with one, the pull counts where that is z, and on an inout port it is unknown; W-UNFOLLOWED |
 | DF-108 | `dataflow/net_two_way` | VLX-DATAFLOW, 28.8, 10.11, 6.6.4 | 3 | a tranif gate connects both ways and is followed one way, a trireg net keeps a charge that is not followed; W-UNFOLLOWED |
 | DF-109 | `dataflow/force_release` | VLX-DATAFLOW, 10.6.1, 10.6.2 | 3 | procedural assign and force give an unknown value, also to a signal of another instance; W-UNFOLLOWED for them, deassign and release |
 | DF-110 | `dataflow/udp_unnamed` | VLX-DATAFLOW, 29.8 | 3 | a primitive instance without a name drives its output like a named one |
@@ -1018,7 +1018,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-15006 | `dataflow/function_reads_hierarchy` | VLX-DATAFLOW, 13.4, 23.6, 23.8 | 3 | a call is not constant when the function reads through an interface, an instance, a block or a name above |
 | DF-15007 | `dataflow/upward_copied_instance` | VLX-DATAFLOW, 23.8 | 3 | every copy of a module gets the items that name an instance declared later above it |
 | EL-15001 | `elab/implicit_net_expression` | 6.10, 23.3 | 2 | undeclared names in an expression that is connected to a port or a gate are implicit nets, but not the base of a select; N-IMPLICIT-NET, E-UNDECLARED |
-| DF-15008 | `dataflow/weak_driver` | VLX-DATAFLOW, 28.3, 10.3 | 3 | a drive strength below strong matters only on a net with other drivers, and is reported there; W-UNFOLLOWED |
+| DF-15008 | `dataflow/weak_driver` | VLX-DATAFLOW, 28.3, 10.3 | 3 | a driver weaker than strong counts while the other drivers of its net are z, and one that is strong with one of its values is reported; W-UNFOLLOWED |
 | DF-15009 | `dataflow/udp_first_value` | VLX-DATAFLOW, 29 | 3 | a primitive whose output leaves its first value once and for all, with and without an initial value; W-UNFOLLOWED |
 | CG-15002 | `codegen/rtlil_sibling_read` | VLX-RTLIL, 23.6 | 3 | signals of instances written before their reader and outputs that are connected already keep one connection |
 | CG-15003 | `codegen/rtlil_write_below` | VLX-RTLIL, 23.6, 12.4 | 3 | registers and logic above that write a signal of an instance under a condition drive an input of its module |
@@ -1185,5 +1185,7 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-28083 | `codegen/emit_package_order` | VLX-EMIT, 26.3, 3.12.1, 26.2 | 3 | declarations outside modules and packages keep the order of the source, as they use each other |
 | CG-28084 | `codegen/emit_names_of_older_verilog` | VLX-EMIT, 22.14, 5.6.1, 5.6.2 | 3 | names that are keywords only in newer standards are escaped, also inside functions |
 | CG-28085 | `codegen/emit_primitive_edges` | VLX-EMIT, 29.3.6, 29.6 | 3 | edges of a primitive stay one symbol |
+| DF-28086 | `dataflow/pull_behind_z` | VLX-DATAFLOW, 28.10, 6.6.5, 10.3.4 | 3 | a pull counts where the other drivers of the net are z: assignments, gates, other bits, an instance, two equal pulls, and nets declared with a value |
+| CG-28087 | `codegen/rtlil_pull_behind_z` | VLX-RTLIL, 28.10, 6.6.5, 10.3.4 | 3 | rtlil drives a pulled net with its pull where the other drivers are z |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

@@ -38,6 +38,8 @@ lists its deprecations, removals, breaking changes and behavior changes.
   RTLIL. The dataflow followed one way, RTLIL refused them. `Origin::Joined` is
   the origin of such a driver, `joined <instance>` in JSON.
 - `Definition::timescale`. Both forms of Verilog output keep timescales.
+- A pull or weak driver counts where the other drivers of its net are z, as in
+  `tri1 t; assign t = en ? a : 1'bz;`. It was unknown, and RTLIL refused it.
 - `` `unconnected_drive`` gives open input ports their value, in every output.
   `Definition::unconnected_drive` has it.
 
@@ -63,6 +65,7 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - Elaborated Verilog wrote imports outside modules before the packages that they
   name, and both forms wrote an edge `(??)` of a primitive as `(? ?)` and names
   such as `bit` of older Verilog, which are keywords now, without a backslash.
+- `tri1 t = en ? a : 1'bz;` lost the pull, without a warning.
 - A declaration after an argument of an old-style function, as in `input v; reg
   [7:0] v;`, hid the value of the argument, which was unknown or 0.
 - A type used between its forward typedef and the typedef that completes it was
