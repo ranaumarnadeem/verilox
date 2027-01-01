@@ -5,7 +5,7 @@ use std::sync::Arc;
 use verilox_span::internal::on_large_stack;
 use verilox_span::{FileId, Span};
 use verilox_syntax::internal::{deep, green, DeepTree, GreenNode};
-use verilox_syntax::{EventKind, Expansion, Preprocessed, SyntaxKind, SyntaxNode};
+use verilox_syntax::{EventKind, Expansion, Preprocessed, SyntaxKind, SyntaxNode, TimeValue};
 
 use crate::internal::{child, name_of, Input, PARAMETERS};
 use crate::table::Table;
@@ -117,6 +117,7 @@ struct Directives {
     nettype: String,
     celldefine: bool,
     drive: Option<bool>,
+    timescale: Option<(TimeValue, TimeValue)>,
 }
 
 impl Default for Directives {
@@ -125,6 +126,7 @@ impl Default for Directives {
             nettype: "wire".to_string(),
             celldefine: false,
             drive: None,
+            timescale: None,
         }
     }
 }
@@ -211,6 +213,7 @@ impl Index {
                     default_nettype: state.nettype,
                     celldefine: state.celldefine,
                     unconnected_drive: state.drive,
+                    timescale: state.timescale,
                     library: f.library,
                 };
                 let names = match kind {
@@ -286,6 +289,11 @@ fn directive_states(
                 EventKind::EndCellDefine => state.celldefine = false,
                 EventKind::UnconnectedDrive(pull) => state.drive = Some(pull == "pull1"),
                 EventKind::NoUnconnectedDrive => state.drive = None,
+                EventKind::Timescale {
+                    unit, precision, ..
+                } => {
+                    state.timescale = Some((*unit, *precision));
+                }
                 _ => {}
             }
         }

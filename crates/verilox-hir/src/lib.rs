@@ -60,7 +60,7 @@ use std::sync::Arc;
 
 use verilox_span::{FileId, Span};
 use verilox_syntax::internal::below;
-use verilox_syntax::{Expansion, SyntaxKind, SyntaxNode, SyntaxToken};
+use verilox_syntax::{Expansion, SyntaxKind, SyntaxNode, SyntaxToken, TimeValue};
 
 use index::{Index, Tokens};
 
@@ -97,6 +97,8 @@ pub struct Definition {
     /// The value of input ports that an instance leaves open, declared after
     /// `` `unconnected_drive``: true for `pull1`.
     pub unconnected_drive: Option<bool>,
+    /// Unit and precision of the `` `timescale`` in effect at the declaration.
+    pub timescale: Option<(TimeValue, TimeValue)>,
     /// Comes from a library file (`-v`): resolves instances, never a top.
     pub library: bool,
 }

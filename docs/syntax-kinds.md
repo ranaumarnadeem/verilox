@@ -18,7 +18,7 @@
 | `NonAnsiPortList` | `(.b({a, c}), .f(y))` | NonAnsiPort |
 | `NonAnsiPort` | `.p({a, b[2:1]})` | Name, expressions |
 | `InterfacePortType` | `req_if.drive` | Name |
-| `ImportDecl` | `import base_pkg::*;` | ImportItem |
+| `ImportDecl` | `import first::part_t;` | ImportItem |
 | `ImportItem` | `base_pkg::byte_t` | Name |
 | `ExportDecl` | `export base_pkg::byte_t;` | ImportItem |
 | `DataDecl` | `automatic logic [3:0] k;` | DataType, Declarator |

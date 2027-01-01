@@ -818,30 +818,39 @@ fn body(source: &Source, wanted: Wanted) -> Body {
                         continue;
                     }
                 }
-                let pulled = pull(&node).filter(|_| value.is_none());
-                match net {
-                    true => {
-                        sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
-                        if pulled.is_some() {
-                            push_text(&mut sub, "( pull0 , pull1 )", SyntaxKind::Strength);
-                        }
+                let pulled = pull(&node);
+                let level = supply(&node).filter(|_| value.is_none()).or(pulled);
+                if let Some(high) = level {
+                    sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
+                    if pulled.is_some() {
+                        push_text(&mut sub, "( pull0 , pull1 )", SyntaxKind::Strength);
                     }
-                    false => sub.push(
-                        "initial",
-                        SyntaxKind::KwInitial,
-                        SyntaxKind::InitialConstruct,
-                    ),
-                }
-                sub.ident(own, SyntaxKind::NameExpr);
-                sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
-                if let Some(e) = value {
-                    sub.expr(&e, 0);
-                } else {
-                    let level = supply(&node).or(pulled).unwrap_or_default();
-                    let text = if level { "'1" } else { "'0" };
+                    sub.ident(own.clone(), SyntaxKind::NameExpr);
+                    sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
+                    let text = if high { "'1" } else { "'0" };
                     sub.push(text, SyntaxKind::UnbasedUnsized, SyntaxKind::LiteralExpr);
+                    sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
                 }
-                sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
+                if let Some(e) = value {
+                    if net {
+                        sub.push("assign", SyntaxKind::KwAssign, SyntaxKind::ContinuousAssign);
+                        let decl = node.parent().into_iter().flat_map(|d| d.children());
+                        let is_kept =
+                            |k| matches!(k, SyntaxKind::Strength | SyntaxKind::DelayControl);
+                        decl.filter(|c| is_kept(c.kind()))
+                            .for_each(|c| sub.node(&c));
+                    } else {
+                        sub.push(
+                            "initial",
+                            SyntaxKind::KwInitial,
+                            SyntaxKind::InitialConstruct,
+                        );
+                    }
+                    sub.ident(own, SyntaxKind::NameExpr);
+                    sub.push("=", SyntaxKind::Eq, SyntaxKind::AssignItem);
+                    sub.expr(&e, 0);
+                    sub.push(";", SyntaxKind::Semi, SyntaxKind::ContinuousAssign);
+                }
             }
             SyntaxKind::NonAnsiPort => {
                 let (name, inner) = ast::listed_port(&node);
@@ -1111,6 +1120,12 @@ impl Source<'_> {
             false => ("interface", SyntaxKind::KwInterface),
         };
         p.push(word, open, SyntaxKind::ModuleDecl);
+        if self
+            .decl
+            .is_some_and(|d| ast::has_token(d, SyntaxKind::KwAutomatic))
+        {
+            p.push("automatic", SyntaxKind::KwAutomatic, SyntaxKind::ModuleDecl);
+        }
         let name = ident(&self.spec.name);
         let kind = ident_kind(&name);
         p.push(name, kind, SyntaxKind::Name);
@@ -1244,6 +1259,9 @@ impl Source<'_> {
         let blocks = block_decls_text(inst, self.lib, self.known, types);
         let is_module = inst.kind != InstanceKind::Interface;
         self.header(p, is_module, &mut body.initial);
+        for d in self.decl.iter() {
+            ast::children(d, SyntaxKind::TimeunitDecl).for_each(|u| p.node(&u));
+        }
         let after_signals = self.declarations(p, blocks.types);
         signals(p, inst, types, &mut body.initial);
         p.toks.extend(after_signals);
@@ -1375,14 +1393,28 @@ fn elaborated(design: &Design, lib: &Library) -> Verilog {
     let (specs, names) = specializations(design, false);
     shared(&mut p, design, lib, &specs);
     let mut diagnostics = Vec::new();
+    let mut text = String::new();
+    let mut timescale = None;
     for spec in &specs {
+        let now = lib
+            .find(&design[spec.inst].definition)
+            .and_then(|d| d.timescale);
+        if now != timescale {
+            text.push_str(&layout(&std::mem::take(&mut p.toks)));
+            text.push_str(&match now {
+                Some((unit, precision)) => format!("`timescale {unit} / {precision}\n"),
+                None => "`resetall\n".to_string(),
+            });
+            timescale = now;
+        }
         with_source(design, lib, spec, &names, false, |source| {
             source.report(&mut diagnostics);
             source.module(&mut p);
         });
     }
+    text.push_str(&layout(&p.toks));
     Verilog {
-        text: layout(&p.toks),
+        text,
         diagnostics: distinct(diagnostics),
     }
 }
@@ -1390,12 +1422,17 @@ fn elaborated(design: &Design, lib: &Library) -> Verilog {
 /// What the modules of `specs` use from outside: compilation-unit
 /// declarations, packages and primitives.
 fn shared(p: &mut Printer, design: &Design, lib: &Library, specs: &[Spec]) {
-    for item in lib.unit_items() {
-        p.node(&item);
-    }
+    // In the order of the source, as they can use each other.
+    let items: HashSet<SyntaxNode> = lib.unit_items().collect();
     let packages = lib.definitions.iter();
-    for d in packages.filter(|d| d.kind == DefKind::Package) {
-        annotated(p, &d.node);
+    let packages = packages.filter(|d| d.kind == DefKind::Package);
+    let packages: HashSet<&SyntaxNode> = packages.map(|d| &d.node).collect();
+    for node in lib.units.iter().flat_map(|u| u.root.children()) {
+        if items.contains(&node) {
+            p.node(&node);
+        } else if packages.contains(&node) {
+            annotated(p, &node);
+        }
     }
     let used = primitives(design, lib, specs);
     for d in lib.definitions.iter() {

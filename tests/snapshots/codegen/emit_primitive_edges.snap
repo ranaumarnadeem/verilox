@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: edges of a primitive stay one symbol
+input_file: tests/fixtures/codegen/emit_primitive_edges.v
+---
+== diagnostics ==
+(none)
+== output ==
+primitive ff (q, c, d, n);
+  output q;
+  reg q;
+  input c, d, n;
+  table
+    (01) 0 ? : ? : 0;
+    (01) 1 ? : ? : 1;
+    (?0) ? ? : ? : -;
+    ? (??) ? : ? : -;
+    ? ? * : ? : x;
+  endtable
+endprimitive
+
+module top (input logic c, input logic d, input logic n, output wire logic q);
+  ff u (q, c, d, n);
+endmodule

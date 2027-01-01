@@ -1,0 +1,21 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "names that are keywords only in newer standards are escaped, also inside functions"
+input_file: tests/fixtures/codegen/emit_names_of_older_verilog.v
+---
+== diagnostics ==
+(none)
+== output ==
+module top (input logic [3:0] a, output wire logic [3:0] y);
+  function [3:0] flip;
+    input [3:0] \bit ;
+    reg [3:0] \local ;
+    begin
+      \local = ~\bit ;
+      flip = \local ;
+    end
+  endfunction
+  wire logic [3:0] \do ;
+  assign \do = flip(a);
+  assign y = \do ;
+endmodule

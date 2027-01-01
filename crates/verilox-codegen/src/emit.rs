@@ -19,17 +19,24 @@ pub fn emit(root: &SyntaxNode) -> String {
 fn file(root: &SyntaxNode) -> String {
     let mut out = String::new();
     let mut p = Printer::new(None);
-    let drives = open_input_directives(root);
-    let mut drive = "`nounconnected_drive";
+    let mut directives = directives(root).into_iter().peekable();
+    let mut drive = "`nounconnected_drive".to_string();
+    let mut scale = String::new();
     for item in root.children() {
         let start = item.text_range().start().into();
-        let before = drives.partition_point(|(at, _)| *at < start);
-        let now = before.checked_sub(1).map_or(drive, |i| drives[i].1);
-        if now != drive {
-            out.push_str(&layout(&p.toks));
-            out.push_str(&format!("{now}\n"));
-            p = Printer::new(None);
-            drive = now;
+        let (mut now, mut unit) = (drive.clone(), scale.clone());
+        while let Some((_, text)) = directives.next_if(|(at, _)| *at < start) {
+            match text.starts_with("`timescale") {
+                true => unit = text,
+                false => now = text,
+            }
+        }
+        for (now, last) in [(now, &mut drive), (unit, &mut scale)] {
+            if now != *last {
+                out.push_str(&layout(&std::mem::take(&mut p.toks)));
+                out.push_str(&format!("{now}\n"));
+                *last = now;
+            }
         }
         match item.kind() {
             SyntaxKind::ModuleDecl | SyntaxKind::InterfaceDecl => module(&mut p, &item),
@@ -40,8 +47,9 @@ fn file(root: &SyntaxNode) -> String {
     out
 }
 
-/// Where a directive changes the value of open inputs, with the directive.
-fn open_input_directives(root: &SyntaxNode) -> Vec<(u32, &'static str)> {
+/// The directives that change the value of open inputs or the time unit, each
+/// with its place.
+fn directives(root: &SyntaxNode) -> Vec<(u32, String)> {
     let mut next = 0;
     let tokens = below(root.green()).filter_map(|e| e.into_token());
     let mut tokens = tokens
@@ -56,11 +64,26 @@ fn open_input_directives(root: &SyntaxNode) -> Vec<(u32, &'static str)> {
     while let Some((start, t)) = tokens.next() {
         let now = match t.text() {
             "`unconnected_drive" => match tokens.next().map(|(_, t)| t.text()) {
-                Some("pull0") => "`unconnected_drive pull0",
-                Some("pull1") => "`unconnected_drive pull1",
+                Some(pull @ ("pull0" | "pull1")) => format!("`unconnected_drive {pull}"),
                 _ => continue,
             },
-            "`nounconnected_drive" | "`resetall" => "`nounconnected_drive",
+            "`nounconnected_drive" | "`resetall" => "`nounconnected_drive".to_string(),
+            "`timescale" => {
+                // `1ns/1ps` or `1 ns / 1 ps`.
+                let is_unit = |w: &String| w.ends_with('s');
+                let mut words = Vec::new();
+                while words.iter().filter(|w| is_unit(w)).count() < 2 {
+                    match tokens.next().map(|(_, t)| t.text()) {
+                        Some(w) if !w.starts_with('`') => words.push(w.to_string()),
+                        _ => break,
+                    }
+                }
+                let text = words.concat();
+                match text.split_once('/') {
+                    Some((unit, precision)) => format!("`timescale {unit} / {precision}"),
+                    None => continue,
+                }
+            }
             _ => continue,
         };
         out.push((start, now));

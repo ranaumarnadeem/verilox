@@ -1168,6 +1168,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-28065 | `codegen/rtlil_port_name_twice` | VLX-RTLIL, 23.2.2.1 | 3 | rtlil names the second of two ports with one name by its position |
 | CG-28066 | `codegen/emit_port_name_twice` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output names the second of two ports with one name by its position |
 | DF-28067 | `dataflow/loop_too_long` | VLX-DATAFLOW, 12.7.1, 12.7.2, 12.7.3, 12.7.4, 9.4.1 | 3 | loops with too many rounds are one round and take none from the loops after them |
+| CG-28068 | `codegen/emit_delays` | VLX-EMIT, 9.4.5, 5.7.1, 10.3.3, 10.3.4, 6.6.5 | 3 | a delay and the value after it stay two numbers, and nets with a value keep their delay, strength and pull |
+| CG-28069 | `codegen/emit_timescale` | VLX-EMIT, 22.7, 3.14.2, 6.21 | 3 | modules keep their timescale, time unit and the lifetime of their functions |
 | PP-28070 | `preprocess/macro_name_from_argument` | 22.5.1 | 1 | an argument names a macro, `` next to a blank joins nothing, and a joined name can be the one of a macro |
 | PP-28071 | `preprocess/directive_values` | 22.7, 22.8, 22.9, 22.14, 22.5.1 | 1 | values of directives come from macros, stand on a later line or between comments |
 | PA-28072 | `parse/delay_before_base` | 9.4.5, 5.7.1 | 1 | a delay in an assignment has no base, so the base after it starts the value |
@@ -1180,5 +1182,8 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-28080 | `dataflow/wildcard_empty_port` | VLX-DATAFLOW, 23.3.2.4, 23.2.2.1 | 3 | a wildcard connection leaves an empty place of an old-style header open |
 | DF-28081 | `dataflow/path_in_other_top` | VLX-DATAFLOW, 23.6, 23.3.1 | 3 | a path into another top module is valid and not followed; W-UNFOLLOWED |
 | DF-28082 | `dataflow/specparam_in_block` | VLX-DATAFLOW, 6.20.5, 30.3, 30.7.1 | 3 | specparams of a specify block are constants of the module, pulse limits and alternatives in it are skipped |
+| CG-28083 | `codegen/emit_package_order` | VLX-EMIT, 26.3, 3.12.1, 26.2 | 3 | declarations outside modules and packages keep the order of the source, as they use each other |
+| CG-28084 | `codegen/emit_names_of_older_verilog` | VLX-EMIT, 22.14, 5.6.1, 5.6.2 | 3 | names that are keywords only in newer standards are escaped, also inside functions |
+| CG-28085 | `codegen/emit_primitive_edges` | VLX-EMIT, 29.3.6, 29.6 | 3 | edges of a primitive stay one symbol |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

@@ -972,7 +972,12 @@ impl Rename for ItemNames<'_> {
             .filter_map(|a| ast::name_of(&a))
             .collect();
         let all = self.known.marked.is_some();
-        let value = |p: &String| self.simple(p, arg, false).or(all.then(String::new));
+        // An empty place of the header has no name to connect.
+        let is_open = |p: &String| all || p.starts_with("port$");
+        let value = |p: &String| {
+            let found = self.simple(p, arg, false);
+            found.or_else(|| is_open(p).then(String::new))
+        };
         self.ports
             .iter()
             .filter(|p| !given.contains(*p))

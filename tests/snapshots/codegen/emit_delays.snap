@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a delay and the value after it stay two numbers, and nets with a value keep their delay, strength and pull"
+input_file: tests/fixtures/codegen/emit_delays.sv
+---
+== diagnostics ==
+N-NONSYNTH 7:10 delay control is kept but ignored by analysis
+== output ==
+module top (input logic clk, input logic [3:0] a, output logic [3:0] q, output logic [3:0] r, output logic [3:0] s, output wire logic y, output wire logic z, output wire logic p);
+  wire logic late;
+  wire logic light;
+  wire logic held;
+  always_ff @(posedge clk) begin
+    q <= #1 4'd5;
+    r <= #1 0 + 8 * a;
+    s <= #(1) 'hc;
+  end
+  assign #2 late = a[0];
+  assign (weak0, weak1) #3 light = a[1];
+  assign (pull0, pull1) held = '0;
+  assign held = a[2] ? a[3] : 1'bz;
+  assign y = late;
+  assign z = light;
+  assign p = held;
+endmodule

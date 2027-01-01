@@ -37,6 +37,7 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - `tran`, `rtran` and `alias` connect nets both ways, in the dataflow and in
   RTLIL. The dataflow followed one way, RTLIL refused them. `Origin::Joined` is
   the origin of such a driver, `joined <instance>` in JSON.
+- `Definition::timescale`. Both forms of Verilog output keep timescales.
 - `` `unconnected_drive`` gives open input ports their value, in every output.
   `Definition::unconnected_drive` has it.
 
@@ -55,6 +56,13 @@ lists its deprecations, removals, breaking changes and behavior changes.
 
 ### Fixed
 
+- Both forms of Verilog output wrote `a <= #1 4'd5;` as `a <= #14'd5;`, and
+  `#1 0 + b` as `#10 + b`.
+- Elaborated Verilog lost the delay, strength and pull of a net declared with a
+  value, as in `wire #2 w = a;` or `tri0 t = a;`, and the `automatic` of a module.
+- Elaborated Verilog wrote imports outside modules before the packages that they
+  name, and both forms wrote an edge `(??)` of a primitive as `(? ?)` and names
+  such as `bit` of older Verilog, which are keywords now, without a backslash.
 - A declaration after an argument of an old-style function, as in `input v; reg
   [7:0] v;`, hid the value of the argument, which was unknown or 0.
 - A type used between its forward typedef and the typedef that completes it was

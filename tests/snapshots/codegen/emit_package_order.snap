@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "declarations outside modules and packages keep the order of the source, as they use each other"
+input_file: tests/fixtures/codegen/emit_package_order.sv
+---
+== diagnostics ==
+(none)
+== output ==
+package first;
+  typedef logic [3:0] part_t;
+endpackage
+
+import first:: *;
+typedef struct packed { part_t hi, lo; } pair_t;
+package second;
+  import first::part_t;
+  function automatic part_t low(logic [7:0] v);
+    return v[3:0];
+  endfunction
+endpackage
+
+module top (input logic [7:0] a, output first::part_t y, output first::part_t z);
+  pair_t p;
+  assign p = a;
+  assign y = p.hi;
+  assign z = second::low(a);
+endmodule

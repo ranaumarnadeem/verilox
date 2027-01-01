@@ -116,13 +116,13 @@ impl<'r> Printer<'r> {
             (Colon, CaseItem | CaseGenerateItem | PatternItem) => glue_prev = true,
             _ => {}
         }
-        if parent == LiteralExpr
-            && self
-                .toks
-                .last()
-                .is_some_and(|t| t.parent == LiteralExpr && t.glue_next)
-        {
-            glue_prev = true;
+        if parent == LiteralExpr {
+            // `4'd5` is one literal, `#1 4'd5` has two.
+            let before = self.toks.last().filter(|t| t.parent == LiteralExpr);
+            glue_prev |= matches!(
+                (before.map(|t| t.kind), kind),
+                (Some(IntLiteral), IntegerBase) | (Some(IntegerBase), BasedDigits)
+            );
         }
         if parent == UdpEntry && kind != RParen {
             // An edge such as (01) is one symbol.
@@ -131,9 +131,6 @@ impl<'r> Printer<'r> {
                     .toks
                     .last()
                     .is_some_and(|t| t.kind == LParen && t.parent == UdpEntry);
-        }
-        if parent == LiteralExpr {
-            glue_next = matches!(kind, IntLiteral | IntegerBase);
         }
         self.toks.push(Tok {
             text,
@@ -157,7 +154,11 @@ impl<'r> Printer<'r> {
             ) => SyntaxKind::LiteralExpr,
             _ => parent,
         };
-        self.push(t.text(), k, parent);
+        // A name of older Verilog can be a keyword now.
+        match k {
+            SyntaxKind::Ident => self.ident(ident(t.text()), parent),
+            _ => self.push(t.text(), k, parent),
+        }
     }
 
     fn mark_unary(&mut self) {
@@ -186,10 +187,20 @@ impl<'r> Printer<'r> {
                 rowan::NodeOrToken::Token(t) => self.token(&t, k),
                 rowan::NodeOrToken::Node(c) => match c.kind() {
                     SyntaxKind::Name => self.name(&c),
+                    SyntaxKind::DelayControl if is_before_base(&c) => self.closed_delay(&c),
                     _ => self.node(&c),
                 },
             }
         }
+    }
+
+    /// A delay such as `#1` in parentheses, as `#1 'd5` can be read as one
+    /// with the value `1'd5`.
+    fn closed_delay(&mut self, n: &SyntaxNode) {
+        self.push("#", SyntaxKind::Hash, SyntaxKind::DelayControl);
+        self.push("(", SyntaxKind::LParen, SyntaxKind::DelayControl);
+        n.children().for_each(|c| self.node(&c));
+        self.push(")", SyntaxKind::RParen, SyntaxKind::DelayControl);
     }
 
     fn name(&mut self, n: &SyntaxNode) {
@@ -513,6 +524,19 @@ fn operator_char(c: char) -> bool {
     "+-*/%&|^~!<>=?:".contains(c)
 }
 
+/// Whether the delay `n` ends in a number that a base follows.
+fn is_before_base(n: &SyntaxNode) -> bool {
+    let Some(last) = n
+        .last_token()
+        .filter(|t| t.kind() == SyntaxKind::IntLiteral)
+    else {
+        return false;
+    };
+    let mut after = std::iter::successors(last.next_token(), |t| t.next_token());
+    let next = after.find(|t| !t.kind().is_trivia());
+    next.is_some_and(|t| t.kind() == SyntaxKind::IntegerBase)
+}
+
 /// Lays tokens out: single spaces, a line per statement or declaration,
 /// two-space indentation inside blocks.
 pub(crate) fn layout(toks: &[Tok]) -> String {
@@ -554,9 +578,9 @@ pub(crate) fn layout_at(toks: &[Tok], mut indent: usize) -> String {
             let merge = p.text.chars().last().is_some_and(operator_char)
                 && t.text.chars().next().is_some_and(operator_char);
             let escaped = p.kind == EscapedIdent;
-            // A size sticks to its base, not to what follows the literal.
-            let sticks = p.glue_next && (p.parent != LiteralExpr || t.parent == LiteralExpr);
-            if escaped || merge || !(sticks || t.glue_prev) {
+            // An edge such as (??) is one symbol.
+            let merge = merge && !(p.parent == UdpEntry && p.glue_next);
+            if escaped || merge || !(p.glue_next || t.glue_prev) {
                 out.push(' ');
             }
         }
