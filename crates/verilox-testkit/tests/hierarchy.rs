@@ -33,17 +33,49 @@ struct Module {
     /// Registers that an `initial` procedure above may start: their
     /// declarations have a value, which comes first (LRM 6.21).
     starts: Vec<Named>,
+    /// Inputs that an instance may leave out: with a default, or pulled by their
+    /// type.
+    optional: Vec<(String, u32, Optional)>,
+    /// Whether any input may be left out, as `` `unconnected_drive`` gives it
+    /// this value.
+    drive: Option<bool>,
+    /// The widths of the members of a structure that is an input `pi` and an
+    /// output `po`.
+    pair: Option<(u32, u32)>,
+    /// The width of the elements of two arrays, an input `vi` and an output
+    /// `vo`.
+    list: Option<u32>,
+    /// Packages and primitives.
+    outside: Vec<String>,
     header: String,
     items: Vec<String>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Optional {
+    Default(u32),
+    Pull(bool),
+}
+
 impl Module {
     fn text(&self) -> String {
-        format!(
+        let text = format!(
             "{}\n  {}\nendmodule\n",
             self.header,
             self.items.join("\n  ")
-        )
+        );
+        match self.drive {
+            Some(high) => format!(
+                "`unconnected_drive pull{}\n{text}`nounconnected_drive\n",
+                u32::from(high)
+            ),
+            None => text,
+        }
+    }
+
+    /// Whether only a header with the types of its ports can declare them.
+    fn needs_types(&self) -> bool {
+        !self.optional.is_empty() || self.pair.is_some() || self.list.is_some()
     }
 }
 
@@ -56,16 +88,25 @@ impl Case {
     /// The modules that the top module uses.
     fn text(&self) -> String {
         let mut texts: Vec<String> = Vec::new();
+        let mut outside = String::new();
         for m in self.modules.iter().rev() {
             let used = format!("{} ", m.name);
             if texts.is_empty() || texts.iter().any(|t| t.contains(&used)) {
                 texts.push(m.text());
+                outside += &m.outside.concat();
             }
         }
         format!(
-            "`default_nettype none\n{}`default_nettype wire\n",
+            "`default_nettype none\n{outside}{}`default_nettype wire\n",
             texts.concat()
         )
+    }
+
+    /// The primitives, which RTLIL and the gates use as cells.
+    fn primitives(&self) -> String {
+        let outside = self.modules.iter().flat_map(|m| &m.outside);
+        let primitives = outside.filter(|t| t.starts_with("primitive "));
+        primitives.cloned().collect()
     }
 
     fn top(&self) -> &Module {
@@ -194,6 +235,115 @@ impl Writer<'_> {
         }
     }
 
+    /// A net whose type joins its drivers.
+    fn wired(&mut self) {
+        let (n, w) = (self.fresh("w"), self.width());
+        let kind = self.r.pick(&["wand", "wor", "triand", "trior"]);
+        let mut text = format!("{kind} {}{n}_net;", range(w));
+        for _ in 0..2 + self.r.below(2) {
+            let e = self.expression(1);
+            let _ = write!(text, " assign {n}_net = {w}'({e}) ^ {w}'d0;");
+        }
+        // Icarus makes one net of a wired net and one that is assigned to it or
+        // from it.
+        let _ = match self.r.below(2) {
+            0 => write!(text, " wire {}{n} = {n}_net ^ {w}'d0;", range(w)),
+            _ => write!(text, " logic {}{n}; always_comb {n} = {n}_net;", range(w)),
+        };
+        self.item(text);
+        self.ready(&n, w);
+    }
+
+    /// A net that has a value while nothing drives it.
+    fn pulled(&mut self) {
+        let (n, w) = (self.fresh("t"), self.width());
+        let kind = self.r.pick(&["tri0", "tri1"]);
+        // Yosys makes one net of a net that is always driven and its value.
+        let on = format!("{{{}, {}top.s}}", self.leaf(), self.start);
+        let e = self.expression(1);
+        // A value that can be z itself is not followed.
+        let value = format!("^{on} ? {w}'({e}) ^ {w}'d0 : {{{w}{{1'bz}}}}");
+        let text = match self.r.below(2) {
+            0 => format!("{kind} {}{n} = {value};", range(w)),
+            _ => format!("{kind} {}{n}; assign {n} = {value};", range(w)),
+        };
+        self.item(text);
+        self.ready(&n, w);
+    }
+
+    /// An instance of a primitive: a table of three inputs, or a flip-flop.
+    fn primitive(&mut self) {
+        let (n, u) = (self.fresh("c"), self.fresh("u"));
+        let name = format!("{}_{n}", self.module.name);
+        let (a, b) = (self.leaf(), self.leaf());
+        if self.r.below(3) == 0 {
+            self.module.outside.push(format!(
+                "primitive {name} (q, c, d);
+  output reg q;
+  input c, d;
+  initial q = 1'b0;
+  table
+    (01) 0 : ? : 0;
+    (01) 1 : ? : 1;
+    (?0) ? : ? : -;
+    ? * : ? : -;
+  endtable
+endprimitive
+"
+            ));
+            self.item(format!("wire {n}; {name} {u} ({n}, clk, ^{a});"));
+            self.module.changing.push((n, 1));
+            return;
+        }
+        let c = self.leaf();
+        let mut rows = String::new();
+        for k in 0..8 {
+            let v = self.r.below(2);
+            let _ = writeln!(rows, "    {} {} {} : {v};", k >> 2, k >> 1 & 1, k & 1);
+        }
+        self.module.outside.push(format!(
+            "primitive {name} (o, a, b, c);
+  output o;
+  input a, b, c;
+  table
+{rows}  endtable
+endprimitive
+"
+        ));
+        self.item(format!("wire {n}; {name} {u} ({n}, ^{a}, ^{b}, ^{c});"));
+        self.ready(&n, 1);
+    }
+
+    /// A task with outputs or a function, and a procedure that calls it.
+    fn task(&mut self) {
+        let (t, y, z) = (self.fresh("t"), self.fresh("y"), self.fresh("z"));
+        let (a, b, c) = (self.width(), self.width(), self.width());
+        self.plain = true;
+        let (e, x) = (self.expression(1), self.expression(1));
+        self.plain = false;
+        let (ra, rb, rc) = (range(a), range(b), range(c));
+        let work = format!("y = {b}'(x + z); z = z ^ {c}'(x);");
+        let (declared, call) = match self.r.below(3) {
+            0 => (
+                format!("task automatic {t}(input logic {ra}x, output logic {rb}y, inout logic {rc}z); {work} endtask"),
+                format!("{t}({a}'({x}), {y}, {z});"),
+            ),
+            1 => (
+                format!("task {t}; input {ra}x; output {rb}y; inout {rc}z; begin {work} end endtask"),
+                format!("{t}({a}'({x}), {y}, {z});"),
+            ),
+            _ => (
+                format!("function automatic logic {rb}{t}(input logic {ra}x, input logic {rc}z); logic {rb}y; {work} return y; endfunction"),
+                format!("{y} = {t}({a}'({x}), {z});"),
+            ),
+        };
+        self.item(format!(
+            "{declared} logic {rb}{y}; logic {rc}{z}; always_comb begin {z} = {c}'({e}); {call} end"
+        ));
+        self.ready(&y, b);
+        self.ready(&z, c);
+    }
+
     fn register(&mut self) {
         let (n, w) = (self.fresh("r"), self.width());
         let (first, reset) = (self.constant(w), self.constant(w));
@@ -295,7 +445,46 @@ impl Writer<'_> {
         let (mut nets, mut list, mut names) = (String::new(), vec![".clk(clk)".into()], Vec::new());
         for (p, w) in &m.inputs {
             let e = self.expression(1);
-            list.push(format!(".{p}({}'({e}))", w * copies));
+            match m.drive.is_some() && self.r.below(3) == 0 {
+                true if self.r.below(2) == 0 => {}
+                true => list.push(format!(".{p}()")),
+                false => list.push(format!(".{p}({}'({e}))", w * copies)),
+            }
+        }
+        for (p, w, kind) in &m.optional {
+            let e = self.expression(1);
+            match (self.r.below(3), kind) {
+                (0, _) => {}
+                (1, Optional::Pull(_)) => list.push(format!(".{p}()")),
+                _ => list.push(format!(".{p}({}'({e}))", w * copies)),
+            }
+        }
+        if let Some((hi, lo)) = m.pair {
+            let (i, o) = (self.fresh("p"), self.fresh("p"));
+            let (a, b) = (self.expression(1), self.expression(1));
+            let (a, b) = (format!("{hi}'({a})"), format!("{lo}'({b})"));
+            let ty = format!("{}_types::pair_t", m.name);
+            // Icarus reads no `'{...}` in a continuous assignment.
+            let value = match self.r.below(2) {
+                0 => format!("assign {i} = {{{a}, {b}}};"),
+                _ => format!("assign {i}.hi = {a}; assign {i}.lo = {b};"),
+            };
+            let _ = write!(nets, "{ty} {i}; {value} {ty} {o}; ");
+            list.push(format!(".pi({i}), .po({o})"));
+            names.push((format!("{o}.hi"), hi));
+            names.push((format!("{o}.lo"), lo));
+        }
+        if let Some(w) = m.list {
+            let (i, o) = (self.fresh("v"), self.fresh("v"));
+            let (a, b) = (self.expression(1), self.expression(1));
+            let _ = write!(
+                nets,
+                "logic {0}{i} [0:1]; assign {i}[0] = {w}'({a}); assign {i}[1] = {w}'({b}); logic {0}{o} [0:1]; ",
+                range(w)
+            );
+            list.push(format!(".vi({i}), .vo({o})"));
+            names.push((format!("{o}[0]"), w));
+            names.push((format!("{o}[1]"), w));
         }
         for (p, w) in &m.outputs {
             let (n, w) = (self.fresh("o"), w * copies);
@@ -353,8 +542,14 @@ impl Writer<'_> {
 
     fn instance(&mut self, m: &Module) {
         let u = self.fresh("u");
+        // Icarus has no defaults of ports for arrays of instances.
+        let is_default = |o: &(String, u32, Optional)| matches!(o.2, Optional::Default(_));
+        let can_repeat = m.pad.is_none()
+            && m.pair.is_none()
+            && m.list.is_none()
+            && !m.optional.iter().any(is_default);
         let copies = match self.r.below(4) {
-            0 if m.pad.is_none() => 2,
+            0 if can_repeat => 2,
             _ => 1,
         };
         let (nets, list, names) = self.connections(m, copies);
@@ -430,8 +625,12 @@ impl Writer<'_> {
 
     fn body(&mut self, below: &[Module]) {
         for _ in 0..3 + self.r.below(5) {
-            match self.r.below(8) {
+            match self.r.below(12) {
                 0 => self.net(),
+                8 => self.wired(),
+                9 => self.pulled(),
+                10 => self.primitive(),
+                11 => self.task(),
                 1 | 2 => self.register(),
                 3 => self.named_block(),
                 4 => self.memory(),
@@ -451,7 +650,8 @@ impl Writer<'_> {
     /// that drive the outputs.
     fn header(&mut self) {
         let mut m = std::mem::take(&mut self.module);
-        let old = self.r.below(3) == 0;
+        // Icarus leaves open inputs of such a header without their value.
+        let old = self.r.below(3) == 0 && !m.needs_types() && m.drive.is_none();
         let mut ports = vec![(String::from("input"), String::from("clk"), 1)];
         ports.extend(
             m.inputs
@@ -509,6 +709,20 @@ impl Writer<'_> {
                 declared.push(format!("{dir} {}{n};", range(w)));
             }
         }
+        for (n, w, kind) in &m.optional {
+            list.push(match kind {
+                Optional::Default(v) => format!("input logic {}{n} = {w}'d{v}", range(*w)),
+                Optional::Pull(high) => format!("input tri{} {}{n}", u32::from(*high), range(*w)),
+            });
+        }
+        if m.pair.is_some() {
+            let ty = format!("{}_types::pair_t", m.name);
+            list.push(format!("input {ty} pi, output {ty} po"));
+        }
+        if let Some(w) = m.list {
+            let r = range(w);
+            list.push(format!("input logic {r}vi [0:1], output logic {r}vo [0:1]"));
+        }
         let parameter = match m.parameter {
             true => "#(parameter [3:0] P = 5) ",
             false => "",
@@ -564,8 +778,41 @@ fn random_case(r: &mut Random, start: &str) -> Case {
             }
             w.module.pad = (w.r.below(4) == 0).then(|| w.width());
             w.module.parameter = w.r.below(3) == 0;
+            w.module.drive = (w.r.below(6) == 0).then(|| w.r.below(2) == 1);
+            // Icarus refuses `tri0` and `tri1` under `` `unconnected_drive``.
+            if w.module.drive.is_none() && w.r.below(4) == 0 {
+                let (width, high) = (w.width(), w.r.below(2) == 1);
+                w.module
+                    .optional
+                    .push(("pull".into(), width, Optional::Pull(high)));
+            }
+            if w.r.below(4) == 0 {
+                let width = w.width();
+                let value = w.r.below(1 << width);
+                w.module
+                    .optional
+                    .push(("def".into(), width, Optional::Default(value)));
+            }
+            w.module.pair = (w.r.below(5) == 0).then(|| (w.width(), w.width()));
+            w.module.list = (w.r.below(6) == 0).then(|| w.width());
         }
         w.pool.clone_from(&w.module.inputs);
+        let optional = w.module.optional.iter();
+        w.pool
+            .extend(optional.map(|(n, width, _)| (n.clone(), *width)));
+        if let Some((hi, lo)) = w.module.pair {
+            w.pool.extend([("pi.hi".into(), hi), ("pi.lo".into(), lo)]);
+            let package = format!("{}_types", w.module.name);
+            w.module.outside.push(format!(
+                "package {package};\n  typedef struct packed {{logic {}hi; logic {}lo;}} pair_t;\nendpackage\n",
+                range(hi),
+                range(lo)
+            ));
+        }
+        if let Some(width) = w.module.list {
+            w.pool
+                .extend([("vi[0]".into(), width), ("vi[1]".into(), width)]);
+        }
         if !top && w.r.below(3) == 0 {
             w.pool.push((format!("{start}top.s"), 1));
         }
@@ -584,6 +831,16 @@ fn random_case(r: &mut Random, start: &str) -> Case {
             w.item(format!("assign {n} = {e};"));
             w.module.outputs.push(((*n).into(), width));
         }
+        if let Some((hi, lo)) = w.module.pair {
+            let (a, b) = (w.expression(1), w.expression(1));
+            w.item(format!("assign po = {{{hi}'({a}), {lo}'({b})}};"));
+        }
+        if let Some(width) = w.module.list {
+            let (a, b) = (w.expression(1), w.expression(1));
+            w.item(format!(
+                "assign vo[0] = {width}'({a}) ^ {width}'d0; assign vo[1] = {width}'({b}) ^ {width}'d0;"
+            ));
+        }
         if let Some(width) = w.module.pad {
             let e = w.expression(1);
             w.item(format!(
@@ -598,11 +855,20 @@ fn random_case(r: &mut Random, start: &str) -> Case {
 
 /// The Verilog of the netlist of a design, as it is and after edits that do not
 /// change what it does.
-fn netlists(text: &str) -> Vec<(&'static str, String)> {
+fn netlists(cases: &[Case], text: &str) -> Vec<(&'static str, String)> {
     let mut sources = verilox::Sources::default();
     sources.texts.push(("design.sv".into(), text.into()));
     let netlist = verilox::compile(&sources).unwrap().netlist().unwrap();
-    assert!(netlist.modules().all(|(_, m)| !m.is_text()));
+    // A module with a default of a port is held as text.
+    let modules = cases.iter().flat_map(|c| &c.modules);
+    let is_default = |o: &(String, u32, Optional)| matches!(o.2, Optional::Default(_));
+    let text: Vec<&Module> = modules
+        .filter(|m| m.optional.iter().any(is_default))
+        .collect();
+    let may_be_text = |name: &str| text.iter().any(|m| name.starts_with(&m.name));
+    assert!(netlist
+        .modules()
+        .all(|(_, m)| !m.is_text() || may_be_text(&m.name)));
     let (mut unique, mut flat) = (netlist.clone(), netlist.clone());
     for top in netlist.tops() {
         // A design in which a path names an instance is not flattened.
@@ -738,11 +1004,12 @@ impl Tools {
                 "read_rtlil design.il; setattr -mod -unset top; proc -noopt; opt_clean; write_verilog -noattr rtlil.v",
             ],
         )?;
-        let rtlil = std::fs::read_to_string(self.folder.join("rtlil.v")).unwrap();
+        let mut rtlil = std::fs::read_to_string(self.folder.join("rtlil.v")).unwrap();
+        rtlil.extend(cases.iter().map(Case::primitives));
         let rtlil = self.simulate(cases, &rtlil);
         let rtlil = rtlil.map_err(|e| format!("rtlil: {e}"))?;
         let mut outputs = vec![("elaborated", elaborated), ("rtlil", rtlil)];
-        for (what, text) in netlists(&text) {
+        for (what, text) in netlists(cases, &text) {
             let found = self.simulate(cases, &text);
             outputs.push((what, found.map_err(|e| format!("{what}: {e}"))?));
         }
@@ -776,7 +1043,8 @@ impl Tools {
         }
         let read = |name: &str| std::fs::read_to_string(self.folder.join(name)).unwrap();
         // Without a start value nothing would ever be known.
-        let cells = read("cells.v").replace("reg Q;", "reg Q = 0;");
+        let mut cells = read("cells.v").replace("reg Q;", "reg Q = 0;");
+        cells.extend(cases.iter().map(Case::primitives));
         let gates = read("gates.v");
         let mut sources = verilox::Sources::default();
         sources.texts.push(("gates.v".to_string(), gates.clone()));

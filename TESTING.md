@@ -54,12 +54,13 @@ VERILOX_SEED=7000 VERILOX_CASES=5000 VERILOX_YOSYS=yosys \
 ```
 
 `tests/hierarchy.rs` writes random designs of several modules: parameters,
-generate blocks, instance arrays, pads, memories, headers in each style and
-names that lead into other modules. Icarus Verilog simulates the source, the
-elaborated Verilog, the RTLIL and the netlist: as it is, flattened, and made
-unique with a buffer on each net. The known bits of the source must be the same
-in all of them. It also maps a fifth as many designs to gates, and simulates
-these against the same netlist flattened and made unique.
+generate blocks, instance arrays, pads, memories, wired and pulled nets,
+primitives, tasks, headers in each style, ports that are structures or arrays or
+that are left open, and names that lead into other modules. Icarus Verilog
+simulates the source, the elaborated Verilog, the RTLIL and the netlist: as it
+is, flattened, and made unique with a buffer on each net. The known bits of the
+source must be the same in all of them. It also maps a fifth as many designs to
+gates, and simulates these against the same netlist flattened and made unique.
 
 ```sh
 VERILOX_SEED=7000 VERILOX_CASES=400 VERILOX_IVERILOG=iverilog VERILOX_YOSYS=yosys \
