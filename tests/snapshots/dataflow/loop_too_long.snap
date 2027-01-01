@@ -1,0 +1,30 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: loops with too many rounds are one round and take none from the loops after them
+input_file: tests/fixtures/dataflow/loop_too_long.sv
+---
+== diagnostics ==
+N-NONSYNTH 7:3 initial block is kept, analysis uses only the values it sets
+N-NONSYNTH 9:39 delay control is kept but ignored by analysis
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.q
+top.few
+  initial initial @27:3 <- 1'b1
+top.y
+  [0] comb always_comb @32:3 <- top.a[3]
+  [1] comb always_comb @32:3 <- top.a[2]
+  [2] comb always_comb @32:3 <- top.a[1]
+  [3] comb always_comb @32:3 <- top.a[0]
+top.q
+  comb assign @33:10 <- top.rom[top.a]
+top.rom
+  initial initial @31:3 <- 128'h10409101924314051647990a9c4e1
+  read by top.q
+-- cones --
+fan-out of top.a: top.y, top.q
+fan-in of top.few: (none)
+fan-in of top.y: top.a
+fan-in of top.q: top.a, top.rom

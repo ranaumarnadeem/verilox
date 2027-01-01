@@ -393,7 +393,10 @@ pub(crate) struct Elab<'a> {
     /// Syntax nodes the procedural `for` loops being lowered may still
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
-    /// The same for loops in `initial` blocks, in the whole design.
+    /// The same for `initial` and `final` blocks of the instance, so that
+    /// their loops leave those of its logic alone.
+    pub once_left: Option<usize>,
+    /// What loops in `initial` blocks may unroll on top, in the whole design.
     pub initial_left: usize,
     pub jumps: crate::unroll::Jumps,
     /// Spans already reported by the checks of constant expressions and
@@ -534,6 +537,7 @@ impl<'a> Elab<'a> {
             fallback: lib.units.first().map(|u| Span::new(u.file, 0, 0)),
             cur_unit: None,
             unroll_left: None,
+            once_left: None,
             initial_left: INITIAL_NODES,
             jumps: crate::unroll::Jumps::default(),
             const_seen: HashSet::new(),
@@ -988,6 +992,7 @@ impl<'a> Elab<'a> {
         let plain = s.overrides.is_empty() && s.inherited.is_empty();
         let node = def.node.clone();
         let parent_unroll = self.unroll_left.replace(UNROLL_NODES);
+        let parent_once = self.once_left.replace(UNROLL_NODES);
         let env = self.enter(id, &mut s);
         let nodes = flatten_regions(node.children().collect());
         let declared = ScopeNames::new(&nodes);
@@ -1030,6 +1035,7 @@ impl<'a> Elab<'a> {
         if !body_params && self.recurses(&s, id, plain, span) {
             self.stack.pop();
             self.unroll_left = parent_unroll;
+            self.once_left = parent_once;
             return id;
         }
 
@@ -1039,6 +1045,7 @@ impl<'a> Elab<'a> {
         if body_params && self.recurses(&s, id, plain, span) {
             self.stack.pop();
             self.unroll_left = parent_unroll;
+            self.once_left = parent_once;
             return id;
         }
         let pending = self
@@ -1094,6 +1101,7 @@ impl<'a> Elab<'a> {
             self.finish(st, s, loop_blocks);
         }
         self.unroll_left = parent_unroll;
+        self.once_left = parent_once;
         id
     }
 

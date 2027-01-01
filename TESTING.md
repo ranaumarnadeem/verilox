@@ -1166,5 +1166,6 @@ must exist, what it checks. Diagnostic codes in the description are the
 | DF-28064 | `dataflow/port_name_twice` | VLX-DATAFLOW, 23.2.2.1 | 3 | two ports of a header with one name, connected by position |
 | CG-28065 | `codegen/rtlil_port_name_twice` | VLX-RTLIL, 23.2.2.1 | 3 | rtlil names the second of two ports with one name by its position |
 | CG-28066 | `codegen/emit_port_name_twice` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output names the second of two ports with one name by its position |
+| DF-28067 | `dataflow/loop_too_long` | VLX-DATAFLOW, 12.7.1, 12.7.2, 12.7.3, 12.7.4, 9.4.1 | 3 | loops with too many rounds are one round and take none from the loops after them |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

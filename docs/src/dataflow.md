@@ -292,7 +292,7 @@ print(test.scan_chain("top.scan_out").complete)
 | `W-MULTI-DRIVER` | the same bits have more than one driver that never lets go with z, on a net that does not combine its drivers, also through a run-time index or from an `initial` block next to `always_comb` |
 | `W-LATCH-INFERRED` | combinational logic keeps a value on some path |
 | `W-COMB-LOOP` | a combinational path from a bit back to itself |
-| `W-LOOP-UNROLL` | a loop runs a number of times that is not known, or over 4096 times (65536 in an `initial` block, 256 when its condition reads a signal), or the loops of an instance have too many statements in total |
+| `W-LOOP-UNROLL` | a loop runs a number of times that is not known, or over 4096 times (65536 in an `initial` block when it does not wait, 256 when its condition reads a signal), or the loops of an instance have too many statements in total |
 | `W-UNFOLLOWED` | a call, an assignment target or another construct whose effect is not known, or known only in part |
 | `W-CASE-COVERED` | a `case` item is never chosen, because an earlier one covers it |
 | `W-SENSITIVITY` | the sensitivity list of a combinational block lacks a signal, or bits of one, that the block reads, has it only in an expression such as `a \| b`, or is `@*` and a called function reads it |

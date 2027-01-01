@@ -2942,7 +2942,15 @@ impl Elab<'_> {
                 self.jumps = Jumps::default();
                 self.inlining = Inlining::default();
                 self.statics.clear();
+                let logic_left = self.unroll_left;
+                if self.once {
+                    self.unroll_left = self.once_left;
+                }
                 let mut body = self.lower_stmt(&mut e, &stmt, dflt);
+                if self.once {
+                    self.once_left = self.unroll_left;
+                    self.unroll_left = logic_left;
+                }
                 let clocked = events.iter().any(|e: &Event| e.edge != Edge::Any);
                 let initial = self.keep_statics(&mut body, clocked, &scope);
                 self.timing = None;

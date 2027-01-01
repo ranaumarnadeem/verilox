@@ -27,8 +27,8 @@ const NESTED_LIMIT: usize = 256;
 /// long bodies and generate copies do not multiply `UNROLL_LIMIT`.
 pub(crate) const UNROLL_NODES: usize = if cfg!(fuzzing) { 1 << 14 } else { 1 << 18 };
 
-/// Loops of `initial` blocks may run this often, as each word of a memory
-/// takes a round, while the design has nodes left for them.
+/// Loops of `initial` blocks that do not wait may run this often, as each
+/// word of a memory takes a round, while the design has nodes left for them.
 const INITIAL_LIMIT: u64 = UNROLL_LIMIT << 4;
 pub(crate) const INITIAL_NODES: usize = UNROLL_NODES << 4;
 
@@ -446,6 +446,33 @@ pub(crate) fn join(s: Stmt, mut after: Vec<Stmt>) -> Stmt {
     }
     after.insert(0, s);
     Stmt::Block(after)
+}
+
+/// What `x` adds to variable `name` or takes from it, none for `name++`;
+/// `None` when `x` does not just do that.
+fn amount(x: &SyntaxNode, name: &str) -> Option<Option<SyntaxNode>> {
+    use SyntaxKind::*;
+    let is_own = |e: &SyntaxNode| simple_name(e).as_deref() == Some(name);
+    let sub: Vec<SyntaxNode> = ast::exprs(x).collect();
+    if !sub.first().is_some_and(is_own) {
+        return None;
+    }
+    if x.kind() == IncDecExpr {
+        return Some(None);
+    }
+    let op = ast::token_kinds(x).find(|k| is_assign_op(*k))?;
+    match (op, sub.as_slice()) {
+        (PlusEq | MinusEq, [_, by]) => Some(Some(by.clone())),
+        (Eq, [_, sum]) if sum.kind() == BinaryExpr => {
+            let sides: Vec<SyntaxNode> = ast::exprs(sum).collect();
+            match (ast::operator(sum)?, sides.as_slice()) {
+                (Plus | Minus, [a, by]) if is_own(a) => Some(Some(by.clone())),
+                (Plus, [by, a]) if is_own(a) => Some(Some(by.clone())),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 fn names(e: &SyntaxNode) -> impl Iterator<Item = String> {
@@ -1072,12 +1099,7 @@ impl Elab<'_> {
         };
         (from.min(e.last)..=from.max(e.last)).all(|v| {
             let v = LogicVec::from_i64(now.width(), v, now.is_signed());
-            let mut frames = env.locals.iter_mut().rev();
-            if let Some(Sym::Const { value, .. }) =
-                frames.find_map(|f| f.names.get_mut(e.name.as_str()))
-            {
-                *value = Rc::new(Value::Logic(v));
-            }
+            set_value(&mut env, &e.name, v);
             self.known_truth(&env, cond) == Some(false)
         })
     }
@@ -1407,19 +1429,27 @@ impl Elab<'_> {
         // Statements before a run-time condition, the flags that skip it,
         // and the condition; `out` is what runs when it holds.
         let mut nested: Vec<(Vec<Stmt>, Vec<String>, Expr)> = Vec::new();
-        let initial = is_initial(s);
-        let limit = if initial { INITIAL_LIMIT } else { UNROLL_LIMIT };
-        let is_endless = match s.kind() {
-            RepeatStmt => count > limit,
-            ForeachStmt => false,
-            _ if !deciding.is_empty() => false,
-            _ => parts
-                .cond
-                .as_ref()
-                .is_none_or(|c| self.known_truth(env, c) == Some(true)),
+        let at_start = is_initial(s) && !waits(s);
+        let limit = if at_start {
+            INITIAL_LIMIT
+        } else {
+            UNROLL_LIMIT
+        };
+        let spare = if at_start { self.initial_left } else { 0 };
+        let left = self.unroll_left.unwrap_or(0) / parts.size + spare / parts.size;
+        let most = limit.min(left as u64);
+        let is_too_long = match (s.kind(), &parts.cond) {
+            (RepeatStmt, _) => count > most,
+            (ForeachStmt, _) => {
+                let sizes = indexes.iter().map(|i| dim_size((i.left, i.right)));
+                sizes.fold(1, |n: u64, size| n.saturating_mul(size.into())) > most
+            }
+            (_, None) => true,
+            (_, Some(c)) if deciding.is_empty() => self.known_truth(env, c) == Some(true),
+            (_, Some(c)) => self.outlasts(env, s, c, most).unwrap_or(false),
         };
         // Its rounds would use up those that other loops have left.
-        if is_endless && !self.can_leave(s) {
+        if is_too_long && !self.can_leave(s) {
             *entered = true;
             return None;
         }
@@ -1479,7 +1509,7 @@ impl Elab<'_> {
             }
             let left = match self.unroll_left.as_mut() {
                 Some(left) if *left >= parts.size => left,
-                _ if initial => &mut self.initial_left,
+                _ if at_start => &mut self.initial_left,
                 _ => return None,
             };
             if n >= limit || *left < parts.size {
@@ -1545,6 +1575,83 @@ impl Elab<'_> {
             }
         }
         None
+    }
+
+    /// Whether loop `s` has more than `most` rounds for certain: `cond`
+    /// compares a variable that the loop only counts up or down with a
+    /// constant, and still holds after that many.
+    fn outlasts(
+        &mut self,
+        env: &mut Env,
+        s: &SyntaxNode,
+        cond: &SyntaxNode,
+        most: u64,
+    ) -> Option<bool> {
+        use SyntaxKind::*;
+        let sides: Vec<SyntaxNode> = ast::exprs(cond).collect();
+        let (Lt | Le | Gt | Ge, [a, b]) = (ast::operator(cond)?, sides.as_slice()) else {
+            return None;
+        };
+        let frame = env.locals.last()?;
+        let counts = |e: &SyntaxNode| {
+            let name = simple_name(e)?;
+            frame.names.contains_key(&name).then_some(name)
+        };
+        let (name, bound) = match (counts(a), counts(b)) {
+            (Some(name), None) => (name, b),
+            (None, Some(name)) => (name, a),
+            _ => return None,
+        };
+        let writes = s.descendants().filter(|n| match n.kind() {
+            ForInit => ast::name_of(n).is_none() && n.parent().as_ref() != Some(s),
+            k => is_assignment(k),
+        });
+        let mut own = writes.filter(|n| {
+            let target = ast::first_expr(n);
+            target.is_some_and(|t| roots(&t).contains(&name))
+        });
+        let (Some(step), None) = (own.next(), own.next()) else {
+            return None;
+        };
+        let by = amount(&step, &name)?;
+        let mut around = step.ancestors().take_while(|a| a != s);
+        if around.any(|a| is_loop(a.kind())) || by.iter().any(|by| !effects(by).is_empty()) {
+            return None;
+        }
+
+        let before = env.locals.last()?.names.get(&name).cloned()?;
+        let start = known_value(env, &name)?;
+        let from = start.to_i64()?;
+        self.assign_const(env, &step);
+        let by_round = known_value(env, &name).and_then(|v| v.to_i64()?.checked_sub(from));
+        let last =
+            by_round.and_then(|k| from.checked_add(k.checked_mul(i64::try_from(most).ok()?)?));
+        let end = last
+            .map(|n| LogicVec::from_i64(start.width(), n, start.is_signed()))
+            .filter(|v| v.to_i64() == last);
+        let at_end = end.is_some_and(|v| {
+            set_value(env, &name, v);
+            self.known_truth(env, cond) == Some(true)
+        });
+        env.locals.last_mut()?.names.insert(name.clone(), before);
+        if !at_end || self.known_truth(env, cond) != Some(true) {
+            return None;
+        }
+
+        // Of two values with different signs, an unsigned comparison takes
+        // the negative one for the greater.
+        let in_order =
+            (from >= 0 && last? >= 0) || (self.shape(env, a).signed && self.shape(env, b).signed);
+        let changed = self.all_changed(env, s);
+        let is_fixed = |me: &mut Self, e: &SyntaxNode| {
+            me.is_const(env, e) && names(e).all(|n| n != name && !changed.contains(&n))
+        };
+        Some(
+            in_order
+                && !self.changed_by_calls(env, s).contains(&name)
+                && is_fixed(self, bound)
+                && by.is_none_or(|by| is_fixed(self, &by)),
+        )
     }
 
     /// Whether something in loop `s` may end it: a jump, or a task that
@@ -1709,6 +1816,14 @@ fn is_initial(s: &SyntaxNode) -> bool {
         .any(|a| a.kind() == SyntaxKind::InitialConstruct)
 }
 
+/// Whether loop `s`, or one around it, waits in its rounds.
+fn waits(s: &SyntaxNode) -> bool {
+    use SyntaxKind::*;
+    let outermost = s.ancestors().filter(|a| is_loop(a.kind())).last();
+    let is_wait = |k| matches!(k, DelayControl | EventControl | WaitStmt);
+    outermost.is_some_and(|l| ast::contains(&l, is_wait))
+}
+
 /// Constants that consecutive statements assign to neighboring bits.
 struct Run {
     first: Stmt,
@@ -1833,6 +1948,14 @@ fn known_value(env: &Env, name: &str) -> Option<LogicVec> {
     match frames.find_map(|f| f.names.get(name))? {
         Sym::Const { value, .. } => flatten(value).filter(LogicVec::is_known),
         _ => None,
+    }
+}
+
+/// Gives the constant `name` of a loop another value.
+fn set_value(env: &mut Env, name: &str, v: LogicVec) {
+    let mut frames = env.locals.iter_mut().rev();
+    if let Some(Sym::Const { value, .. }) = frames.find_map(|f| f.names.get_mut(name)) {
+        *value = Rc::new(Value::Logic(v));
     }
 }
 

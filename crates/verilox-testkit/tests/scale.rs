@@ -441,6 +441,116 @@ endmodule
 }
 
 #[test]
+fn loops_with_too_many_rounds_leave_the_budget_to_others() {
+    for clock in [
+        "for (int i = 0; i < 1000000; i++)",
+        "for (int i = 1000000; i > 0; i = i - 1)",
+        "for (int i = 0; 300000 >= i; i += 3) for (int j = i; j < 400000; j++)",
+        "while (n < 900000)",
+        "foreach (big[i, j])",
+    ] {
+        let clocks: String = (0..8)
+            .map(|k| {
+                format!(
+                    "  initial begin
+    int n;
+    c[{k}] = 0;
+    n = 0;
+    {clock} begin
+      #5 c[{k}] = !c[{k}];
+      n = n + 2;
+    end
+  end
+"
+                )
+            })
+            .collect();
+        let text = format!(
+            "module top (output logic [7:0] c, output logic [3:0] q);
+  logic big [0:999][0:999];
+{clocks}  initial for (int i = 0; i < 4; i++) #1 q[i] = i[0];
+endmodule
+"
+        );
+        let design = elaborate_text(text, verilox_elab::Options::default());
+        let top = &design[design.tops[0]];
+        let rolled = top.processes.iter().filter(|p| loops(&p.body) > 0).count();
+        assert_eq!(rolled, 8, "{clock}: {:?}", design.diagnostics);
+    }
+}
+
+#[test]
+fn loop_that_clears_a_memory_leaves_the_budget_to_logic() {
+    let text = "module top (input logic clk, input logic [3:0] we, input logic [14:0] a,
+            input logic [31:0] d, output logic [31:0] q);
+  logic [31:0] mem [0:32767];
+  initial for (int i = 0; i < 32768; i++) mem[i] = 32'h0;
+  always_ff @(posedge clk) begin
+    for (int b = 0; b < 4; b++) if (we[b]) mem[a][b*8 +: 8] <= d[b*8 +: 8];
+    q <= mem[a];
+  end
+endmodule
+";
+    let (design, df) = dataflow_of(text);
+    assert!(df.diagnostics.is_empty(), "{:?}", df.diagnostics);
+    let top = &design[design.tops[0]];
+    assert!(top.processes.iter().all(|p| loops(&p.body) == 0));
+}
+
+#[test]
+fn loops_run_as_often_as_their_condition_lets_them() {
+    for (head, body, rounds) in [
+        ("for (int i = 0; i < 4096; i++)", "", Some(4096)),
+        ("for (int i = 0; i <= 4096; i++)", "", None),
+        ("for (int i = 100000; i > 0; i = i - 50)", "", Some(2000)),
+        (
+            "for (int i = 0; i < 100000; i++)",
+            "if (n == 9) break;",
+            Some(9),
+        ),
+        (
+            "for (int i = 0; i < 100000; i++)",
+            "if (n > 9) i = 99999;",
+            Some(10),
+        ),
+        (
+            "for (int i = 0; i < 100000; i++)",
+            "for (i = i; n % 50 != 0; i++) n++;",
+            None,
+        ),
+        ("for (int i = -5; i < 32'd100000; i++)", "", Some(0)),
+        ("for (int i = -5; i > 32'd3; i++)", "", Some(5)),
+        ("for (logic [12:0] i = 8000; i > 100; i++)", "", Some(192)),
+        ("for (logic signed [7:0] i = 0; i >= 0; i++)", "", Some(128)),
+        ("while (n < last)", "last = last - 50;", Some(1961)),
+    ] {
+        let text = format!(
+            "module top (output int y);
+  always_comb begin
+    int n, last;
+    n = 0;
+    last = 100000;
+    {head} begin
+      n = n + 1;
+      {body}
+    end
+    y = n;
+  end
+endmodule
+"
+        );
+        let (design, df) = dataflow_of(&text);
+        let out = verilox_analysis::to_text(&design, &df, &|_| String::new());
+        let out = out.replace("32'd", "");
+        let value = rounds.map_or("unknown()".to_string(), |n: u32| n.to_string());
+        assert!(
+            out.contains(&format!("<- {value}\n")),
+            "{head} {body}\n{out}"
+        );
+    }
+}
+
+#[test]
 fn generate_copies_share_the_instance_unroll_budget() {
     let text = "module top (input logic [15:0] a, output logic [63:0] y);
   for (genvar g = 0; g < 64; g++) begin : b
