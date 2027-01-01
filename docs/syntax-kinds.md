@@ -72,7 +72,7 @@
 | `ModportItem` | `src (output v, output d)` | ModportPort, Name |
 | `ModportPort` | `output .n(r[W-1:W/2])` | Attribute, Name, expressions |
 | `TimeunitDecl` | `timeprecision 1ps;` |  |
-| `SpecifyBlock` | `specify (posedge CLK => (Q +: D)) = (0.1, 0.1); endspecify` |  |
+| `SpecifyBlock` | `specify (posedge CLK => (Q +: D)) = (0.1, 0.1); endspecify` | ParamDecl |
 | `UdpPortList` | `(output y, input a, vdd)` |  |
 | `UdpTable` | `table 0 : 0; 1 : 1; endtable` | UdpEntry |
 | `UdpEntry` | `(01) 0 0 : ? : 0;` |  |
@@ -106,7 +106,7 @@
 | `NameExpr` | `keep_cond_in_cond` | ScopedName |
 | `ScopedName` | `wrap_pkg::byte_t` |  |
 | `MemberExpr` | `g_t'({raw, k, 5'd1}).f.lo` | Name, expressions |
-| `SelectExpr` | `P[64'sh8000000000000000]` | expressions |
+| `SelectExpr` | `P[64'sh8000000000000000]` | ArgList, expressions |
 | `CallExpr` | `find(tagged num (8'd60))` | ArgList, Attribute, VerifSkip, WithClause, expressions |
 | `SystemCallExpr` | `$ceil(real'(CLK) / BAUD)` | ArgList |
 | `LiteralExpr` | `"\n\t\\\"\v\f\a\101\x41"` |  |

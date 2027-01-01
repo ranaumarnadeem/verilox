@@ -47,11 +47,18 @@ lists its deprecations, removals, breaking changes and behavior changes.
   such a text after the rename. The text kept the old name.
 - A loop in an `initial` block that waits, by a delay or an event, is unrolled up
   to 4096 times, no longer 65536.
+- `` `` `` next to a blank in a macro joins nothing, as in other tools.
 - `W-WIDTH-TRUNC` counts the written size of a constant that is added,
   subtracted or multiplied: `a * b + 16'd100` needs 16 bits.
 
 ### Fixed
 
+- Macros: `` `n`` with a parameter `n` uses the macro that the argument names, as
+  in `` `define WIDTH(n) `n``_WIDTH``.
+- Values of directives can come from macros, as in `` `timescale `UNIT/1ps``, and
+  stand on a later line.
+- Errors for valid code: `new[n](a)`, and a based number after a delay, as in
+  `a = #1 'h5;`.
 - `compile` kept the tokens of all files until the design was done. The peak
   memory of a large netlist is a third lower, that of other designs up to a
   quarter.

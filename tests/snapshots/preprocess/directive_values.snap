@@ -1,0 +1,24 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "values of directives come from macros, stand on a later line or between comments"
+input_file: tests/fixtures/preprocess/directive_values.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module a; endmodule
+module b; endmodule
+module c; endmodule
+module d (input x); endmodule
+module e (input logic); endmodule
+-- expansions --
+6:12 `UNIT defined 4:9
+6:18 `STEP defined 5:9
+-- directives --
+6:1 timescale 1ns / 100ps; applies from 'module' at 7:1
+8:14 timescale 10ns / 1ns; applies from 'module' at 10:1
+11:1 default_nettype none; applies from 'module' at 13:1
+14:1 unconnected_drive pull1; applies from 'module' at 16:1
+17:1 nounconnected_drive; applies from 'module' at 20:1
+18:1 begin_keywords "1364-2005"; applies from 'module' at 20:1
+21:1 end_keywords; applies from end of input

@@ -1,0 +1,47 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a delay in an assignment has no base, so the base after it starts the value"
+input_file: tests/fixtures/parse/delay_before_base.v
+---
+== diagnostics ==
+N-NONSYNTH 6:3 initial block is kept, analysis uses only the values it sets
+N-NONSYNTH 7:9 delay control is kept but ignored by analysis
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `reg [7:0] a, b, c;`
+      DataType `reg [7:0]`
+        PackedDim `[7:0]`
+          LiteralExpr `7`
+          LiteralExpr `0`
+      Declarator `a`
+        Name `a`
+      Declarator `b`
+        Name `b`
+      Declarator `c`
+        Name `c`
+    InitialConstruct
+      SeqBlock
+        AssignStmt `a = #1 'h5;`
+          NameExpr `a`
+          DelayControl `#1`
+            LiteralExpr `1`
+          LiteralExpr `'h5`
+        AssignStmt `b <= # 9_7 'D 3;`
+          NameExpr `b`
+          DelayControl `# 9_7`
+            LiteralExpr `9_7`
+          LiteralExpr `'D 3`
+        AssignStmt `c = #4 'd2 + a;`
+          NameExpr `c`
+          DelayControl `#4`
+            LiteralExpr `4`
+          BinaryExpr `'d2 + a`
+            LiteralExpr `'d2`
+            NameExpr `a`
+        AssignStmt `a = #2 8'd3;`
+          NameExpr `a`
+          DelayControl `#2`
+            LiteralExpr `2`
+          LiteralExpr `8'd3`

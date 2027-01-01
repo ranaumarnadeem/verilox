@@ -271,7 +271,10 @@ pub(crate) fn module_item(p: &mut Parser) {
             p.note_nonsynth("specify", "specify block is kept but ignored by analysis");
             p.bump();
             while !p.at(Eof) && !p.at(KwEndspecify) && !p.at(KwEndmodule) {
-                p.bump();
+                match p.at(KwSpecparam) && has_plain_values(p) {
+                    true => param_decl(p, true),
+                    false => p.bump(),
+                }
             }
             p.expect(KwEndspecify);
             m.complete(p, SpecifyBlock);
@@ -409,6 +412,26 @@ fn data_decl(p: &mut Parser) {
     declarators(p);
     p.expect(Semi);
     m.complete(p, DataDecl);
+}
+
+/// Whether the specparams of the declaration at `p` have one value each, other
+/// than a pulse limit (LRM 30.7.1).
+fn has_plain_values(p: &Parser) -> bool {
+    let end = (1..).find(|&i| matches!(p.nth(i), Semi | KwEndspecify | KwEndmodule | Eof));
+    let mut brackets = 0;
+    (1..end.unwrap_or(1)).all(|i| match p.nth(i) {
+        LBracket => {
+            brackets += 1;
+            true
+        }
+        RBracket => {
+            brackets -= 1;
+            true
+        }
+        Colon => brackets > 0,
+        Ident => !p.nth_text(i).starts_with("PATHPULSE$"),
+        _ => true,
+    })
 }
 
 fn net_decl(p: &mut Parser) {

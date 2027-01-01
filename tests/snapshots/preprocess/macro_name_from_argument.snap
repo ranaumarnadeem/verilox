@@ -1,0 +1,28 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "an argument names a macro, `` next to a blank joins nothing, and a joined name can be the one of a macro"
+input_file: tests/fixtures/preprocess/macro_name_from_argument.sv
+---
+== diagnostics ==
+(none)
+== output ==
+module m;
+  logic [4-1:0] a;
+  logic [4-1:0] b;
+  logic [8-1:0] c;
+  logic [8-1:0] d;
+  logic e;
+  logic xy, x_y;
+endmodule
+-- expansions --
+13:10 `WIDTH defined 6:9
+  <generated> `WIDTH_A defined 4:9: 4
+14:10 `VALUE defined 7:9
+  <generated> `WIDTH_A defined 4:9: 4
+15:10 `NAMED defined 8:9
+  <generated> `BITS_A defined 5:9: 8
+16:10 `AFTER defined 9:9
+  <generated> `BITS_A defined 5:9: 8
+17:3 `APART defined 10:9: logic e
+18:9 `OPEN defined 11:9: xy
+18:18 `OPEN defined 11:9: x_y

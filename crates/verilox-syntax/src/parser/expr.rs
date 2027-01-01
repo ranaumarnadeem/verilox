@@ -270,6 +270,7 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
         let was_member = std::mem::take(&mut member);
         match p.current() {
             LBracket => {
+                let is_new = lhs.kind(p) == NewExpr;
                 let m = lhs.precede(p);
                 p.bump();
                 expect_expr(p);
@@ -278,6 +279,10 @@ pub(crate) fn postfix(p: &mut Parser) -> Option<CompletedMarker> {
                     expect_expr(p);
                 }
                 p.expect(RBracket);
+                // LRM 7.5.1: `new[n](a)` starts with the elements of `a`.
+                if is_new && p.at(LParen) {
+                    arg_list(p);
+                }
                 lhs = m.complete(p, SelectExpr);
             }
             Dot if is_name_kind(p.nth(1)) || is_method_keyword(p.nth(1)) => {

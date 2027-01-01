@@ -246,7 +246,12 @@ fn simple_statement(p: &mut Parser) {
         p.bump();
         if p.at(Hash) {
             p.note_nonsynth("delay", "delay control is kept but ignored by analysis");
-            delay_control(p);
+            // LRM A.2.2.3: a delay has no base, so `#1 'd5` is 1 before 5.
+            let is_value = !starts_operand(p.nth(4));
+            match matches!(p.nth(1), IntLiteral) && p.nth(2) == IntegerBase && is_value {
+                true => short_delay(p),
+                false => delay_control(p),
+            }
         } else if p.at(At) {
             event_control(p);
         } else if p.at(KwRepeat) {
@@ -541,6 +546,33 @@ pub(crate) fn event_control(p: &mut Parser) {
         p.error_expected("event");
     }
     m.complete(p, EventControl);
+}
+
+/// A delay that is one number, without the base after it.
+fn short_delay(p: &mut Parser) {
+    let m = p.start();
+    p.bump();
+    let v = p.start();
+    p.bump();
+    v.complete(p, LiteralExpr);
+    m.complete(p, DelayControl);
+}
+
+/// Whether `k` can only be the start of an operand.
+fn starts_operand(k: SyntaxKind) -> bool {
+    matches!(
+        k,
+        IntLiteral
+            | IntegerBase
+            | RealLiteral
+            | StringLiteral
+            | UnbasedUnsized
+            | Ident
+            | EscapedIdent
+            | SystemIdent
+            | LParen
+            | LBrace
+    )
 }
 
 /// `#value`, `#(value, ...)` or `#(min:typ:max)`.

@@ -25,3 +25,7 @@ SourceFile
         NameExpr `y`
         NameExpr `a`
     SpecifyBlock
+      ParamDecl `specparam tpd = 1.2;`
+        ParamAssign `tpd = 1.2`
+          Name `tpd`
+          LiteralExpr `1.2`

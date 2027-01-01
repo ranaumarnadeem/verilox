@@ -1,0 +1,59 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "new[n](a) makes a dynamic array that starts with the elements of a"
+input_file: tests/fixtures/parse/new_array_copy.sv
+---
+== diagnostics ==
+N-NONSYNTH 9:3 initial block is kept, analysis uses only the values it sets
+== output ==
+SourceFile
+  ModuleDecl
+    Name `m`
+    DataDecl `int a[], b[] = new[4]('{0, 1, 2, 3});`
+      DataType `int`
+      Declarator `a[]`
+        Name `a`
+        UnpackedDim `[]`
+      Declarator `b[] = new[4]('{0, 1, 2, 3})`
+        Name `b`
+        UnpackedDim `[]`
+        SelectExpr `new[4]('{0, 1, 2, 3})`
+          NewExpr `new`
+          LiteralExpr `4`
+          ArgList `('{0, 1, 2, 3})`
+            OrderedArg `'{0, 1, 2, 3}`
+              AssignPatternExpr `'{0, 1, 2, 3}`
+                LiteralExpr `0`
+                LiteralExpr `1`
+                LiteralExpr `2`
+                LiteralExpr `3`
+    FunctionDecl
+      DataType `int`
+      Name `twice`
+      TfPortList `(int n)`
+        TfPort `int n`
+          DataType `int`
+          Name `n`
+      ReturnStmt `return 2 * n;`
+        BinaryExpr `2 * n`
+          LiteralExpr `2`
+          NameExpr `n`
+    InitialConstruct `initial begin a = new[twice(2)](b); a = new[8]; end`
+      SeqBlock `begin a = new[twice(2)](b); a = new[8]; end`
+        AssignStmt `a = new[twice(2)](b);`
+          NameExpr `a`
+          SelectExpr `new[twice(2)](b)`
+            NewExpr `new`
+            CallExpr `twice(2)`
+              NameExpr `twice`
+              ArgList `(2)`
+                OrderedArg `2`
+                  LiteralExpr `2`
+            ArgList `(b)`
+              OrderedArg `b`
+                NameExpr `b`
+        AssignStmt `a = new[8];`
+          NameExpr `a`
+          SelectExpr `new[8]`
+            NewExpr `new`
+            LiteralExpr `8`

@@ -152,6 +152,7 @@ Sub-clauses count (`22.5.1` covers `22.5`).
 | 7.2 | Structures | 1 |
 | 7.3 | Unions | 1 |
 | 7.4 | Packed and unpacked arrays | 1 |
+| 7.5 | Dynamic arrays | 1 |
 | 7.12 | Array manipulation methods | 1 |
 | 9.2 | Structured procedures | 1 |
 | 9.3 | Block statements | 1 |
@@ -1167,5 +1168,9 @@ must exist, what it checks. Diagnostic codes in the description are the
 | CG-28065 | `codegen/rtlil_port_name_twice` | VLX-RTLIL, 23.2.2.1 | 3 | rtlil names the second of two ports with one name by its position |
 | CG-28066 | `codegen/emit_port_name_twice` | VLX-EMIT, 23.2.2.1 | 3 | elaborated output names the second of two ports with one name by its position |
 | DF-28067 | `dataflow/loop_too_long` | VLX-DATAFLOW, 12.7.1, 12.7.2, 12.7.3, 12.7.4, 9.4.1 | 3 | loops with too many rounds are one round and take none from the loops after them |
+| PP-28070 | `preprocess/macro_name_from_argument` | 22.5.1 | 1 | an argument names a macro, `` next to a blank joins nothing, and a joined name can be the one of a macro |
+| PP-28071 | `preprocess/directive_values` | 22.7, 22.8, 22.9, 22.14, 22.5.1 | 1 | values of directives come from macros, stand on a later line or between comments |
+| PA-28072 | `parse/delay_before_base` | 9.4.5, 5.7.1 | 1 | a delay in an assignment has no base, so the base after it starts the value |
+| PA-28073 | `parse/new_array_copy` | 7.5.1 | 1 | new[n](a) makes a dynamic array that starts with the elements of a |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

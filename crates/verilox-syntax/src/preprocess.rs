@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::collections::HashMap;
+use std::fmt;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -161,6 +162,12 @@ pub struct TimeValue {
     pub magnitude: u32,
     /// Unit.
     pub unit: TimeUnit,
+}
+
+impl fmt::Display for TimeValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.magnitude, self.unit.as_str())
+    }
 }
 
 impl TimeValue {
@@ -1100,18 +1107,18 @@ impl Pp<'_> {
             }
             "undefineall" => self.macros.clear(),
             "include" => self.include(raw, floor),
-            "timescale" => self.timescale(raw),
+            "timescale" => self.timescale(raw, floor),
             "default_nettype" => {
                 const NETS: &[&str] = &[
                     "wire", "tri", "tri0", "tri1", "wand", "triand", "wor", "trior", "trireg",
                     "uwire", "none",
                 ];
-                match self.word_arg(NETS) {
+                match self.word_arg(NETS, floor) {
                     Some(w) => self.event(raw, EventKind::DefaultNettype(w)),
                     None => self.bad_directive(raw, "`default_nettype expects a net type or none"),
                 }
             }
-            "unconnected_drive" => match self.word_arg(&["pull0", "pull1"]) {
+            "unconnected_drive" => match self.word_arg(&["pull0", "pull1"], floor) {
                 Some(w) => self.event(raw, EventKind::UnconnectedDrive(w)),
                 None => self.bad_directive(raw, "`unconnected_drive expects pull0 or pull1"),
             },
@@ -1124,7 +1131,7 @@ impl Pp<'_> {
             "line" => self.line(raw),
             "pragma" => self.pragma(raw),
             "begin_keywords" => {
-                let version = self.next_arg(Role::Directive).and_then(|t| {
+                let version = self.next_value(floor).and_then(|t| {
                     if t.kind() != SyntaxKind::StringLiteral {
                         self.pushback.push(t);
                         return None;
@@ -1171,15 +1178,31 @@ impl Pp<'_> {
         }
     }
 
-    fn word_arg(&mut self, allowed: &[&str]) -> Option<String> {
-        let t = self.next_arg(Role::Directive)?;
+    /// Next token of the value of a directive, which may be on a later line or
+    /// come from a macro.
+    fn next_value(&mut self, floor: usize) -> Option<Raw> {
+        loop {
+            let r = self.next_raw(floor)?;
+            match r.kind() {
+                SyntaxKind::MacroUsage => self.expand(r, floor),
+                SyntaxKind::Newline => self.emit(r, Role::Trivia),
+                k if is_space(k) => self.emit(r, Role::Directive),
+                _ => return Some(r),
+            }
+        }
+    }
+
+    fn word_arg(&mut self, allowed: &[&str], floor: usize) -> Option<String> {
+        let line = self.out.len();
+        let t = self.next_value(floor)?;
         let word = self.text(t.tok);
+        let is_here = !self.out[line..]
+            .iter()
+            .any(|t| t.kind == SyntaxKind::Newline);
         if allowed.contains(&word.as_str()) {
             self.emit(t, Role::Directive);
             Some(word)
-        } else if matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::EscapedIdent)
-            || t.kind().is_keyword()
-        {
+        } else if is_here && is_name(t.kind()) {
             self.emit(t, Role::Directive);
             None
         } else {
@@ -1748,10 +1771,26 @@ impl Pp<'_> {
             comment: None,
             id,
         };
+        // `` `p`` with a parameter `p` names the macro that the argument names.
+        let usage_of = |text: &str, kind: SyntaxKind| match kind {
+            SyntaxKind::MacroUsage => text
+                .strip_prefix('`')
+                .and_then(|n| params.iter().position(|p| p.name == n)),
+            _ => None,
+        };
+        let is_trivia = |i: Option<usize>| {
+            i.and_then(|i| body.get(i))
+                .is_none_or(|t| t.kind.is_trivia())
+        };
         let mut i = 0;
+        let mut item = 0;
         while i < body.len() {
             let t = body[i];
+            let before = std::mem::replace(&mut item, out.out.len());
             match t.kind {
+                // Next to a blank it joins nothing, as in other tools.
+                SyntaxKind::MacroPaste if is_trivia(i.checked_sub(1)) || is_trivia(Some(i + 1)) => {
+                }
                 SyntaxKind::MacroQuote => {
                     let mut pieces = Vec::new();
                     let mut j = i + 1;
@@ -1777,22 +1816,23 @@ impl Pp<'_> {
                     continue;
                 }
                 SyntaxKind::MacroPaste => {
-                    let start = out.comment.unwrap_or(0);
+                    let start = before.max(out.comment.unwrap_or(0));
                     while out.out.len() > start
                         && out.out.last().is_some_and(|r| r.kind().is_trivia())
                     {
                         out.out.pop();
                     }
-                    if out.chain.is_none() && out.out.len() > start {
-                        let last = out.out.pop().into_iter().collect::<Vec<_>>();
-                        // A macro used before the paste gives its text.
-                        let mut last = match last.first().map(|r| r.kind()) {
-                            Some(SyntaxKind::MacroUsage) => self.expand_list(last, Some(name)),
-                            _ => last,
+                    if out.chain.is_none() {
+                        let last = match out.out.len() > start {
+                            true => out.out.pop(),
+                            false => None,
                         };
-                        if let Some(end) = last.pop() {
-                            out.chain = Some(self.text(end.tok));
-                        }
+                        // A macro used before the paste gives its text.
+                        let mut last: Vec<Raw> = match last {
+                            Some(r) if self.is_macro(r) => self.expand_list(vec![r], Some(name)),
+                            last => last.into_iter().collect(),
+                        };
+                        out.chain = Some(last.pop().map_or(String::new(), |r| self.text(r.tok)));
                         out.out.extend(last);
                     }
                     out.paste = true;
@@ -1802,6 +1842,14 @@ impl Pp<'_> {
                     Some(p) => {
                         let toks = self.expanded(&actual_raw[p], &mut cache[p], id);
                         copied += toks.len();
+                        self.append(&mut out, toks);
+                    }
+                    None if let Some(p) = usage_of(&self.text(t), t.kind) => {
+                        let mut toks = self.expanded(&actual_raw[p], &mut cache[p], id);
+                        if let Some(first) = toks.first() {
+                            let usage = format!("`{}", self.text(first.tok));
+                            toks.splice(..1, self.generate(&usage, id));
+                        }
                         self.append(&mut out, toks);
                     }
                     None => self.append(
@@ -1822,6 +1870,14 @@ impl Pp<'_> {
         }
         self.copied = copied;
         Some(out.out)
+    }
+
+    /// Whether `r` uses a macro that is defined and has no parameters.
+    fn is_macro(&self, r: Raw) -> bool {
+        let text = self.text(r.tok);
+        let name = text.strip_prefix('`').unwrap_or_default();
+        let def = self.macros.get(name);
+        r.kind() == SyntaxKind::MacroUsage && def.is_some_and(|d| d.params.is_none())
     }
 
     /// A macro argument with its macros expanded, computed once per expansion.
@@ -1912,7 +1968,7 @@ impl Pp<'_> {
     }
 
     fn finish_chain(&mut self, out: &mut Pieces) {
-        let Some(chain) = out.chain.take() else {
+        let Some(chain) = out.chain.take().filter(|c| !c.is_empty()) else {
             return;
         };
         let text = match out.comment {
@@ -2145,8 +2201,8 @@ impl Pp<'_> {
         });
     }
 
-    fn time_value(&mut self) -> Option<TimeValue> {
-        let t = self.next_arg(Role::Directive)?;
+    fn time_value(&mut self, floor: usize) -> Option<TimeValue> {
+        let t = self.next_value(floor)?;
         let (magnitude, unit) = match t.kind() {
             SyntaxKind::TimeLiteral => {
                 self.emit(t, Role::Directive);
@@ -2157,7 +2213,7 @@ impl Pp<'_> {
             }
             SyntaxKind::IntLiteral => {
                 self.emit(t, Role::Directive);
-                let u = self.next_arg(Role::Directive)?;
+                let u = self.next_value(floor)?;
                 let unit = self.text(u.tok);
                 if u.kind() != SyntaxKind::Ident {
                     self.pushback.push(u);
@@ -2181,10 +2237,10 @@ impl Pp<'_> {
         })
     }
 
-    fn timescale(&mut self, raw: Raw) {
-        let unit = self.time_value();
+    fn timescale(&mut self, raw: Raw, floor: usize) {
+        let unit = self.time_value(floor);
         let slash = unit.and_then(|_| {
-            let s = self.next_arg(Role::Directive)?;
+            let s = self.next_value(floor)?;
             if s.kind() == SyntaxKind::Slash {
                 self.emit(s, Role::Directive);
                 Some(())
@@ -2193,7 +2249,7 @@ impl Pp<'_> {
                 None
             }
         });
-        let precision = slash.and_then(|_| self.time_value());
+        let precision = slash.and_then(|_| self.time_value(floor));
         match (unit, precision) {
             (Some(unit), Some(precision)) if precision.exponent() <= unit.exponent() => {
                 self.event(raw, EventKind::Timescale { unit, precision })
