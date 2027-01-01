@@ -27,7 +27,7 @@ const NESTED_LIMIT: usize = 256;
 /// long bodies and generate copies do not multiply `UNROLL_LIMIT`.
 pub(crate) const UNROLL_NODES: usize = if cfg!(fuzzing) { 1 << 14 } else { 1 << 18 };
 
-/// Loops of `initial` blocks that do not wait may run this often, as each
+/// Loops of `initial` blocks that only set values may run this often, as each
 /// word of a memory takes a round, while the design has nodes left for them.
 const INITIAL_LIMIT: u64 = UNROLL_LIMIT << 4;
 pub(crate) const INITIAL_NODES: usize = UNROLL_NODES << 4;
@@ -1429,7 +1429,7 @@ impl Elab<'_> {
         // Statements before a run-time condition, the flags that skip it,
         // and the condition; `out` is what runs when it holds.
         let mut nested: Vec<(Vec<Stmt>, Vec<String>, Expr)> = Vec::new();
-        let at_start = is_initial(s) && !waits(s);
+        let at_start = is_initial(s) && only_sets(s);
         let limit = if at_start {
             INITIAL_LIMIT
         } else {
@@ -1816,12 +1816,17 @@ fn is_initial(s: &SyntaxNode) -> bool {
         .any(|a| a.kind() == SyntaxKind::InitialConstruct)
 }
 
-/// Whether loop `s`, or one around it, waits in its rounds.
-fn waits(s: &SyntaxNode) -> bool {
+/// Whether loop `s` and the loops around it only set values: no round waits or
+/// calls a system task, such as `$display`.
+fn only_sets(s: &SyntaxNode) -> bool {
     use SyntaxKind::*;
     let outermost = s.ancestors().filter(|a| is_loop(a.kind())).last();
     let is_wait = |k| matches!(k, DelayControl | EventControl | WaitStmt);
-    outermost.is_some_and(|l| ast::contains(&l, is_wait))
+    outermost.is_some_and(|l| {
+        let mut statements = l.descendants().filter(|n| n.kind() == ExprStmt);
+        !ast::contains(&l, is_wait)
+            && !statements.any(|n| ast::first_expr(&n).is_some_and(|e| e.kind() == SystemCallExpr))
+    })
 }
 
 /// Constants that consecutive statements assign to neighboring bits.

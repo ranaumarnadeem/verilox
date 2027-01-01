@@ -1,0 +1,29 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a type named by a forward typedef is the one that a later typedef completes
+input_file: tests/fixtures/dataflow/typedef_completed_later.sv
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.x, top.s
+top.y
+  comb assign @18:10 <- {top.p.lo, top.p.hi}
+top.is_busy
+  comb assign @20:10 <- (top.s == 2'b10)
+top.x
+  comb assign @16:10 <- top.a
+  read by top.p
+top.p
+  comb assign @17:10 <- top.x
+  read by top.y
+top.s
+  comb always_comb @19:3 <- (top.a[0] ? 2'b10 : 2'b0)
+  read by top.is_busy
+-- cones --
+fan-out of top.a: top.y, top.is_busy
+fan-in of top.y: top.a
+fan-in of top.is_busy: top.a

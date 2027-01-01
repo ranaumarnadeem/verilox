@@ -1172,5 +1172,13 @@ must exist, what it checks. Diagnostic codes in the description are the
 | PP-28071 | `preprocess/directive_values` | 22.7, 22.8, 22.9, 22.14, 22.5.1 | 1 | values of directives come from macros, stand on a later line or between comments |
 | PA-28072 | `parse/delay_before_base` | 9.4.5, 5.7.1 | 1 | a delay in an assignment has no base, so the base after it starts the value |
 | PA-28073 | `parse/new_array_copy` | 7.5.1 | 1 | new[n](a) makes a dynamic array that starts with the elements of a |
+| DF-28074 | `dataflow/function_argument_types` | VLX-DATAFLOW, 13.3, 13.4, 13.4.3 | 3 | a declaration after an argument of an old-style function or task only gives its type |
+| DF-28075 | `dataflow/typedef_completed_later` | VLX-DATAFLOW, 6.18 | 3 | a type named by a forward typedef is the one that a later typedef completes |
+| DF-28076 | `dataflow/implicit_net_generate` | VLX-DATAFLOW, 6.10, 22.8, 6.6.3, 27.4 | 3 | generate blocks see the implicit nets of assignments before them, and implicit nets have the default net type |
+| EL-28077 | `elab/defparam_scopes` | 23.10.1, 23.6 | 2 | a defparam reaches elements of arrays and generate loops, also from inside the loop by its name; W-DEFPARAM |
+| EL-28078 | `elab/top_without_default` | 6.20.1, 23.3.1 | 2 | a module whose parameter needs a value is no top module |
+| DF-28080 | `dataflow/wildcard_empty_port` | VLX-DATAFLOW, 23.3.2.4, 23.2.2.1 | 3 | a wildcard connection leaves an empty place of an old-style header open |
+| DF-28081 | `dataflow/path_in_other_top` | VLX-DATAFLOW, 23.6, 23.3.1 | 3 | a path into another top module is valid and not followed; W-UNFOLLOWED |
+| DF-28082 | `dataflow/specparam_in_block` | VLX-DATAFLOW, 6.20.5, 30.3, 30.7.1 | 3 | specparams of a specify block are constants of the module, pulse limits and alternatives in it are skipped |
 | CG-28046 | `codegen/rtlil_initial_below` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil gives registers the first values that modules above compute, each instance its own |
 | CG-28047 | `codegen/rtlil_error_initial_above` | VLX-RTLIL, 9.2.1, 23.6 | 3 | rtlil reports a first value for a register of a module above, and one that is not constant; E-RTLIL-UNSUPPORTED |

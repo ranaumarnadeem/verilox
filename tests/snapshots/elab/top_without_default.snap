@@ -1,0 +1,20 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a module whose parameter needs a value is no top module
+input_file: tests/fixtures/elab/top_without_default.sv
+---
+== diagnostics ==
+(none)
+== output ==
+has (module has)
+  param W = 3
+  localparam X = 4
+  port output y: logic[3:0]
+  var y: logic[3:0] width 4
+has.u (module needs)
+  param W = 4
+  port output y: logic[3:0]
+  var y: logic[3:0] width 4
+-- specializations --
+has W=3: 1
+needs W=4: 1

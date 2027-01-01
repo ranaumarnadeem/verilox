@@ -1,0 +1,23 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a wildcard connection leaves an empty place of an old-style header open
+input_file: tests/fixtures/dataflow/wildcard_empty_port.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.u.a
+top.b
+  comb connection @11:8 <- top.u.b
+top.u.a
+  comb connection @11:8 <- top.a
+  read by top.u.b
+top.u.b
+  comb assign @8:10 <- top.u.a
+  read by top.b
+-- cones --
+fan-out of top.a: top.b
+fan-in of top.b: top.a

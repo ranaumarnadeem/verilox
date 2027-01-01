@@ -384,8 +384,12 @@ struct Result {
 }
 
 fn run(body: &str) -> Result {
-    let text =
-        format!("{AROUND}module top (input logic clk, a, b, output q);\n  {body}\nendmodule\n");
+    run_text(format!(
+        "{AROUND}module top (input logic clk, a, b, output q);\n  {body}\nendmodule\n"
+    ))
+}
+
+fn run_text(text: String) -> Result {
     let mut db = SourceDb::new();
     let file = db.add("top.sv".to_string(), text);
     let pp = preprocess(&mut db, file, &Options::default());
@@ -477,6 +481,36 @@ fn every_constant_has_a_value_or_a_diagnostic() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn names_of_skipped_code_are_no_errors() {
+    let text = "package p;
+  class item; int id; endclass
+endpackage
+program check (input logic a);
+endprogram
+module top (input logic a, output logic q);
+  import p::item;
+  class \\a.b ; endclass
+  class base; endclass
+  item i;
+  p::item j;
+  \\a.b k;
+  base b;
+  initial begin
+    i = new;
+    b = base::new;
+  end
+  check c (.a);
+  assign q = a;
+endmodule
+";
+    let r = run_text(text.to_string());
+    assert_eq!(r.drivers, ["top.a"]);
+    assert!(r.codes.iter().any(|c| c == "W-VERIF-SKIP"));
+    let errors: Vec<&String> = r.codes.iter().filter(|c| c.starts_with("E-")).collect();
+    assert!(errors.is_empty(), "{errors:?}");
 }
 
 fn is_in(n: &SyntaxNode, kind: SyntaxKind) -> bool {

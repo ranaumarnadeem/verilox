@@ -1,0 +1,54 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "a defparam reaches elements of arrays and generate loops, also from inside the loop by its name"
+input_file: tests/fixtures/elab/defparam_scopes.v
+---
+== diagnostics ==
+W-DEFPARAM 16:14 defparam of 'g[i].v.N' is deprecated; override the parameter in the instantiation
+W-DEFPARAM 22:12 defparam of 'top.m.W' is deprecated; override the parameter in the instantiation
+W-DEFPARAM 23:12 defparam of 'm.many[0].N' is deprecated; override the parameter in the instantiation
+W-DEFPARAM 24:12 defparam of 'm.many[1].N' is deprecated; override the parameter in the instantiation
+W-DEFPARAM 25:12 defparam of 'm.g[1].u.N' is deprecated; override the parameter in the instantiation
+== output ==
+top (module top)
+  localparam W = 2
+  port input a: logic[1:0]
+  net a: logic[1:0] width 2
+top.m (module mid)
+  param W = 2
+  port input a: logic[1:0]
+  scope g[0]
+  scope g[1]
+  net a: logic[1:0] width 2
+top.m.g[0].u (module leaf)
+  param N = 99
+  port input a: logic
+  net a: logic width 1
+top.m.g[0].v (module leaf)
+  param N = 10
+  port input a: logic
+  net a: logic width 1
+top.m.g[1].u (module leaf)
+  param N = 7
+  port input a: logic
+  net a: logic width 1
+top.m.g[1].v (module leaf)
+  param N = 11
+  port input a: logic
+  net a: logic width 1
+top.m.many[0] (module leaf)
+  param N = 5
+  port input a: logic
+  net a: logic width 1
+top.m.many[1] (module leaf)
+  param N = 5
+  port input a: logic
+  net a: logic width 1
+-- specializations --
+top: 1
+mid W=2: 1
+leaf N=99: 1
+leaf N=10: 1
+leaf N=7: 1
+leaf N=11: 1
+leaf N=5: 2

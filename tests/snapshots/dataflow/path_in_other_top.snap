@@ -1,0 +1,22 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a path into another top module is valid and not followed
+input_file: tests/fixtures/dataflow/path_in_other_top.sv
+---
+== diagnostics ==
+W-UNFOLLOWED 9:18 'bench.enable' is not followed, it is in another top module
+N-UNUSED 12:9 'bench.enable' is driven but never read
+N-NONSYNTH 13:3 initial block is kept, analysis uses only the values it sets
+W-UNFOLLOWED 15:5 'chip.seen' is not followed, it is in another top module
+== output ==
+-- signals --
+bench.enable
+  initial initial @13:3 <- 1'b1
+chip.a
+  comb input
+  read by chip.y
+chip.y
+  comb assign @9:10 <- (chip.a & unknown())
+-- cones --
+fan-out of chip.a: chip.y
+fan-in of chip.y: chip.a

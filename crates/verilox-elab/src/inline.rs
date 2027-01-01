@@ -150,6 +150,22 @@ fn assign(lhs: Vec<Expr>, rhs: Expr, span: Span) -> Stmt {
     }
 }
 
+/// Whether `decl` in a subroutine only gives the type of its argument `name`,
+/// as in `input x; integer x;`.
+pub(crate) fn types_argument(decl: &SyntaxNode, name: &str) -> bool {
+    use SyntaxKind::*;
+    let body = decl.parent().filter(|p| is_subroutine(p.kind()));
+    body.is_some_and(|f| {
+        ast::children(&f, PortDecl)
+            .flat_map(|p| ast::children(&p, Declarator).collect::<Vec<_>>())
+            .any(|d| ast::name_of(&d).as_deref() == Some(name))
+    })
+}
+
+fn is_subroutine(k: SyntaxKind) -> bool {
+    matches!(k, SyntaxKind::FunctionDecl | SyntaxKind::TaskDecl)
+}
+
 /// The items of a subroutine without its header.
 pub(crate) fn body_items(node: &SyntaxNode) -> Vec<SyntaxNode> {
     use SyntaxKind::*;
@@ -1216,7 +1232,8 @@ impl Elab<'_> {
         let left = again && !automatic;
         for d in items.iter().filter(|d| left && is_plain_variable(d)) {
             self.local_decl(&mut inner, d);
-            for name in ast::children(d, SyntaxKind::Declarator).filter_map(|d| ast::name_of(&d)) {
+            let names = ast::children(d, SyntaxKind::Declarator).filter_map(|d| ast::name_of(&d));
+            for name in names.filter(|n| !types_argument(d, n)) {
                 if let Some(Sym::Signal { ty, .. }) = self.lookup(&inner, &name) {
                     let place = local(&name, &ty);
                     out.push(assign(vec![place], unset(&ty, span), span));

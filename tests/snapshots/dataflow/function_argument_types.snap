@@ -1,0 +1,25 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: a declaration after an argument of an old-style function or task only gives its type
+input_file: tests/fixtures/dataflow/function_argument_types.v
+---
+== diagnostics ==
+(none)
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.y, top.z
+top.y
+  comb assign @28:10 <- (top.a + 8'd1)
+top.w
+  comb assign @27:10 <- 8'd8
+top.z
+  comb always @29:3 <- (top.a << 1)
+-- constants --
+top.w = 8'd8
+-- cones --
+fan-out of top.a: top.y, top.z
+fan-in of top.y: top.a
+fan-in of top.w: (none)
+fan-in of top.z: top.a

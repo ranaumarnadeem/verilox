@@ -480,6 +480,23 @@ endmodule
 }
 
 #[test]
+fn loops_that_print_have_no_rounds_to_fill_a_memory() {
+    let text = "module top;
+  logic [7:0] m [0:4999], n [0:4999];
+  initial for (int i = 0; i < 5000; i++) m[i] = 8'(i);
+  initial for (int i = 0; i < 5000; i++) begin
+    n[i] = 0;
+    if (m[i] !== 8'(i)) $display(i);
+  end
+endmodule
+";
+    let design = elaborate_text(text.to_string(), verilox_elab::Options::default());
+    let top = &design[design.tops[0]];
+    let rolled: Vec<usize> = top.processes.iter().map(|p| loops(&p.body)).collect();
+    assert_eq!(rolled, [0, 1], "{:?}", design.diagnostics);
+}
+
+#[test]
 fn loop_that_clears_a_memory_leaves_the_budget_to_logic() {
     let text = "module top (input logic clk, input logic [3:0] we, input logic [14:0] a,
             input logic [31:0] d, output logic [31:0] q);

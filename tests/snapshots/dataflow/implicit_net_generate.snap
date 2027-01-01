@@ -1,0 +1,94 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "generate blocks see the implicit nets of assignments before them, and implicit nets have the default net type"
+input_file: tests/fixtures/dataflow/implicit_net_generate.v
+---
+== diagnostics ==
+N-IMPLICIT-NET 10:10 implicit net 't' declared
+N-IMPLICIT-NET 16:10 implicit net 'n' declared
+N-IMPLICIT-NET 17:11 implicit net 'hi' declared
+N-IMPLICIT-NET 17:15 implicit net 'lo' declared
+N-IMPLICIT-NET 21:18 implicit net 'own' declared
+== output ==
+-- signals --
+top.a
+  comb input
+  read by top.n, top.hi, top.m.a
+top.b
+  comb input
+  read by top.lo, top.m.b
+top.y
+  [0] comb connection @20:22 <- top.g[0].u.o
+  [1] comb connection @20:22 <- top.g[1].u.o
+top.c
+  comb connection @25:23 <- top.h.u.o
+top.d
+  comb assign @27:10 <- top.lo
+top.w
+  comb connection @28:25 <- top.m.y
+top.n
+  comb assign @16:10 <- top.a
+  read by top.g[0].u.i, top.g[1].u.i
+top.lo
+  comb assign @17:10 <- top.b
+  read by top.d
+top.hi
+  comb assign @17:10 <- top.a
+  read by top.h.u.i
+top.g[0].own
+  comb assign @22:12 <- 1'b0
+  read by top.g[0].v.i
+top.g[1].own
+  comb assign @22:12 <- 1'b1
+  read by top.g[1].v.i
+top.g[0].u.i
+  comb connection @20:15 <- top.n
+  read by top.g[0].u.o
+top.g[0].u.o
+  comb assign @6:10 <- top.g[0].u.i
+  read by top.y
+top.g[0].v.i
+  comb connection @21:15 <- top.g[0].own
+  read by top.g[0].v.o
+top.g[0].v.o
+  comb assign @6:10 <- top.g[0].v.i
+top.g[1].u.i
+  comb connection @20:15 <- top.n
+  read by top.g[1].u.o
+top.g[1].u.o
+  comb assign @6:10 <- top.g[1].u.i
+  read by top.y
+top.g[1].v.i
+  comb connection @21:15 <- top.g[1].own
+  read by top.g[1].v.o
+top.g[1].v.o
+  comb assign @6:10 <- top.g[1].v.i
+top.h.u.i
+  comb connection @25:15 <- top.hi
+  read by top.h.u.o
+top.h.u.o
+  comb assign @6:10 <- top.h.u.i
+  read by top.c
+top.m.a
+  comb connection @28:11 <- top.a
+  read by top.m.t
+top.m.b
+  comb connection @28:18 <- top.b
+  read by top.m.t
+top.m.y
+  comb assign @12:10 <- top.m.t
+  read by top.w
+top.m.t
+  comb assign @10:10 <- top.m.a
+  comb assign @11:10 <- top.m.b
+  read by top.m.y
+-- constants --
+top.g[0].own = 1'b0
+top.g[1].own = 1'b1
+-- cones --
+fan-out of top.a: top.y, top.c, top.w
+fan-out of top.b: top.d, top.w
+fan-in of top.y: top.a
+fan-in of top.c: top.a
+fan-in of top.d: top.b
+fan-in of top.w: top.a, top.b

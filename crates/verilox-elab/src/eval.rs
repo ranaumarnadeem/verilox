@@ -18,7 +18,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::check::Res;
 use crate::elab::{convert, fit, to_f64, truth, two_state, values_match, Elab};
-use crate::inline::{body_items, Actual, Formal, Header};
+use crate::inline::{body_items, types_argument, Actual, Formal, Header};
 use crate::ir::CaseKind;
 use crate::lower::{case_kind, flatten, is_dollar, is_relation, takes_type, total_width, Picked};
 use crate::pattern::target_pattern;
@@ -2921,7 +2921,7 @@ impl Elab<'_> {
                     None => Ty::logic(1, false),
                 };
                 for d in ast::children(s, Declarator) {
-                    let Some(name) = ast::name_of(&d) else {
+                    let Some(name) = ast::name_of(&d).filter(|n| !types_argument(s, n)) else {
                         continue;
                     };
                     let ty = self.with_unpacked(env, &d, base.clone());
@@ -3216,10 +3216,10 @@ impl Elab<'_> {
             match found {
                 Some(Sym::Type(t)) => Rc::unwrap_or_clone(t),
                 Some(_) => Ty::logic(1, false),
-                None => {
+                None => self.completed_type(env, &tn, &segs).unwrap_or_else(|| {
                     self.unknown_type(env, &tn, &segs);
                     Ty::logic(1, false)
-                }
+                }),
             }
         } else if let Some(x) = ast::child(dt, MemberExpr) {
             self.port_type(env, &x)

@@ -1,0 +1,27 @@
+---
+source: crates/verilox-testkit/src/lib.rs
+description: "specparams of a specify block are constants of the module, pulse limits and alternatives in it are skipped"
+input_file: tests/fixtures/dataflow/specparam_in_block.v
+---
+== diagnostics ==
+N-NONSYNTH 6:3 specify block is kept but ignored by analysis
+N-NONSYNTH 13:30 delay control is kept but ignored by analysis
+== output ==
+-- signals --
+top.clk
+  comb input
+  read by event control
+top.d
+  comb input
+  read by top.q, top.y
+top.q
+  register always @13:3 <- top.d
+top.y
+  comb assign @14:10 <- ((top.d > 4'b1001) ? 4'b1001 : top.d)
+-- registers --
+top.q: clock posedge top.clk, next top.d
+-- cones --
+fan-out of top.clk: top.q
+fan-out of top.d: top.q, top.y
+fan-in of top.q: top.d
+fan-in of top.y: top.d

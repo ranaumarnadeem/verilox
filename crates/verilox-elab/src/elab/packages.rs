@@ -193,6 +193,9 @@ impl Elab<'_> {
     }
 
     fn not_in_package(&mut self, item: &SyntaxNode, package: &str, name: &str) {
+        if self.is_opaque(name) {
+            return;
+        }
         let message = format!("undeclared identifier '{package}::{name}'");
         self.diag(Code::Undeclared, self.lib.span(item), message);
     }

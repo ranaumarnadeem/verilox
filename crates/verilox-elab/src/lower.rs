@@ -13,7 +13,7 @@ use crate::eval::{
     fills_context, initial, is_aggregate, is_assign_op, is_prefix, is_structure, select_elem,
     slice_ty, stream_parts, CastTo, Rest, Shape,
 };
-use crate::inline::{body_items, is_automatic, Actual, Callee, Inlining};
+use crate::inline::{body_items, is_automatic, types_argument, Actual, Callee, Inlining};
 use crate::ir::{
     BinaryOp, CaseKind, Connection, Edge, Event, Expr, ExprKind, Function, FunctionArg, Process,
     ProcessKind, Qualifier, SignalId, Stmt, UnaryOp,
@@ -1814,9 +1814,14 @@ impl Elab<'_> {
                     Some(Instance(..) | InstArray { .. } | Block(..) | Blocks(..))
                 ) {
                     let span = self.lib.span(e);
-                    let known = |d: &Diagnostic| d.code == Code::Undeclared && Some(d.span) == span;
-                    match found.is_none() && e.kind() == SyntaxKind::NameExpr {
-                        true if self.diags.iter().any(known) => {}
+                    let is_name = found.is_none() && e.kind() == SyntaxKind::NameExpr;
+                    let code = match is_name {
+                        true => Code::Undeclared,
+                        false => Code::Unfollowed,
+                    };
+                    let known = |d: &Diagnostic| d.code == code && Some(d.span) == span;
+                    match is_name {
+                        _ if self.diags.iter().any(known) => {}
                         true => self.undeclared(env, e),
                         false => self.not_followed(e, dflt),
                     }
@@ -3193,7 +3198,9 @@ impl Elab<'_> {
                 DataDecl => {
                     self.local_decl(env, c);
                     for d in ast::children(c, Declarator) {
-                        let Some(n) = ast::name_of(&d) else { continue };
+                        let Some(n) = ast::name_of(&d).filter(|n| !types_argument(c, n)) else {
+                            continue;
+                        };
                         let Some(Sym::Signal { ty, .. }) = self.lookup(env, &n) else {
                             continue;
                         };

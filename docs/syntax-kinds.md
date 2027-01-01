@@ -28,7 +28,7 @@
 | `NettypeDecl` | `nettype p::rnet rnet2;` | DataType, Name, expressions |
 | `Declarator` | `chosen = pick ? ca : cb` | Name, UnpackedDim, expressions |
 | `DataType` | `struct packed {logic a;}` | DataType, EnumType, PackedDim, StructType, TypeName, expressions |
-| `TypeName` | `wrap_pkg::byte_t` | ScopedName |
+| `TypeName` | `wrap_pkg::byte_t` | ParamValueAssign, ScopedName |
 | `StructType` | `struct packed {logic a;}` | StructMember |
 | `StructMember` | `struct { int x, y; } Pt;` | Attribute, DataType, Declarator |
 | `EnumType` | `enum logic [1:0] {A, B}` | DataType, Enumerator |
@@ -95,7 +95,7 @@
 | `BreakStmt` | `break;` |  |
 | `ContinueStmt` | `continue;` |  |
 | `AssignStmt` | `'{q0, q1} <= st'{q1, a};` | DelayControl, EventControl, expressions |
-| `ExprStmt` | `$readmemb(FILE, mem);` | expressions |
+| `ExprStmt` | `$printtimescale(chip);` | expressions |
 | `TimingStmt` | `@(a \| b) either = a ^ b;` | Attribute, DelayControl, EventControl, statements |
 | `WaitStmt` | `wait (d) waited <= 1'b1;` | expressions, statements |
 | `DisableStmt` | `disable arbiter;` | expressions |
@@ -104,7 +104,7 @@
 | `EventTriggerStmt` | `-> done;` | expressions |
 | `ProcAssignStmt` | `force u_child.q = 1'b0;` | expressions |
 | `NameExpr` | `keep_cond_in_cond` | ScopedName |
-| `ScopedName` | `wrap_pkg::byte_t` |  |
+| `ScopedName` | `box#(.W(4))::new` |  |
 | `MemberExpr` | `g_t'({raw, k, 5'd1}).f.lo` | Name, expressions |
 | `SelectExpr` | `P[64'sh8000000000000000]` | ArgList, expressions |
 | `CallExpr` | `find(tagged num (8'd60))` | ArgList, Attribute, VerifSkip, WithClause, expressions |
@@ -130,7 +130,7 @@
 | `TaggedPattern` | `tagged Pair '{2'd3, .l}` | Name, StructPattern, VarPattern |
 | `StructPattern` | `'{hi: 2'b1?, lo: .*}` | MemberPattern, VarPattern, expressions |
 | `MemberPattern` | `hi: 2'b1?` | Name, WildcardPattern, expressions |
-| `NewExpr` | `new()` | ArgList |
+| `NewExpr` | `new i` | ArgList |
 | `IncDecExpr` | `count++` | expressions |
 | `AssignExpr` | `b = (c = n + 1) * 2` | expressions |
 | `MinTypMaxExpr` | `8'd1 : 8'd9 : 8'd3` | expressions |

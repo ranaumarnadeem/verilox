@@ -393,6 +393,10 @@ pub(crate) struct Elab<'a> {
     /// Syntax nodes the procedural `for` loops being lowered may still
     /// unroll: shared by one instance, or by one loop nest outside instances.
     pub unroll_left: Option<usize>,
+    /// The modules at the top of the design.
+    pub top_names: HashSet<String>,
+    /// Typedefs being resolved for a use before them.
+    pub completing: Vec<SyntaxNode>,
     /// The same for `initial` and `final` blocks of the instance, so that
     /// their loops leave those of its logic alone.
     pub once_left: Option<usize>,
@@ -538,6 +542,8 @@ impl<'a> Elab<'a> {
             cur_unit: None,
             unroll_left: None,
             once_left: None,
+            top_names: HashSet::new(),
+            completing: Vec::new(),
             initial_left: INITIAL_NODES,
             jumps: crate::unroll::Jumps::default(),
             const_seen: HashSet::new(),
@@ -583,7 +589,9 @@ impl<'a> Elab<'a> {
         self.items(&unit_env, unit_items, false);
         self.given_parameters(&unit_env);
         let mut tops = Vec::new();
-        for def in self.pick_tops() {
+        let picked = self.pick_tops();
+        self.top_names = picked.iter().map(|d| d.name.clone()).collect();
+        for def in picked {
             let inherited = self.given_for(&def.name);
             if !self.opts.expand {
                 tops.push(self.top_module(&def, inherited));
@@ -823,6 +831,10 @@ impl<'a> Elab<'a> {
             .filter(|d| d.kind == DefKind::Module && !d.library && !used.contains(d.name.as_str()))
             .cloned()
             .collect();
+        // LRM 6.20.1: a module that needs a value for a parameter is no top.
+        if tops.iter().any(|d| !needs_values(&d.node)) {
+            tops.retain(|d| !needs_values(&d.node));
+        }
         tops.sort_by(|a, b| a.name.cmp(&b.name));
         tops
     }
@@ -1255,10 +1267,20 @@ impl<'a> Elab<'a> {
         }
         let declared = ScopeNames::new(&nodes);
         let mut construct = 0;
-        for item in &nodes {
+        let mut seen = 0;
+        for (i, item) in nodes.iter().enumerate() {
             self.expansions = 0;
+            if top && is_generate(item.kind()) {
+                self.assigned_nets(env, &nodes[seen..i], |n| declared.contains(n));
+                seen = i;
+            }
             match item.kind() {
                 SyntaxKind::ParamDecl => self.param_decl(env, item, top, false),
+                SyntaxKind::SpecifyBlock => {
+                    for specparams in ast::children(item, SyntaxKind::ParamDecl) {
+                        self.param_decl(env, &specparams, top, false);
+                    }
+                }
                 SyntaxKind::TypedefDecl => self.typedef(env, item),
                 SyntaxKind::NettypeDecl => self.nettype(env, item),
                 SyntaxKind::FunctionDecl => {
@@ -1406,6 +1428,12 @@ impl<'a> Elab<'a> {
             if path.len() > 2 {
                 self.this_unique();
             }
+            // LRM 23.10.1: or with that of a generate block around the defparam.
+            let scope = &d.env.scope;
+            if let Some(k) = scope.iter().rposition(|s| *s == path[0]) {
+                d.path = Some(scope[..k].iter().cloned().chain(path).collect());
+                continue;
+            }
             // LRM 23.8: the path can start with the name of this instance.
             let own =
                 self.names_itself(&path) || path.len() > 2 && path[0] == self.instances[id].name;
@@ -1439,15 +1467,7 @@ impl<'a> Elab<'a> {
             _ => return Vec::new(),
         };
         let (own, others): (Vec<Defparam>, _) = defparams.into_iter().partition(|d| {
-            let names = || Some((ast::last_expr(&d.target)?, ast::name_of(&d.target)?));
-            let path = match names() {
-                Some((base, last)) if d.target.kind() == SyntaxKind::MemberExpr => {
-                    let mut path = ast::path_segments(&base);
-                    path.push(last);
-                    path
-                }
-                _ => ast::path_segments(&d.target),
-            };
+            let path = plain_path(&d.target).unwrap_or_default();
             d.env.scope.is_empty()
                 && path.last().is_some_and(|n| n == name)
                 && (path.len() == 1 || path.len() == 2 && self.names_itself(&path))
@@ -2024,7 +2044,7 @@ impl<'a> Elab<'a> {
         }
     }
 
-    fn note_wired(&mut self, env: &Env, name: &str, wired: Option<bool>) {
+    pub(crate) fn note_wired(&mut self, env: &Env, name: &str, wired: Option<bool>) {
         let (Some(or), Some(id)) = (wired, self.current()) else {
             return;
         };
@@ -2640,6 +2660,8 @@ impl<'a> Elab<'a> {
                         });
                     }
                 }
+                // A `program` is skipped, and its instances with it.
+                _ if self.is_opaque(&def_name) => {}
                 _ => {
                     if self.opts.blackbox_unknown {
                         self.blackbox(env, node, &def_name, &hier);
@@ -3027,9 +3049,16 @@ impl<'a> Elab<'a> {
         }
         if wildcard {
             let span = self.lib.span(hier);
+            let list = ast::child(&def.node, SyntaxKind::NonAnsiPortList);
+            let listed = list.map(|l| ast::listed_ports(&l)).unwrap_or_default();
+            let is_empty = |p: &String| {
+                let mut nodes = listed.iter().filter(|(name, ..)| name == p);
+                nodes.any(|(.., node)| ast::text(node).trim().is_empty())
+            };
             for p in &ports {
                 // LRM 23.3.2.4: without a name to connect, a default counts.
-                if self.has_port_default(def, p) && self.lookup(env, p).is_none() {
+                let has_default = || self.has_port_default(def, p);
+                if is_empty(p) || has_default() && self.lookup(env, p).is_none() {
                     continue;
                 }
                 map.entry(p.clone()).or_insert(Conn {
@@ -3245,6 +3274,35 @@ pub(crate) fn direction_of(node: &SyntaxNode) -> Option<Direction> {
         SyntaxKind::KwRef => Some(Direction::Ref),
         _ => None,
     })
+}
+
+/// The names of a path without indices.
+fn plain_path(e: &SyntaxNode) -> Option<Vec<String>> {
+    match e.kind() {
+        SyntaxKind::NameExpr => Some(ast::path_segments(e)),
+        SyntaxKind::MemberExpr => {
+            let mut path = plain_path(&ast::first_expr(e)?)?;
+            path.push(ast::name_of(e)?);
+            Some(path)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a parameter of the module `node` has no default.
+fn needs_values(node: &SyntaxNode) -> bool {
+    use SyntaxKind::*;
+    let list = ast::child(node, ParamPortList);
+    let mut assigns = list
+        .iter()
+        .flat_map(|l| l.descendants())
+        .filter(|n| n.kind() == ParamAssign);
+    assigns.any(|a| !ast::has_token(&a, Eq))
+}
+
+fn is_generate(k: SyntaxKind) -> bool {
+    use SyntaxKind::*;
+    matches!(k, LoopGenerate | IfGenerate | CaseGenerate | GenerateBlock)
 }
 
 /// LRM 6.6.3: `wor` and `trior` (true), `wand` and `triand` (false).

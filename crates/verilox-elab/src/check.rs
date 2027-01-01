@@ -10,7 +10,7 @@ use verilox_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::elab::{truth, Conn, DeclFrom, Elab, Near};
 use crate::eval::{is_assign_op, is_structure, real_function, select_elem, stream_parts, CastTo};
-use crate::inline::body_items;
+use crate::inline::{body_items, types_argument};
 use crate::internal::connected;
 use crate::ir::{Expr, ExprKind, ProcessKind, SignalId, Stmt};
 use crate::lower::{flatten, is_relation, pull_name, takes_type, total_width};
@@ -1003,7 +1003,23 @@ impl Elab<'_> {
         };
         let segs = ast::path_segments(&root);
         let [name] = segs.as_slice() else { return };
+        if self.is_opaque(name) {
+            return;
+        }
         let span = self.lib.span(&root);
+        // LRM 23.6: a path can start at any top module.
+        if self.top_names.contains(name) {
+            let is_argument = |n: SyntaxNode| n.kind() == SyntaxKind::SystemCallExpr;
+            if root != *e {
+                let path = ast::text(e);
+                let message = format!("'{path}' is not followed, it is in another top module");
+                self.diag(Code::Unfollowed, self.lib.span(e), message);
+                return;
+            }
+            if e.ancestors().any(is_argument) {
+                return;
+            }
+        }
         self.unresolved(env, name, "identifier", span);
     }
 
@@ -1217,7 +1233,7 @@ impl Elab<'_> {
         }
     }
 
-    /// Whether `name` is a class, a covergroup or a forward typedef
+    /// Whether `name` is a class, a covergroup, a program or a forward typedef
     /// somewhere in the sources.
     pub(crate) fn is_opaque(&mut self, name: &str) -> bool {
         let (classes, forwards) = self.opaque_names();
@@ -1254,14 +1270,17 @@ impl Elab<'_> {
                     if pending {
                         match k {
                             SyntaxKind::Ident | SyntaxKind::EscapedIdent => {
-                                classes.insert(t.text().to_string());
+                                classes.insert(t.text().trim_start_matches('\\').to_string());
                                 pending = false;
                             }
                             SyntaxKind::KwAutomatic | SyntaxKind::KwStatic => {}
                             _ => pending = false,
                         }
                     }
-                    if matches!(k, SyntaxKind::KwClass | SyntaxKind::KwCovergroup) {
+                    if matches!(
+                        k,
+                        SyntaxKind::KwClass | SyntaxKind::KwCovergroup | SyntaxKind::KwProgram
+                    ) {
                         pending = true;
                     }
                 }
@@ -1275,6 +1294,40 @@ impl Elab<'_> {
         name == "std" || self.is_opaque(name) || self.lookup(env, name).is_some()
     }
 
+    /// The type that a typedef after its use completes, when a forward typedef
+    /// comes before (LRM 6.18), or a type that the completed one uses.
+    pub(crate) fn completed_type(
+        &mut self,
+        env: &Env,
+        tn: &SyntaxNode,
+        segs: &[String],
+    ) -> Option<Ty> {
+        let [name] = segs else {
+            return None;
+        };
+        if self.completing.is_empty() && !self.opaque_names().1.contains(name) {
+            return None;
+        }
+        let completes = |n: &SyntaxNode| {
+            n.kind() == SyntaxKind::TypedefDecl
+                && ast::child(n, SyntaxKind::DataType).is_some()
+                && ast::name_of(n).as_ref() == Some(name)
+        };
+        let mut scopes = tn.ancestors().skip(1);
+        let full = scopes.find_map(|scope| scope.children().find(completes))?;
+        if self.completing.contains(&full) {
+            return None;
+        }
+        self.completing.push(full.clone());
+        let ty = ast::child(&full, SyntaxKind::DataType).map(|dt| self.resolve_type(env, &dt));
+        let ty = ty.map(|ty| self.with_unpacked(env, &full, ty));
+        self.completing.pop();
+        let mut ty = ty?;
+        ty.name = Some(format!("{}{name}", env.type_prefix));
+        ty.name_dims = ty.unpacked.len() as u32;
+        Some(ty)
+    }
+
     /// LRM 6.18: a type name is declared before it is used.
     pub(crate) fn unknown_type(&mut self, env: &Env, tn: &SyntaxNode, segs: &[String]) {
         let known = match segs {
@@ -1284,7 +1337,10 @@ impl Elab<'_> {
                     || self.lib.find(name).is_some()
                     || self.is_opaque(name)
             }
-            [scope, _] => self.package_frame(scope).is_none() && self.is_scope(env, scope),
+            [scope, name] => {
+                self.is_opaque(name)
+                    || self.package_frame(scope).is_none() && self.is_scope(env, scope)
+            }
             _ => true,
         };
         if known {
@@ -1867,6 +1923,39 @@ impl Elab<'_> {
             span,
             DeclFrom::Implicit,
         );
+        let def = self.current().map(|id| &self.instances[id].definition);
+        let def = def.and_then(|d| self.lib.find(d));
+        match def.map(|d| d.default_nettype.as_str()) {
+            Some("wor" | "trior") => self.note_wired(env, name, Some(true)),
+            Some("wand" | "triand") => self.note_wired(env, name, Some(false)),
+            Some(net @ ("tri0" | "tri1")) => self.undriven_value(net, span),
+            _ => {}
+        }
+    }
+
+    /// Declares the implicit nets that continuous assignments drive in
+    /// `nodes`, for the generate blocks after them. `declared` tells which
+    /// names have a declaration.
+    pub(crate) fn assigned_nets(
+        &mut self,
+        env: &Env,
+        nodes: &[SyntaxNode],
+        declared: impl Fn(&str) -> bool,
+    ) {
+        use SyntaxKind::*;
+        let assigns = nodes.iter().filter(|n| n.kind() == ContinuousAssign);
+        for item in assigns.flat_map(|a| ast::children(a, AssignItem).collect::<Vec<_>>()) {
+            let mut targets: Vec<SyntaxNode> = ast::first_expr(&item).into_iter().collect();
+            while let Some(t) = targets.pop() {
+                match (t.kind(), ast::path_segments(&t).as_slice()) {
+                    (ConcatExpr | ParenExpr, _) => targets.extend(ast::exprs(&t)),
+                    (NameExpr, [name]) if self.lookup(env, name).is_none() && !declared(name) => {
+                        self.implicit_net(env, name, self.lib.span(&t));
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// A port connection expression: simple undeclared names in it become
@@ -2345,7 +2434,9 @@ impl Elab<'_> {
             for x in ast::exprs(&d) {
                 self.rvalue(env, &x);
             }
-            let Some(n) = ast::name_of(&d) else { continue };
+            let Some(n) = ast::name_of(&d).filter(|n| !types_argument(c, n)) else {
+                continue;
+            };
             let t = self.with_unpacked(env, &d, ty.clone());
             if let Some(r) = ast::last_expr(&d) {
                 let span = self.lib.span(&d);

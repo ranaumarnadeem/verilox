@@ -1,0 +1,58 @@
+{
+  "fixture": "elab/top_without_default",
+  "instances": [
+    {
+      "definition": "has",
+      "kind": "module",
+      "params": {
+        "W": "3",
+        "X": "4"
+      },
+      "path": "has",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    },
+    {
+      "definition": "needs",
+      "kind": "module",
+      "params": {
+        "W": "4"
+      },
+      "path": "has.u",
+      "ports": [
+        {
+          "direction": "output",
+          "name": "y"
+        }
+      ],
+      "scopes": [],
+      "signals": [
+        {
+          "kind": "var",
+          "name": "y",
+          "signed": false,
+          "type": "logic[3:0]",
+          "width": 4
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "tops": [
+    "has"
+  ]
+}

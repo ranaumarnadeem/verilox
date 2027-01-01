@@ -45,20 +45,33 @@ lists its deprecations, removals, breaking changes and behavior changes.
 - A type or parameter declared twice at the top level of a file is an error.
 - `Rewriter` refuses to rename a name that the text of another edit uses, and
   such a text after the rename. The text kept the old name.
-- A loop in an `initial` block that waits, by a delay or an event, is unrolled up
-  to 4096 times, no longer 65536.
+- A loop in an `initial` block that waits, by a delay or an event, or calls a
+  system task such as `$display`, is unrolled up to 4096 times, no longer 65536.
+- A module with a parameter that needs a value is no top module, when others are.
 - `` `` `` next to a blank in a macro joins nothing, as in other tools.
+- A path into another top module is not followed (`W-UNFOLLOWED`), no error.
 - `W-WIDTH-TRUNC` counts the written size of a constant that is added,
   subtracted or multiplied: `a * b + 16'd100` needs 16 bits.
 
 ### Fixed
 
+- A declaration after an argument of an old-style function, as in `input v; reg
+  [7:0] v;`, hid the value of the argument, which was unknown or 0.
+- A type used between its forward typedef and the typedef that completes it was
+  one bit wide.
+- An implicit net of an assignment was another net in each generate block after
+  it, and one under `` `default_nettype wand`` or `wor` was a plain wire.
+- `defparam top.u.W = W;` in a module `top` with its own parameter `W` went to
+  that one, and the instance kept its default.
+- A `defparam` inside a generate loop that starts with the name of the loop, and a
+  `.*` for a header with an empty place, gave errors.
 - Macros: `` `n`` with a parameter `n` uses the macro that the argument names, as
   in `` `define WIDTH(n) `n``_WIDTH``.
 - Values of directives can come from macros, as in `` `timescale `UNIT/1ps``, and
   stand on a later line.
-- Errors for valid code: `new[n](a)`, and a based number after a delay, as in
-  `a = #1 'h5;`.
+- Errors for valid code: `new[n](a)`, a based number after a delay, as in
+  `a = #1 'h5;`, specparams of a specify block, and skipped classes and programs
+  that the rest of the design names.
 - `compile` kept the tokens of all files until the design was done. The peak
   memory of a large netlist is a third lower, that of other designs up to a
   quarter.
