@@ -1838,28 +1838,31 @@ impl Pp<'_> {
                     out.paste = true;
                 }
                 k if k.is_trivia() && out.paste => {}
-                _ => match param_of(&self.text(t), t.kind) {
-                    Some(p) => {
-                        let toks = self.expanded(&actual_raw[p], &mut cache[p], id);
-                        copied += toks.len();
-                        self.append(&mut out, toks);
-                    }
-                    None if let Some(p) = usage_of(&self.text(t), t.kind) => {
-                        let mut toks = self.expanded(&actual_raw[p], &mut cache[p], id);
-                        if let Some(first) = toks.first() {
-                            let usage = format!("`{}", self.text(first.tok));
-                            toks.splice(..1, self.generate(&usage, id));
+                _ => {
+                    let text = self.text(t);
+                    match (param_of(&text, t.kind), usage_of(&text, t.kind)) {
+                        (Some(p), _) => {
+                            let toks = self.expanded(&actual_raw[p], &mut cache[p], id);
+                            copied += toks.len();
+                            self.append(&mut out, toks);
                         }
-                        self.append(&mut out, toks);
+                        (None, Some(p)) => {
+                            let mut toks = self.expanded(&actual_raw[p], &mut cache[p], id);
+                            if let Some(first) = toks.first() {
+                                let usage = format!("`{}", self.text(first.tok));
+                                toks.splice(..1, self.generate(&usage, id));
+                            }
+                            self.append(&mut out, toks);
+                        }
+                        (None, None) => self.append(
+                            &mut out,
+                            vec![Raw {
+                                tok: t,
+                                exp: Some(id),
+                            }],
+                        ),
                     }
-                    None => self.append(
-                        &mut out,
-                        vec![Raw {
-                            tok: t,
-                            exp: Some(id),
-                        }],
-                    ),
-                },
+                }
             }
             i += 1;
         }
