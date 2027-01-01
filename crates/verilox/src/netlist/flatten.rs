@@ -103,12 +103,11 @@ impl Module {
         if net.is_variable() || is_hidden || is_driven && other.is_variable() {
             return None;
         }
-        let wired = |n: &Net| n.declared.as_ref().and_then(|d| d.wired);
         let mut bits = (0..).zip(outer);
         if other.width as usize == outer.len()
             && bits.all(|(k, b)| *b == NetBit::Net(id, k))
             && net.is_like(other)
-            && wired(net) == wired(other)
+            && net.wired() == other.wired()
         {
             return Some(Part::Net(id));
         }

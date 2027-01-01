@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use verilox_elab::Direction;
 
 use super::edit::check_name;
-use super::logic::{Part, Role};
+use super::logic::{Declared, Part, Role};
 use super::{
     Cell, EditError, InstanceId, Module, ModuleId, NetBit, NetId, Netlist, Terminal, Terminals, Use,
 };
@@ -302,9 +302,19 @@ impl Netlist {
             false => loads.to_vec(),
         };
         let name = m.free_name(&format!("{}_{output}", m[buffer].name));
+        // The drivers that move are combined as they were.
+        let wired = m[net].wired().filter(|_| has_fixed);
         let new = self.add_net(module, &name, 1)?;
         let new_bit = NetBit::Net(new, 0);
         let m = self.structure_mut(module)?;
+        if let Some(net) = m.nets.get_mut(new.index()).filter(|_| wired.is_some()) {
+            net.declared = Some(Box::new(Declared {
+                variable: None,
+                wired,
+                ty: None,
+                initial: Vec::new(),
+            }));
+        }
         m.move_terminals(&moved, (net, bit), new_bit);
         let (from, to) = match has_fixed {
             true => (new_bit, place),
@@ -364,7 +374,10 @@ impl Netlist {
             _ if !stays(net, &loads, from) => Some((loads, (net, bit), from)),
             NetBit::Net(source, source_bit) => {
                 let on = m.others_on(source, source_bit, buffer);
-                (!stays(source, &on, to)).then_some((on, (source, source_bit), to))
+                let drivers = on.iter().filter(|t| m.can_drive(t)).count();
+                let is_combined = drivers > 1 && m[source].wired() != m[net].wired();
+                let moves = !is_combined && !stays(source, &on, to);
+                moves.then_some((on, (source, source_bit), to))
             }
             _ => None,
         };

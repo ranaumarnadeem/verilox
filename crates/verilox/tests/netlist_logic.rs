@@ -145,6 +145,36 @@ fn a_buffer_goes_between_logic_and_its_loads() {
 }
 
 #[test]
+fn drivers_of_a_wired_net_stay_combined_around_a_buffer() {
+    let mut n = read(
+        "module top(input a, b, output wor y, output z);
+  wand n;
+  assign y = a;
+  assign y = b;
+  assign n = a;
+  assign n = b;
+  buf g(z, n);
+endmodule
+",
+    );
+    let t = top(&n);
+    let before = n.verilog();
+    let y = n[t].net("y").unwrap();
+    let port = n[t].terminals(y, 0).loads;
+    let buffer = n.add_instance(t, "buf", "fix").unwrap();
+    n.insert_buffer(t, &port, buffer, "1", "0").unwrap();
+    let text = check(&n);
+    assert!(text.contains("wor fix_0;"), "{text}");
+    n.remove_buffer(t, buffer, "1", "0").unwrap();
+    assert_eq!(n.verilog(), before);
+    let gate = n[t].instance("g").unwrap();
+    n.remove_buffer(t, gate, "1", "0").unwrap();
+    let text = check(&n);
+    assert!(text.contains("wand n;"), "{text}");
+    assert!(text.contains("assign z = n;"), "{text}");
+}
+
+#[test]
 fn logic_that_uses_a_part_of_a_net_keeps_it() {
     let mut n = read(
         "module top(input [1:0] a, output [1:0] y);

@@ -107,6 +107,10 @@ impl Net {
         self.declared.as_ref()?.ty.as_ref()
     }
 
+    pub(super) fn wired(&self) -> Option<bool> {
+        self.declared.as_ref()?.wired
+    }
+
     /// Whether a net or a constant of any type can be put in its place.
     pub(super) fn is_plain(&self) -> bool {
         self.declared.is_none()
