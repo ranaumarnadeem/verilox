@@ -287,8 +287,19 @@ class Compile(unittest.TestCase):
         self.assertEqual((error.errno, error.filename), (errno.ENOENT, missing))
         with self.assertRaisesRegex(ValueError, "'1999', known are 1364-1995, .* 1800-2023"):
             verilox.compile([fixture("elab/param_override.sv")], keywords="1999")
-        with self.assertRaises(TypeError):
+        with self.assertRaisesRegex(TypeError, "expected a list of paths"):
             verilox.compile(fixture("elab/param_override.sv"))
+        with self.assertRaisesRegex(TypeError, "expected a list of strings"):
+            verilox.compile([fixture("elab/param_override.sv")], top="top")
+
+    def test_compile_rejects_strings_for_other_sequence_arguments(self):
+        path_arguments = ("file_lists", "libraries", "library_dirs", "include_dirs")
+        for name in path_arguments:
+            with self.subTest(argument=name):
+                with self.assertRaisesRegex(TypeError, "expected a list of paths"):
+                    verilox.compile(**{name: "top.sv"})
+        with self.assertRaisesRegex(TypeError, "expected a list of strings"):
+            verilox.compile(library_extensions=".sv")
 
     def test_defines(self):
         src = [fixture("preprocess/define_cmdline.sv")]

@@ -41,8 +41,10 @@ def errors(design):
     return [f"{d.code}: {d.message}" for d in design.diagnostics if d.severity == "error"]
 ```
 
-**`TypeError: Can't extract str to Vec`.** `files` and `top` are lists, also
-for one name: `verilox.compile(["top.sv"], top=["top"])`.
+**`TypeError` for a string passed to a list argument.** Every sequence
+argument to `verilox.compile` takes a list, even for one item. For example:
+`verilox.compile(["top.sv"], top=["top"])`. Passing `"top.sv"` instead of
+`["top.sv"]` raises a `TypeError` with an example of the expected list.
 
 **Unknown top module.** No file defines the name in `top`. The design is empty
 then:

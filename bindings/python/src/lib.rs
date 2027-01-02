@@ -1433,6 +1433,30 @@ fn os_error(py: Python<'_>, path: &Path, source: &std::io::Error) -> PyErr {
     error.map_or_else(|e| e, PyErr::from_value)
 }
 
+fn list_of_paths(value: &Bound<'_, PyAny>) -> PyResult<Option<Vec<PathBuf>>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    if value.is_instance_of::<pyo3::types::PyString>() {
+        return Err(PyTypeError::new_err(
+            "expected a list of paths, for example [\"top.sv\"]",
+        ));
+    }
+    value.extract()
+}
+
+fn list_of_strings(value: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    if value.is_instance_of::<pyo3::types::PyString>() {
+        return Err(PyTypeError::new_err(
+            "expected a list of strings, for example [\"top\"]",
+        ));
+    }
+    value.extract()
+}
+
 /// Reads, elaborates and checks a design. What is wrong with the design is in
 /// `diagnostics` of the result. Raises `OSError`, such as `FileNotFoundError`,
 /// when a file cannot be read and `ValueError` for an unknown keyword set.
@@ -1502,14 +1526,14 @@ fn os_error(py: Python<'_>, path: &Path, source: &std::io::Error) -> PyErr {
 #[allow(clippy::too_many_arguments)] // keyword arguments of the Python function
 fn compile(
     py: Python<'_>,
-    files: Option<Vec<PathBuf>>,
+    #[pyo3(from_py_with = list_of_paths)] files: Option<Vec<PathBuf>>,
     texts: Option<Bound<'_, PyDict>>,
-    file_lists: Option<Vec<PathBuf>>,
-    top: Option<Vec<String>>,
-    libraries: Option<Vec<PathBuf>>,
-    library_dirs: Option<Vec<PathBuf>>,
-    library_extensions: Option<Vec<String>>,
-    include_dirs: Option<Vec<PathBuf>>,
+    #[pyo3(from_py_with = list_of_paths)] file_lists: Option<Vec<PathBuf>>,
+    #[pyo3(from_py_with = list_of_strings)] top: Option<Vec<String>>,
+    #[pyo3(from_py_with = list_of_paths)] libraries: Option<Vec<PathBuf>>,
+    #[pyo3(from_py_with = list_of_paths)] library_dirs: Option<Vec<PathBuf>>,
+    #[pyo3(from_py_with = list_of_strings)] library_extensions: Option<Vec<String>>,
+    #[pyo3(from_py_with = list_of_paths)] include_dirs: Option<Vec<PathBuf>>,
     defines: Option<BTreeMap<String, Option<String>>>,
     parameters: Option<Bound<'_, PyDict>>,
     keywords: &str,
