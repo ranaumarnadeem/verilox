@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Netlists from Python: reading, editing and what is refused."""
 
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 import verilox
 
@@ -140,6 +142,26 @@ class Reading(unittest.TestCase):
         (assign,) = [t for t in a.loads if t.kind == "assign"]
         self.assertEqual((assign.assign, assign.bit), (0, 0))
         self.assertEqual((assign.name, assign.instance), (None, None))
+
+    def test_directions_from_a_liberty_file(self):
+        n = netlist()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "cells.lib")
+            with self.assertRaises(FileNotFoundError) as missing:
+                n.read_liberty(path)
+            self.assertEqual(missing.exception.filename, str(path))
+            path.write_text("library (x) {\n  cell (DFF {\n")
+            with self.assertRaisesRegex(ValueError, r"cells\.lib: line 2: expected '\)'"):
+                n.read_liberty(path)
+            path.write_text(
+                "library (x) { cell (DFF) {"
+                " pin (C, D) { direction : input; } pin (Q) { direction : output; } } }"
+            )
+            n.read_liberty(str(path))
+        bit = n.module("top").net("n")[0]
+        self.assertEqual(names(bit.loads), ["g.1", "r0.D"])
+        self.assertEqual(names(n.module("top").net("q")[0].drivers), ["r0.Q"])
+        self.assertEqual(bit.unknown, [])
 
     def test_missing_names(self):
         n = netlist()

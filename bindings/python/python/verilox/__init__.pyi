@@ -806,6 +806,12 @@ class Netlist:
         """Tells the direction of a pin of a cell that the netlist does not define:
         `input`, `output` or `inout`. It holds for all instances of the cell."""
 
+    def read_liberty(self, path: _Path) -> None:
+        """Reads the directions of pins from a cell library, a Liberty file, as
+        `set_direction` tells them one by one. Cells that the netlist defines keep
+        those of their ports. Raises `OSError` when the file cannot be read, and
+        `ValueError` when it is no library or an output is connected to a constant."""
+
     def keep_only(self, tops: Sequence[NetlistModule]) -> None:
         """Removes every module but `tops` and those below them."""
 

@@ -147,13 +147,17 @@ netlist.set_cell(top, buffer, "BUF_X4")?;
 
 `Module::terminals` lists the drivers and the loads of a bit: ports, pins,
 assignments and logic. The direction of a pin of an undefined cell is not known,
-so it is in the list `unknown` until `Netlist::set_direction` tells it, once for
-all instances of the cell:
+so it is in the list `unknown` until the Liberty file of the cell library or
+`Netlist::set_direction` tells it:
 
 ```rust,ignore
-netlist.set_direction("DFF", "D", Direction::In)?;
-netlist.set_direction("DFF", "Q", Direction::Out)?;
+netlist.read_liberty(&std::fs::read("cells.lib")?)?;
+netlist.set_direction("MACRO", "D", Direction::In)?;
 ```
+
+`read_liberty` reads the directions of pins, buses, bundles and supply pins, and
+nothing else. A pin for which the file has none stays unknown. Files packed with
+gzip have to be unpacked before.
 
 `insert_buffer` can take some of the loads only, and any cell that has an input
 and an output. `remove_buffer` takes one out again. It does not look at what the

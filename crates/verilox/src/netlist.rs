@@ -21,12 +21,15 @@ mod buffer;
 mod build;
 mod edit;
 mod flatten;
+mod liberty;
 mod logic;
 mod write;
 
+use liberty::Directions;
 use logic::{Declared, Logic, Role};
 
 pub use edit::EditError;
+pub use liberty::LibertyError;
 
 macro_rules! id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -305,7 +308,7 @@ pub struct Pin<'a> {
     /// that the design does not define and that is connected by position.
     pub name: &'a str,
     /// Direction. That of a cell that the design does not define is known
-    /// after [`Netlist::set_direction`].
+    /// after [`Netlist::set_direction`] or [`Netlist::read_liberty`].
     pub direction: Option<Direction>,
     /// What each bit is connected to, the lowest first. Empty for an open pin
     /// of a cell that the design does not define.
@@ -673,7 +676,7 @@ pub struct Netlist {
     /// What text of a module names by a path into another one.
     paths: HashSet<String>,
     /// Those of pins, by the name of a cell that is not defined.
-    directions: HashMap<Arc<str>, HashMap<Arc<str>, Direction>>,
+    directions: Directions,
     /// `E-EMIT-UNSUPPORTED` for each construct that the text of a module does
     /// not keep.
     pub diagnostics: Vec<Diagnostic>,

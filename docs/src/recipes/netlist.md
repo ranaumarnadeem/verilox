@@ -34,7 +34,9 @@ questions verilox can answer:
 | Registers, clocks, crossings, scan chains | yes | no, the lists are empty |
 
 Empty lists are no error here, as verilox cannot know that a cell of unknown
-contents is a register. Use the library when you have one:
+contents is a register. Use the library when you have one. With a Liberty file
+only, `Netlist.read_liberty` gives the directions of the pins, see
+[Change a gate-level netlist](edit-netlist.md):
 
 ```python
 import verilox

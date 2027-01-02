@@ -40,18 +40,10 @@ INV_X2
 ## Put a buffer on a net
 
 verilox does not know the direction of a pin of a cell that the design does not
-define. Tell it once for each cell, or read the netlist with its library:
+define. The Liberty file of the cell library, `.lib`, has them:
 
 ```python
-for cell, inputs, output in [
-    ("XOR2", "AB", "Y"),
-    ("NAND2", "AB", "Y"),
-    ("INV_X2", "A", "Y"),
-    ("DFF", ["CK", "D"], "Q"),
-]:
-    for pin in inputs:
-        netlist.set_direction(cell, pin, "input")
-    netlist.set_direction(cell, output, "output")
+netlist.read_liberty("netlist/cells.lib")
 
 for net in top.nets:
     for bit in net:
@@ -88,6 +80,13 @@ q[0] -> fix_q_Y
 ```
 
 `remove_buffer("A", "Y")` of an instance takes it out again.
+
+Without a Liberty file, tell the directions one by one, or read the netlist with
+the Verilog models of the cells as `libraries`:
+
+```python
+netlist.set_direction("AOI21", "A1", "input")
+```
 
 ## Write the result
 

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 mod clocks;
@@ -1413,11 +1413,15 @@ fn parameter_value(value: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// The error of Python for `e`, with `errno`, `filename` and the class for it.
 fn unreadable(py: Python<'_>, e: verilox::CompileError) -> PyErr {
-    let verilox::CompileError::Read { path, source, .. } = &e else {
-        return PyOSError::new_err(e.to_string());
-    };
+    match &e {
+        verilox::CompileError::Read { path, source, .. } => os_error(py, path, source),
+        _ => PyOSError::new_err(e.to_string()),
+    }
+}
+
+fn os_error(py: Python<'_>, path: &Path, source: &std::io::Error) -> PyErr {
     let Some(code) = source.raw_os_error() else {
-        return PyOSError::new_err(e.to_string());
+        return PyOSError::new_err(format!("{}: {source}", path.display()));
     };
     let text = source.to_string();
     let text = text

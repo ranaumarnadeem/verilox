@@ -10,6 +10,7 @@ use verilox_span::SourceDb;
 use verilox_syntax::{parse, preprocess, Options, ParseOptions};
 
 use super::build::gate;
+use super::liberty::Directions;
 use super::logic::Logic;
 use super::{
     Assign, Cell, Gate, Instance, InstanceId, Module, ModuleId, Net, NetBit, NetId, Netlist,
@@ -924,22 +925,43 @@ impl Netlist {
         if !matches!(direction, Direction::In | Direction::Out | Direction::InOut) {
             return Err(EditError::NoPort(pin.to_string()));
         }
-        let is_cell = |i: &Instance| matches!(&i.cell, Cell::Undefined(n) if **n == *cell);
+        let pins = HashMap::from([(pin.into(), direction)]);
+        let cells = Directions::from([(cell.into(), pins)]);
+        self.add_directions(cells).map_err(|(.., error)| error)
+    }
+
+    /// Tells the directions of pins of cells that the netlist does not define,
+    /// or gives the first pin that is connected in another way.
+    pub(super) fn add_directions(
+        &mut self,
+        cells: Directions,
+    ) -> Result<(), (Arc<str>, Arc<str>, EditError)> {
+        let of = |i: &Instance| match &i.cell {
+            Cell::Undefined(cell) => cells.get_key_value(cell),
+            _ => None,
+        };
         for (_, m) in self.modules() {
-            for (_, i) in m.instances().filter(|(_, i)| is_cell(i)) {
-                i.pin(pin)
-                    .map_or(Ok(()), |p| check_driven(Some(direction), p.bits))?;
-            }
-        }
-        for m in self.modules.iter_mut() {
-            for i in m.instances.iter_mut().filter(|i| is_cell(i)) {
-                for p in i.pins.iter_mut().filter(|p| *p.name == *pin) {
-                    p.direction = Some(direction);
+            for (_, i) in m.instances() {
+                let Some((cell, known)) = of(i) else { continue };
+                for p in i.pins() {
+                    let Some((pin, d)) = known.get_key_value(p.name) else {
+                        continue;
+                    };
+                    check_driven(Some(*d), p.bits).map_err(|e| (cell.clone(), pin.clone(), e))?;
                 }
             }
         }
-        let pins = self.directions.entry(cell.into()).or_default();
-        pins.insert(pin.into(), direction);
+        for m in self.modules.iter_mut() {
+            for i in m.instances.iter_mut() {
+                let Some((_, known)) = of(i) else { continue };
+                for p in &mut i.pins {
+                    p.direction = known.get(&p.name).copied().or(p.direction);
+                }
+            }
+        }
+        for (cell, pins) in cells {
+            self.directions.entry(cell).or_default().extend(pins);
+        }
         Ok(())
     }
 

@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError, PyValueError};
@@ -15,7 +16,7 @@ use verilox::netlist::{
 };
 use verilox::value::Bit;
 
-use super::{diagnostic, lock, parameter_value, Design, Diagnostic};
+use super::{diagnostic, lock, os_error, parameter_value, Design, Diagnostic};
 
 fn refused(e: EditError) -> PyErr {
     PyValueError::new_err(e.to_string())
@@ -132,6 +133,16 @@ impl Netlist {
         let direction = self::direction(direction)?;
         let done = self.get().set_direction(cell, pin, direction);
         done.map_err(refused)
+    }
+
+    /// Reads the directions of pins from a cell library, a Liberty file, as
+    /// `set_direction` tells them one by one. Cells that the netlist defines keep
+    /// those of their ports. Raises `OSError` when the file cannot be read, and
+    /// `ValueError` when it is no library or an output is connected to a constant.
+    fn read_liberty(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
+        let library = std::fs::read(&path).map_err(|e| os_error(py, &path, &e))?;
+        let done = py.detach(|| self.get().read_liberty(&library));
+        done.map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))
     }
 
     /// Removes every module but `tops` and those below them.
